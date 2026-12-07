@@ -273,6 +273,33 @@
         return changed;
     };
 
+    // The sheet and range names Excel shows under File, Properties. They are
+    // listed independently of the workbook itself, so a copy that has had sheets
+    // deleted still advertises them - and here that means handing the client a
+    // list of the internals they were deleted to hide: Gift Data, For PPT and
+    // the rest. Excel rewrites this on save; nothing else does.
+    Book.prototype.describeParts = function (sheetNames, rangeNames) {
+        var app = this.xml('docProps/app.xml');
+        if (app === null) return false;
+        var esc = function (s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        };
+        var all = sheetNames.concat(rangeNames);
+        app = app.replace(/<HeadingPairs>[\s\S]*?<\/HeadingPairs>/,
+            '<HeadingPairs><vt:vector size="4" baseType="variant">'
+            + '<vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant>'
+            + '<vt:variant><vt:i4>' + sheetNames.length + '</vt:i4></vt:variant>'
+            + '<vt:variant><vt:lpstr>Named Ranges</vt:lpstr></vt:variant>'
+            + '<vt:variant><vt:i4>' + rangeNames.length + '</vt:i4></vt:variant>'
+            + '</vt:vector></HeadingPairs>');
+        app = app.replace(/<TitlesOfParts>[\s\S]*?<\/TitlesOfParts>/,
+            '<TitlesOfParts><vt:vector size="' + all.length + '" baseType="lpstr">'
+            + all.map(function (n) { return '<vt:lpstr>' + esc(n) + '</vt:lpstr>'; }).join('')
+            + '</vt:vector></TitlesOfParts>');
+        this.setXml('docProps/app.xml', app);
+        return true;
+    };
+
     // Everything the package can still reach from its root. Anything else - the
     // comments, drawings and settings that belonged to deleted sheets - is gone.
     Book.prototype.collectGarbage = function () {
@@ -380,6 +407,20 @@
 
         // The cached results belong to a workbook that no longer exists, so the
         // chain that lists them has to go and Excel has to work them out again.
+        // Only what the client can see, and only the names that still resolve.
+        (function () {
+            var visible = book.sheets()
+                .filter(function (s) { return !/state="(veryHidden|hidden)"/.test(s.xml); })
+                .map(function (s) { return s.name; });
+            var wb = book.xml('xl/workbook.xml'), names = [];
+            (wb.match(/<definedName\b[^>]*>[\s\S]*?<\/definedName>/g) || []).forEach(function (d) {
+                if (/#REF!/.test(d) || /name="_xl/.test(d)) return;
+                var n = /name="([^"]+)"/.exec(d);
+                if (n) names.push(n[1]);
+            });
+            book.describeParts(visible, names);
+        })();
+
         book.remove('xl/calcChain.xml');
         var wb = book.xml('xl/workbook.xml');
         if (/<calcPr\b/.test(wb)) {
