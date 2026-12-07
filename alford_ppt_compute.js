@@ -510,9 +510,312 @@
         out.BoDCheck = countifs(C.col('Board Member?') || [], 'Y*') === 0 ? 'Skip' : '';
 
         out._years = years;
+        out.charts = computeCharts(G, C, params, out);
         return out;
     }
 
-    return { compute: compute, Table: Table,
-             _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher } };
+    // ---- chart data ---------------------------------------------------------
+    // SetChartRanges points eleven named ranges at blocks of the "For PPT" sheet,
+    // and GeneratePPT copies each block into the chart's embedded workbook. The
+    // blocks are reproduced here in the shape the charts consume, not in the
+    // sheet's own row-and-column layout, which only exists to make the formulas
+    // fill sideways.
+    var CONSTITUENT_TYPES = ['Individual', 'Organization', 'Government', 'Foundation',
+                             'Estate', 'Family Foundation', 'Corporation'];
+    // Slide 4's second chart lists the same types in a different order; the shapes
+    // on the slide are labelled in this one, so it is not interchangeable.
+    var GIFT_TYPE_ORDER = ['Individual', 'Organization', 'Corporation', 'Foundation',
+                           'Family Foundation', 'Estate', 'Government'];
+    var LANDSCAPE = ['Individuals', 'Foundations', 'Bequests', 'Corporations'];
+
+    // Gift levels for slides 8-10. The bounds are the sheet's own: the lower one
+    // is exclusive and the upper inclusive, which leaves every round boundary
+    // amount - $250, $500, $1,000, ... $1,000,000 - in no level at all. That gap
+    // is reproduced rather than closed, so this matches what the workbook ships;
+    // closing it is a change to the deck's numbers and belongs in its own pass.
+    var GIFT_LEVELS = [
+        { label: '$249 & Below',     over: 0,       upto: 249 },
+        { label: '$250 - $499',      over: 250,     upto: 499 },
+        { label: '$500 - $999',      over: 500,     upto: 999 },
+        { label: '$1k  - $4.9k',     over: 1000,    upto: 4999 },
+        { label: '$5k - $9.9k',      over: 5000,    upto: 9999 },
+        { label: '$10k  - $24.9k',   over: 10000,   upto: 24999 },
+        { label: '$25k  - $49.9k',   over: 25000,   upto: 49999 },
+        { label: '$50k  - $99.9k',   over: 50000,   upto: 99999 },
+        { label: '$100k  - $499.9k', over: 100000,  upto: 499999 },
+        { label: '$500k  - $999.9k', over: 500000,  upto: 999999 },
+        { label: '$1M & Above',      over: 1000000, upto: 999999999 }
+    ];
+
+    function fyLabel(y) { return 'FY' + String(y).slice(-2); }
+
+    // TEXT(n,"#,###") and TEXT(n,"$#,###") as the label formulas use them.
+    function commas(n) {
+        var v = Math.round(num(n) || 0);
+        return String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+
+    function computeCharts(G, C, params, v) {
+        var endYear = v.EndYear, startYear = v.StartYear, dataYears = num(v.DataYears) || 0;
+        var types = C.col('Constituent Type') || [];
+        var giftFY = G.col('Gift FY') || [];
+        var giftAmt = G.col('Gift Amount') || [];
+        var giftMonth = G.col('Gift Month') || [];
+        var ch = {};
+        function giving(y) { return C.col(String(y)) || []; }
+        function retention(y) { return C.col(String(y) + ' Retention') || []; }
+
+        // Slide 4 - revenue and donors by fiscal year. The split is the sheet's:
+        // anything a single donor gave that is 30% or more of the whole year sits
+        // in its own series so one transformational gift cannot flatten the rest.
+        (function () {
+            var labels = [], rest = [], large = [], donors = [];
+            for (var y = endYear - dataYears + 1; y <= endYear; y++) {
+                var col = giving(y), total = sum(col);
+                var big = sumifs(col, col, '>=' + (total * 0.3));
+                labels.push(fyLabel(y));
+                large.push(big);
+                rest.push(total - big);
+                donors.push(countifs(col, '>0'));
+            }
+            ch.slide4 = { categories: labels, rest: rest, large: large, donors: donors };
+        })();
+
+        // Slide 4 - average and median gift by constituent type, last year only.
+        (function () {
+            var col = giving(endYear), avg = [], med = [];
+            for (var i = 0; i < GIFT_TYPE_ORDER.length; i++) {
+                var vals = filterValues(col, [eq(types, GIFT_TYPE_ORDER[i]), gt(col, 0)]);
+                var n = nums(vals);
+                avg.push(n.length ? sum(n) / n.length : 0);
+                var m = median(n);
+                med.push(m === '' ? 0 : m);
+            }
+            ch.slide4b = { categories: GIFT_TYPE_ORDER.slice(), average: avg, median: med };
+        })();
+
+        // Slide 5 - transactions per month over the last three years, the months
+        // ordered from the start of the fiscal year rather than from January.
+        (function () {
+            var fyIdx = typeof params.fyStartMonth === 'number'
+                ? params.fyStartMonth - 1 : MONTHS.indexOf(String(params.fyStartMonth));
+            if (fyIdx < 0) fyIdx = 0;
+            var months = [], series = [[], [], []], yrs = [endYear - 2, endYear - 1, endYear];
+            for (var m = 0; m < 12; m++) {
+                var mi = (fyIdx + m) % 12;
+                months.push(MONTHS[mi].slice(0, 3));
+                for (var s = 0; s < 3; s++) {
+                    series[s].push(countifs(giftFY, yrs[s], giftMonth, mi + 1));
+                }
+            }
+            ch.slide5 = { categories: months, years: yrs, series: series };
+        })();
+
+        // Slide 6 - revenue by constituency over five years. A type with nothing
+        // in any year is left blank so the chart can drop the series entirely.
+        (function () {
+            var labels = [], cols = [];
+            for (var y = endYear - 4; y <= endYear; y++) { labels.push(fyLabel(y)); cols.push(giving(y)); }
+            var rows = [];
+            for (var t = 0; t < CONSTITUENT_TYPES.length; t++) {
+                var vals = [];
+                for (var i = 0; i < cols.length; i++) {
+                    var s = sumifs(cols[i], types, CONSTITUENT_TYPES[t]);
+                    vals.push(s === 0 ? '' : s);
+                }
+                rows.push({ type: CONSTITUENT_TYPES[t], values: vals });
+            }
+            ch.slide6 = { categories: labels, rows: rows };
+        })();
+
+        // Slide 7 - last year's mix against the national Giving USA breakdown.
+        // A source with nothing raised writes the literal "#N/A", which is how the
+        // sheet tells the chart to leave a gap rather than plot a zero.
+        (function () {
+            var br = G.col('National Breakdown') || [], totals = [], grand = 0;
+            for (var i = 0; i < LANDSCAPE.length; i++) {
+                var s = sumifs(giftAmt, br, LANDSCAPE[i], giftFY, endYear);
+                totals.push(s); grand += s;
+            }
+            var share = totals.map(function (s) {
+                return s === 0 ? '#N/A' : (grand ? s / grand : '');
+            });
+            ch.slide7 = { categories: LANDSCAPE.slice(), values: share };
+        })();
+
+        // Slides 8-10 - donor counts by gift level for three years. Individuals and
+        // family foundations are counted together against everyone else, and each
+        // bar carries a label of the count and the dollars behind it.
+        (function () {
+            var yrs = [endYear - 2, endYear - 1, endYear], cols = yrs.map(giving);
+            var levels = GIFT_LEVELS.map(function (lv) {
+                var per = [];
+                for (var i = 0; i < 3; i++) {
+                    var col = cols[i];
+                    var ind = countifs(types, 'Individual', col, '>' + lv.over, col, '<=' + lv.upto)
+                            + countifs(types, 'Family Foundation', col, '>' + lv.over, col, '<=' + lv.upto);
+                    var oth = countifs(types, '<>Individual', types, '<>Family Foundation',
+                                       col, '>' + lv.over, col, '<=' + lv.upto);
+                    var dollars = sumifs(col, col, '>' + lv.over, col, '<=' + lv.upto);
+                    per.push({
+                        count: ind + oth,
+                        label: dollars === 0 ? '' : commas(ind + oth) + ' ($' + commas(dollars) + ')'
+                    });
+                }
+                return { label: lv.label, years: per };
+            });
+            ch.slide8 = { years: yrs, levels: levels, thresholdIndex: thresholdLevelIndex(params.threshold) };
+        })();
+
+        // Slide 14 - retention rate by year: last year's donors who gave again,
+        // over the donors there were to retain.
+        (function () {
+            var labels = [], rates = [];
+            for (var y = startYear + 1; y <= endYear; y++) {
+                labels.push(fyLabel(y));
+                rates.push(safe(function () {
+                    var d = countifs(giving(y - 1), '>0');
+                    if (!d) throw 0;
+                    return countifs(retention(y), 'Retained*') / d;
+                }));
+            }
+            ch.slide14 = { categories: labels, values: rates };
+        })();
+
+        // Slide 15 - retention by gift level: of the donors in a band one year, the
+        // share who were in the same band the next.
+        (function () {
+            var BANDS = [
+                { label: '$500 - $999',   from: 500,    to: 999.99 },
+                { label: '$1k - $4.9k',   from: 1000,   to: 4999.99 },
+                { label: '$5k - $9.9k',   from: 5000,   to: 9999.99 },
+                { label: '$10k - $24.9k', from: 10000,  to: 24999.99 },
+                { label: '$25k - $99.9k', from: 25000,  to: 99999.99 },
+                { label: '$100k+',        from: 100000, to: null }
+            ];
+            var yrs = [endYear - 2, endYear - 1, endYear], labels = yrs.map(fyLabel);
+            var rows = BANDS.map(function (b) {
+                var vals = yrs.map(function (y) {
+                    var prior = giving(y - 1), cur = giving(y);
+                    var r = safe(function () {
+                        var d = b.to === null
+                            ? countifs(prior, '>=' + b.from)
+                            : countifs(prior, '>=' + b.from, prior, '<=' + b.to);
+                        if (!d) throw 0;
+                        var n = b.to === null
+                            ? countifs(prior, '>=' + b.from, cur, '>=' + b.from)
+                            : countifs(prior, '>=' + b.from, prior, '<=' + b.to,
+                                       cur, '>=' + b.from, cur, '<=' + b.to);
+                        return n / d;
+                    });
+                    return r === 0 ? '' : r;
+                });
+                return { label: b.label, values: vals };
+            });
+            ch.slide15 = { categories: labels, rows: rows };
+        })();
+
+        // Slide 16 - new, retained and recovered donors by year, and their total.
+        (function () {
+            var labels = [], fresh = [], kept = [], back = [], all = [];
+            for (var y = startYear + 1; y <= endYear; y++) {
+                var ret = retention(y);
+                var a = countifs(ret, 'New Donor'), b = countifs(ret, 'Retained*'), c = countifs(ret, 'Recovered');
+                labels.push(fyLabel(y)); fresh.push(a); kept.push(b); back.push(c);
+                all.push(a + b + c === 0 ? '' : a + b + c);
+            }
+            ch.slide16 = { categories: labels, newDonors: fresh, retained: kept, recovered: back, total: all };
+        })();
+
+        // Slide 17 - board giving over three years. Participation needs the board's
+        // size, which is typed in rather than derived, so it is blank without it.
+        (function () {
+            var board = C.col('Board Member?') || [];
+            var size = num(params.boardMemberNumber);
+            var labels = [], share = [], part = [], total = [];
+            for (var y = endYear - 2; y <= endYear; y++) {
+                var col = giving(y), given = safe(function () { return sumifs(col, board, 'Yes'); }, 0);
+                labels.push(fyLabel(y));
+                total.push(given);
+                share.push(safe(function () {
+                    var t = sum(col);
+                    if (!t) throw 0;
+                    return given / t;
+                }, 0));
+                part.push(safe(function () {
+                    if (!size) throw 0;
+                    return countifs(board, 'Yes', col, '>0') / size;
+                }, 0));
+            }
+            ch.slide17 = { categories: labels, share: share, participation: part, total: total };
+        })();
+
+        // Slides 18-20 - one event's revenue over ten years. Years before the data
+        // starts are blank, not zero, so the line begins where the history does.
+        (function () {
+            var ev = G.col('Event') || [];
+            var labels = [], year = [];
+            for (var y = endYear - 9; y <= endYear; y++) { year.push(y); labels.push(fyLabel(y)); }
+            for (var n = 1; n <= 3; n++) {
+                (function (n) {
+                    var name = v['Event' + n + 'Name'] || '';
+                    ch['slide' + (17 + n)] = {
+                        name: name,
+                        categories: labels,
+                        values: year.map(function (y) {
+                            if (y < startYear) return '';
+                            // An unnamed event matches nothing: the sheet's criteria
+                            // is an empty cell, which Excel reads as 0, so the series
+                            // is zeros rather than blanks and the slide is dropped
+                            // later on the empty name.
+                            if (!name) return 0;
+                            return sumifs(giftAmt, giftFY, y, ev, name);
+                        })
+                    };
+                })(n);
+            }
+        })();
+
+        // Slide 21 - the two donor spotlights side by side over the same ten years.
+        (function () {
+            var sp = G.col('Spotlights') || [];
+            var labels = [], year = [];
+            for (var y = endYear - 9; y <= endYear; y++) { year.push(y); labels.push(fyLabel(y)); }
+            var series = [1, 2].map(function (n) {
+                var name = v['Spotlight' + n + 'Name'] || '';
+                return {
+                    name: name,
+                    // An exact match, as the sheet does it: a constituent tagged
+                    // with two spotlights at once is counted under neither.
+                    values: year.map(function (y) {
+                        if (y < startYear) return '';
+                        if (!name) return 0;
+                        return sumifs(giftAmt, giftFY, y, sp, name);
+                    })
+                };
+            });
+            ch.slide21 = { categories: labels, series: series };
+        })();
+
+        return ch;
+    }
+
+    // GET_THRESHHOLD_ROW, in level terms: the index of the level the major-gift
+    // threshold falls in. Slide 9 keeps the levels from it up; slide 10 keeps the
+    // levels below it.
+    function thresholdLevelIndex(threshold) {
+        var t = num(threshold);
+        if (t === null) return 0;
+        for (var i = 0; i < GIFT_LEVELS.length; i++) {
+            var lv = GIFT_LEVELS[i];
+            if (i === 0) { if (t < lv.upto) return 0; continue; }
+            if (i === GIFT_LEVELS.length - 1) { if (t > lv.over) return i; continue; }
+            if (t >= lv.over && t <= lv.upto) return i;
+        }
+        return 0;
+    }
+
+    return { compute: compute, computeCharts: computeCharts, Table: Table,
+             _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
+                           giftLevels: GIFT_LEVELS, thresholdLevelIndex: thresholdLevelIndex } };
 }));
