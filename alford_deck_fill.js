@@ -21,6 +21,12 @@
 
     var GREEN = '006E63', RED = 'C00000';
 
+    // The ceiling for a bar's data label. The macro had none worth the name: it
+    // searched down from 18pt, so a label that already fitted was blown up to
+    // 18 regardless of what the designer set, which is how a 6pt label became a
+    // 15pt one. Eleven matches the legend and axis text on these slides.
+    var MAX_LABEL_SIZE = 11;
+
     function num(v) {
         if (v === null || v === undefined || v === '') return null;
         if (typeof v === 'number') return isFinite(v) ? v : null;
@@ -295,6 +301,9 @@
         chart(6, 'RevenuebyConstituency', {
             categories: c.slide6.categories,
             fitLabels: true,
+            // The small constituencies are slivers of bar; their labels come out
+            // and sit above the stack rather than across their neighbours.
+            liftLabels: true,
             series: c.slide6.rows.map(function (r) {
                 var any = r.values.some(function (x) { return x !== '' && x !== null; });
                 return any ? { name: r.type, values: r.values } : null;
@@ -550,14 +559,22 @@
             if (!cp) { log.missing.push(o.slide + ':' + o.shape + ' (chart)'); return; }
             if (deck.setChartData(cp, o.data)) log.charts++;
             if (opts.XLSX) deck.setChartWorkbook(cp, o.data, opts.XLSX);
+            // A series dropped above is gone from the chart, so both of these
+            // line up with what is left, not with what was asked for.
+            var live = o.data.series.filter(function (s) { return s !== null; });
+            var sized = 0;
             if (o.data.fitLabels) {
-                // A series dropped above is gone from the chart, so the labels
-                // line up with what is left, not with what was asked for.
-                var sized = deck.fitBarLabels(cp, deck.shapeBox(part, o.shape),
-                    o.data.series.filter(function (s) { return s !== null; }).map(function (s) {
+                sized = deck.fitBarLabels(cp, deck.shapeBox(part, o.shape),
+                    live.map(function (s) {
                         return s.values.map(function (v) { return num(v) === null ? '' : cur(v); });
-                    }));
+                    }), { maxSize: opts.maxLabelSize || MAX_LABEL_SIZE });
                 if (sized) log.sized = (log.sized || 0) + 1;
+            }
+            if (o.data.liftLabels) {
+                var up = deck.liftSmallBarLabels(cp, deck.shapeBox(part, o.shape),
+                    live.map(function (s) { return s.values; }),
+                    { fontSize: sized || undefined });
+                if (up) log.lifted = (log.lifted || 0) + up;
             }
             if (o.data.pieLabels) {
                 deck.setPieLabelOffsets(cp, deck.shapeBox(part, o.shape),

@@ -51,8 +51,9 @@ pdftoppm -r 72 delivered.pdf b/p
 The modeling workbook can be compared the same way, and as of the last run all
 twenty of its pages render identically to the delivered one.
 
-As of the last run, twelve of the deck's twenty pages are pixel for pixel identical and
-the whole deck differs by 31,495 pixels out of 7,776,000. Most of what remains is
-on one page: slide 6, where the macro lifts a label clear of a bar too short to
-hold it, which needs the chart's own axis scale and is not done here. The rest is
-a few hundred pixels a page from the differences `decktest.js` already lists.
+As of the last run, twelve of the deck's twenty pages are pixel for pixel
+identical to the delivered one and the whole deck differs by 40,908 pixels out
+of 7,776,000. Three quarters of that is on two slides and is deliberate: data
+labels are capped at 11pt here, where the macro grew them to 15pt on slide 4
+and 18pt on the event spotlights. The rest is the differences `decktest.js`
+already lists.

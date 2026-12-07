@@ -336,7 +336,14 @@
     // Where the chart has no manual plot-area layout, the inner width is taken as
     // 0.95 of the frame, which is what the charts in this deck that do declare one
     // come out at.
-    Deck.prototype.fitBarLabels = function (chartPart, frame, labelsBySeries) {
+    //
+    // One deliberate departure: the macro starts its search at 18pt, so a label
+    // that already fits is grown to 18 rather than left alone - which is how a
+    // chart the designer set at 6pt ends up shouting at 15. The ceiling here is
+    // the size the template already uses, so this only ever shrinks a label to
+    // make it fit. Pass opts.maxSize to set a different ceiling.
+    Deck.prototype.fitBarLabels = function (chartPart, frame, labelsBySeries, opts) {
+        opts = opts || {};
         var xml = this.xml(chartPart);
         if (xml === null || !frame) return 0;
         var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
@@ -360,10 +367,27 @@
         });
         if (!longest || !cats) return 0;
 
+        // The ceiling: whatever the designer set on the bar series' own labels.
+        var ceiling = 0;
+        (function () {
+            var si = -1;
+            xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+                si++;
+                if (!isBar[si]) return ser;
+                var block = /<c:dLbls>[\s\S]*?<\/c:dLbls>/.exec(ser);
+                if (!block) return ser;
+                var m, re = /\bsz="(\d+)"/g;
+                while ((m = re.exec(block[0]))) ceiling = Math.max(ceiling, Number(m[1]) / 100);
+                return ser;
+            });
+        })();
+        if (opts.maxSize) ceiling = opts.maxSize;
+        if (!ceiling) ceiling = 18;
+
         var plotPt = frame.cx * wFrac / 12700;
         var barPt = (plotPt / cats) * (100 / (100 + gap));
         var usable = barPt * 0.95;
-        var size = 18;
+        var size = ceiling;
         while (longest * size * 0.6 > usable && size > 7) size -= 0.5;
 
         // apply it to every label on every bar series, as the third pass did
@@ -378,6 +402,159 @@
         });
         this.setXml(chartPart, xml);
         return changed ? size : 0;
+    };
+
+    // ---- lifting labels off bars too short to hold them ---------------------
+    // On a stacked column, a constituency that gave a thousandth of the total
+    // gets a sliver of bar and a label printed across its neighbours. The macro
+    // walked the rendered chart, and for every label taller than its own bar,
+    // moved it above the whole stack, shrank it to 7pt, blacked it and prefixed
+    // the series name so it still said what it belonged to.
+    //
+    // None of that needed the chart drawn either. A segment's height is its
+    // share of the value axis, and a label's height follows from its font size.
+    // The one thing missing is where the axis tops out, which Excel chose
+    // automatically - so it is worked out here the way Excel does and written
+    // into the chart, which both fixes the arithmetic below and stops the axis
+    // moving under the labels later.
+    //
+    // Three constants, all per point of the label's font size, and all fitted
+    // against the reference deck rather than reasoned out - PowerPoint re-lays
+    // a label out after the macro has moved it, shrunk it and added the series
+    // name to it, so what ends up in the file is not quite what the macro
+    // computed. Fitted, they reproduce every one of the reference's fifteen
+    // lifted labels exactly; derived from the macro's own arithmetic they came
+    // out 1.6pt per step short.
+    //
+    //   HEIGHT  how tall a label reads as, for deciding whether it fits its bar
+    //   STEP    how far each successive lifted label clears the one before it
+    //   BASE    where the first one sits relative to the top of the stack
+    var LABEL_HEIGHT = 1.368;
+    var LIFT_STEP = 1.5456;
+    var LIFT_BASE = -0.5499;
+
+    // Excel's automatic maximum for an axis starting at zero: five percent of
+    // headroom over the tallest bar, rounded up to a round major unit.
+    function niceAxisMax(dataMax) {
+        if (!(dataMax > 0)) return 1;
+        var head = dataMax * 1.05;
+        var step = Math.pow(10, Math.floor(Math.log(head / 10) / Math.LN10));
+        [1, 2, 5, 10].some(function (m) {
+            if (step * m >= head / 10) { step = step * m; return true; }
+            return false;
+        });
+        return Math.ceil(head / step) * step;
+    }
+
+    function dLblXml(idx, x, y, sizePt) {
+        return '<c:dLbl><c:idx val="' + idx + '"/>'
+             + '<c:layout><c:manualLayout><c:x val="' + x + '"/><c:y val="' + y + '"/>'
+             + '</c:manualLayout></c:layout>'
+             + '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="'
+             + Math.round(sizePt * 100) + '"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>'
+             + '</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+             + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>'
+             + '<c:showSerName val="1"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>'
+             + '<c:separator> </c:separator></c:dLbl>';
+    }
+
+    // seriesValues: one array per bar series, in the order the chart has them,
+    // bottom of the stack first - which is the order setChartData left behind.
+    Deck.prototype.liftSmallBarLabels = function (chartPart, frame, seriesValues, opts) {
+        opts = opts || {};
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return 0;
+        var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (!bar || !/<c:grouping val="(stacked|percentStacked)"\/>/.test(bar[0])) return 0;
+
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var hm = lay && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
+        var plotH = frame.cy * (hm ? Number(hm[1]) : 0.9);
+        var fontPt = opts.fontSize || 9;
+        var liftedPt = opts.liftedSize || 7;
+        var lblH = fontPt * LABEL_HEIGHT;                         // points
+        var plotHPt = plotH / 12700;
+
+        var num = function (v) {
+            if (v === null || v === undefined || v === '') return null;
+            var n = typeof v === 'number' ? v : parseFloat(String(v));
+            return isFinite(n) ? n : null;
+        };
+        var cats = 0;
+        seriesValues.forEach(function (s) { cats = Math.max(cats, (s || []).length); });
+        if (!cats) return 0;
+
+        var totals = [];
+        for (var c = 0; c < cats; c++) {
+            var t = 0;
+            seriesValues.forEach(function (s) { t += num((s || [])[c]) || 0; });
+            totals.push(t);
+        }
+        var axisMax = opts.axisMax || niceAxisMax(Math.max.apply(Math, totals));
+
+        // Fix the axis, so what is drawn matches what was measured here.
+        xml = xml.replace(/<c:valAx>[\s\S]*?<\/c:valAx>/, function (ax) {
+            var scaling = /<c:scaling>[\s\S]*?<\/c:scaling>/.exec(ax);
+            if (!scaling) return ax;
+            var s = scaling[0].replace(/<c:max val="[^"]*"\/>/, '');
+            s = s.replace('</c:scaling>', '<c:max val="' + axisMax + '"/></c:scaling>');
+            return ax.replace(scaling[0], s);
+        });
+
+        // Which labels move, and how far, walking each stack bottom to top the
+        // way the macro did: every lift stacks on the one before it.
+        var moves = seriesValues.map(function () { return {}; });
+        var lifted = 0;
+        for (var ci = 0; ci < cats; ci++) {
+            var below = 0, nth = 0;
+            var stackTopY = plotHPt * (1 - totals[ci] / axisMax);   // points from plot top
+            for (var si = 0; si < seriesValues.length; si++) {
+                var v = num((seriesValues[si] || [])[ci]);
+                if (v === null || v === 0) continue;                // no bar, no label
+                var segTop = below + v;
+                var segHeightPt = plotHPt * v / axisMax;
+                if (lblH > segHeightPt) {
+                    nth++;
+                    var defaultCentre = plotHPt * (1 - ((below + segTop) / 2) / axisMax);
+                    var targetCentre = stackTopY - fontPt * (LIFT_STEP * nth + LIFT_BASE);
+                    moves[si][ci] = (targetCentre - defaultCentre) * 12700 / frame.cy;
+                    lifted++;
+                }
+                below = segTop;
+            }
+        }
+        if (!lifted) { this.setXml(chartPart, xml); return 0; }
+
+        // Only the bar series carry these, and they are indexed from the chart's
+        // own series order, so the two are walked together.
+        var barFrom = bar.index, barTo = bar.index + bar[0].length;
+        var all = [], m, re = /<c:ser>/g;
+        while ((m = re.exec(xml))) all.push(m.index >= barFrom && m.index < barTo);
+        var bi = -1, gi = -1;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            gi++;
+            if (!all[gi]) return ser;
+            bi++;
+            var mine = moves[bi];
+            if (!mine || !Object.keys(mine).length) return ser;
+            var add = Object.keys(mine).sort(function (a, b) { return a - b; })
+                .map(function (ci) { return dLblXml(ci, 0, mine[ci], liftedPt); }).join('');
+            if (/<c:dLbls>/.test(ser)) return ser.replace('<c:dLbls>', '<c:dLbls>' + add);
+            return ser;
+        });
+
+        // HasLeaderLines = False. Without it PowerPoint draws a line from each
+        // lifted label down through the stack to the sliver it belongs to, and
+        // on a five-bar chart that is five lines straight down the middle.
+        bi = -1; gi = -1;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            gi++;
+            if (!all[gi]) return ser;
+            bi++;
+            return ser.replace(/<c15:showLeaderLines val="1"\/>/g, '<c15:showLeaderLines val="0"/>');
+        });
+        this.setXml(chartPart, xml);
+        return lifted;
     };
 
     // ---- pushing pie and doughnut labels clear of the ring -------------------
