@@ -26,6 +26,7 @@ for `xlsx`.
 | `chartverify.js` | every chart data block, against the "For PPT" cells the run left behind |
 | `buildfull.js` | builds the deck end to end and writes `built.pptx` |
 | `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
+| `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
 
 `decktest.js` carries a list of differences with a known cause. It prints
 `UNEXPLAINED differences` separately, and that number is the one to watch: a new
