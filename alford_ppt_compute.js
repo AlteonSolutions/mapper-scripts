@@ -511,6 +511,20 @@
 
         out._years = years;
         out.charts = computeCharts(G, C, params, out);
+
+        // The five column totals under the slide 6 block, and the year-over-year
+        // change between them. Slide 6 prints these above the bars.
+        (function () {
+            var rows = out.charts.slide6.rows, prior = null;
+            for (var i = 0; i < out.charts.slide6.categories.length; i++) {
+                var t = 0;
+                for (var r = 0; r < rows.length; r++) t += num(rows[r].values[i]) || 0;
+                out['TPRYear' + (i + 1) + 'Total'] = t;
+                if (i > 0) out['TPRYear' + (i + 1) + 'Change'] = prior ? (t - prior) / prior : '';
+                prior = t;
+            }
+        })();
+
         return out;
     }
 

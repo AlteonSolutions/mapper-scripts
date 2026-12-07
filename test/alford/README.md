@@ -1,0 +1,46 @@
+# Checking the Alford deck against a real one
+
+These scripts compare what `alford_ppt_compute.js` + `alford_deck.js` +
+`alford_deck_fill.js` build against a deck the Excel/VBA pipeline actually
+produced for a client, so the port can be judged on its output rather than on
+inspection.
+
+They need client files, which are **not in this repository** and must not be.
+Run them from a working directory holding:
+
+```
+in/Alford_Macro.xlsm          the macro workbook the pipeline uses
+in/Alford_Template.pptx       the deck template it fills
+ref/<run>/<Client> Analytics.xlsm    the workbook that run left behind
+ref/<run>/<Client> Analytics.pptx    the deck that run produced
+ref/<run>/Donor Maps/*.png           the maps it placed
+```
+
+The paths at the top of each script name the reference run; change them for a
+different client. `node` must be able to reach this repository's `node_modules`
+for `xlsx`.
+
+| script | what it checks |
+| --- | --- |
+| `verify.js` | every named value the macro reads, against the workbook that run produced |
+| `chartverify.js` | every chart data block, against the "For PPT" cells the run left behind |
+| `buildfull.js` | builds the deck end to end and writes `built.pptx` |
+| `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
+
+`decktest.js` carries a list of differences with a known cause. It prints
+`UNEXPLAINED differences` separately, and that number is the one to watch: a new
+difference cannot hide among the known ones.
+
+For a visual check, convert both decks to PDF and compare page images:
+
+```
+soffice --headless --convert-to pdf --outdir out built.pptx
+pdftoppm -r 72 out/built.pdf a/p
+pdftoppm -r 72 delivered.pdf b/p
+```
+
+As of the last run, fourteen of the twenty pages are pixel for pixel identical.
+The six that are not are the data-label placement the macro did through
+PowerPoint's own layout (slides 4, 6, 7 and the two event spotlights) and the
+retention-by-gift-level chart, whose reference was built from a workbook with
+its year row reversed.
