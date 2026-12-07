@@ -40,6 +40,14 @@
         return this._text[part];
     };
     Deck.prototype.setXml = function (part, s) { this._text[part] = s; };
+    // A part that has been read lives in two places - the raw zip entry and the
+    // decoded cache that save() writes over it. Dropping only the first leaves
+    // the part in the saved file, which is how deleted slides kept their
+    // relationships and PowerPoint started offering to repair the deck.
+    Deck.prototype.removePart = function (part) {
+        delete this.files[part];
+        delete this._text[part];
+    };
 
     Deck.prototype.slideParts = function () {
         return Object.keys(this.files)
@@ -1001,9 +1009,8 @@
             var targets = [];
             var rx = /Target="([^"]+)"/g, t;
             while ((t = rx.exec(ownRels))) targets.push('ppt/' + t[1].replace(/^\.\.\//, ''));
-            delete self.files[part];
-            delete self._text[part];
-            delete self.files['ppt/slides/_rels/' + name + '.rels'];
+            self.removePart(part);
+            self.removePart('ppt/slides/_rels/' + name + '.rels');
             ct = ct.replace(new RegExp('<Override[^>]*PartName="/' + part.replace(/\//g, '\\/') + '"[^>]*/>'), '');
 
             // charts and notes pages reachable from nowhere else go too, so the
@@ -1015,10 +1022,9 @@
                     return r.indexOf(tp.replace('ppt/', '../')) >= 0;
                 });
                 if (stillUsed) return;
-                delete self.files[tp];
-                delete self._text[tp];
+                self.removePart(tp);
                 var base = tp.split('/').pop();
-                delete self.files[tp.replace(base, '_rels/' + base + '.rels')];
+                self.removePart(tp.replace(base, '_rels/' + base + '.rels'));
                 ct = ct.replace(new RegExp('<Override[^>]*PartName="/' + tp.replace(/\//g, '\\/') + '"[^>]*/>'), '');
             });
         });
@@ -1029,7 +1035,49 @@
         return doomed.length;
     };
 
+    // Office refuses a package that points at parts which are not there;
+    // LibreOffice opens it regardless, which is why this went unnoticed through
+    // a dozen rendered comparisons. Run before every save rather than trusted to
+    // each edit remembering to clean up after itself.
+    Deck.prototype.tidyPackage = function () {
+        var self = this;
+        var all = {};
+        Object.keys(this.files).forEach(function (p) { all[p] = true; });
+        Object.keys(this._text).forEach(function (p) { all[p] = true; });
+        var fixed = 0;
+
+        Object.keys(all).forEach(function (p) {
+            if (!/(^|\/)_rels\/[^/]+\.rels$/.test(p)) return;
+            var owner = p.replace(/_rels\//, '').replace(/\.rels$/, '');
+            if (!all[owner]) { self.removePart(p); fixed++; return; }
+            var rels = self.xml(p), before = rels;
+            rels = rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
+                if (/TargetMode="External"/.test(one)) return one;
+                var t = /Target="([^"]+)"/.exec(one);
+                if (!t) return one;
+                var dir = owner.slice(0, owner.lastIndexOf('/')).split('/');
+                t[1].replace(/^\//, '').split('/').forEach(function (seg) {
+                    if (seg === '..') dir.pop();
+                    else if (seg !== '.') dir.push(seg);
+                });
+                return all[dir.join('/')] ? one : '';
+            });
+            if (rels !== before) { self.setXml(p, rels); fixed++; }
+        });
+
+        var ct = this.xml('[Content_Types].xml');
+        if (ct) {
+            var tidy = ct.replace(/<Override\b[^>]*\/>/g, function (one) {
+                var n = /PartName="([^"]+)"/.exec(one);
+                return (n && !all[n[1].replace(/^\//, '')]) ? '' : one;
+            });
+            if (tidy !== ct) { this.setXml('[Content_Types].xml', tidy); fixed++; }
+        }
+        return fixed;
+    };
+
     Deck.prototype.save = function () {
+        this.tidyPackage();
         var files = {};
         for (var k in this.files) files[k] = this.files[k];
         for (var p in this._text) files[p] = enc.encode(this._text[p]);

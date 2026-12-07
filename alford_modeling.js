@@ -154,9 +154,12 @@
         this.setXml('xl/_rels/workbook.xml.rels', rels);
         ['xl/vbaProject.bin', 'xl/vbaProjectSignature.bin'].forEach(function (p) { self.remove(p); });
 
+        // Only the VBA project's own Override goes. The Default for .bin is not
+        // about macros at all - it is what types every printerSettings part, and
+        // taking it out leaves them with no content type, which is enough for
+        // Excel to call the whole file damaged.
         var ct = this.xml('[Content_Types].xml');
         ct = ct.replace(/<Override[^>]*vbaProject[^>]*\/>/g, '')
-               .replace(/<Default[^>]*Extension="bin"[^>]*\/>/g, '')
                .replace(/application\/vnd\.ms-excel\.sheet\.macroEnabled\.main\+xml/g, XLSX_CT);
         this.setXml('[Content_Types].xml', ct);
 
@@ -300,6 +303,41 @@
         return true;
     };
 
+    // Office refuses a package that points at parts which are not there;
+    // LibreOffice opens it regardless, which is why a dangling calcChain
+    // relationship survived a run of rendered comparisons. Run before every
+    // save rather than trusted to each edit cleaning up after itself.
+    Book.prototype.tidyPackage = function () {
+        var self = this, all = {}, fixed = 0;
+        Object.keys(this.files).forEach(function (p) { all[p] = true; });
+        Object.keys(this._text).forEach(function (p) { all[p] = true; });
+
+        Object.keys(all).forEach(function (p) {
+            if (!/(^|\/)_rels\/[^/]*\.rels$/.test(p)) return;
+            var owner = p.replace(/_rels\//, '').replace(/\.rels$/, '');
+            if (owner && !all[owner]) { self.remove(p); fixed++; return; }
+            var rels = self.xml(p), before = rels;
+            rels = rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
+                if (/TargetMode="External"/.test(one)) return one;
+                var t = /Target="([^"]+)"/.exec(one);
+                if (!t) return one;
+                var abs = resolve(owner || 'x', t[1]);
+                return (abs && !all[abs]) ? '' : one;
+            });
+            if (rels !== before) { self.setXml(p, rels); fixed++; }
+        });
+
+        var ct = this.xml('[Content_Types].xml');
+        if (ct) {
+            var tidy = ct.replace(/<Override\b[^>]*\/>/g, function (one) {
+                var n = /PartName="([^"]+)"/.exec(one);
+                return (n && !all[n[1].replace(/^\//, '')]) ? '' : one;
+            });
+            if (tidy !== ct) { this.setXml('[Content_Types].xml', tidy); fixed++; }
+        }
+        return fixed;
+    };
+
     // Everything the package can still reach from its root. Anything else - the
     // comments, drawings and settings that belonged to deleted sheets - is gone.
     Book.prototype.collectGarbage = function () {
@@ -347,6 +385,7 @@
     };
 
     Book.prototype.save = function () {
+        this.tidyPackage();
         var files = {};
         for (var k in this.files) files[k] = this.files[k];
         for (var p in this._text) files[p] = enc.encode(this._text[p]);
