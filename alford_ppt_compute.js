@@ -269,6 +269,244 @@
             })(TYPES[t]);
         }
 
+        // ---- Event Data ---------------------------------------------------
+        // LoadEventData builds one row per constituent who has any non-blank Event,
+        // then three blocks of calculated columns per event name. Rebuilt here
+        // rather than read, since the sheet it lived on is going away.
+        var gCid = G.col('Constituent ID') || [], gFy = G.col('Gift FY') || [],
+            gAmt = G.col('Gift Amount') || [], gEvt = G.col('Event') || [],
+            gSpot = G.col('Spotlights') || [];
+
+        // Sum a gift column for one constituent in one FY, optionally restricted to
+        // (or excluded from) a named Event or Spotlight - the SUMIFS the sheet ran
+        // once per row per event, done in a single pass and indexed instead.
+        function giftIndex(tagCol) {
+            var ix = {};
+            for (var r = 0; r < gCid.length; r++) {
+                var k = String(gCid[r]);
+                (ix[k] || (ix[k] = [])).push(r);
+            }
+            return ix;
+        }
+        var byCid = giftIndex();
+
+        function sumFor(cid, fy, tagCol, tag, exclude) {
+            var rowsFor = byCid[String(cid)] || [], t = 0;
+            for (var i = 0; i < rowsFor.length; i++) {
+                var r = rowsFor[i];
+                if (num(gFy[r]) !== fy) continue;
+                if (tag !== undefined && tag !== null && tag !== '') {
+                    var same = String(tagCol[r] || '') === String(tag);
+                    if (exclude ? same : !same) continue;
+                }
+                var v = num(gAmt[r]); if (v !== null) t += v;
+            }
+            return t;
+        }
+        function countFor(cid, fy) {
+            var rowsFor = byCid[String(cid)] || [], n = 0;
+            for (var i = 0; i < rowsFor.length; i++) if (num(gFy[rowsFor[i]]) === fy) n++;
+            return n;
+        }
+        function countTagged(cid, tagCol, tag) {
+            var rowsFor = byCid[String(cid)] || [], n = 0;
+            for (var i = 0; i < rowsFor.length; i++) if (String(tagCol[rowsFor[i]] || '') === String(tag)) n++;
+            return n;
+        }
+        // "Retained" if they gave to it both years, "Recovered" if only this year.
+        function retention(last, now) {
+            if (last > 0 && now > 0) return 'Retained';
+            if (last === 0 && now > 0) return 'Recovered';
+            return '';
+        }
+
+        function uniqueTagged(tagCol) {
+            var seen = {}, ids = [];
+            for (var r = 0; r < gCid.length; r++) {
+                var tag = String(tagCol[r] === null || tagCol[r] === undefined ? '' : tagCol[r]).trim();
+                var id = String(gCid[r] === null || gCid[r] === undefined ? '' : gCid[r]).trim();
+                if (!tag || !id) continue;
+                var k = id.toLowerCase();
+                if (!seen[k]) { seen[k] = 1; ids.push(id); }
+            }
+            return ids;
+        }
+
+        var eventNames = (params.eventNames || []).slice(0, 3);
+        var eventIds = uniqueTagged(gEvt);
+        var eventRows = eventIds.map(function (id) {
+            var row = { 'Constituent ID': id };
+            for (var e = 0; e < 3; e++) {
+                var nm = eventNames[e], n = e + 1;
+                var last = nm ? sumFor(id, endYear - 1, gEvt, nm) : 0;
+                var now  = nm ? sumFor(id, endYear,     gEvt, nm) : 0;
+                row['Event ' + n + ' LastFY'] = last;
+                row['Event ' + n + ' This FY'] = now;
+                row['Event ' + n + ' Retention'] = retention(last, now);
+                row['Giving Outside of Event ' + n] =
+                    (nm && now > 0 && sumFor(id, endYear, gEvt, nm, true) > 0) ? 'Yes' : '';
+            }
+            return row;
+        });
+        out._eventData = eventRows;
+        function evCol(name) { return eventRows.map(function (r) { return r[name]; }); }
+
+        var spotNames = (params.spotlightNames || []).slice(0, 2);
+        var spotIds = uniqueTagged(gSpot);
+        var spotRows = spotIds.map(function (id) {
+            var row = { 'Constituent ID': id };
+            for (var e = 0; e < 2; e++) {
+                var nm = spotNames[e], n = e + 1;
+                var last = nm ? sumFor(id, endYear - 1, gSpot, nm) : 0;
+                var now  = nm ? sumFor(id, endYear,     gSpot, nm) : 0;
+                row['Spotlight ' + n + ' LastFY'] = last;
+                row['Spotlight ' + n + ' This FY'] = now;
+                row['Spotlight ' + n + ' Retention'] = retention(last, now);
+                row['Spotlight ' + n + ' Multiple Gifts This FY'] =
+                    (nm && countTagged(id, gSpot, nm) > 0) ? countFor(id, endYear) : '';
+            }
+            return row;
+        });
+        out._spotlightData = spotRows;
+        function spCol(name) { return spotRows.map(function (r) { return r[name]; }); }
+
+        // ---- Slides 18-20: one per event ------------------------------------
+        for (var e = 0; e < 3; e++) {
+            (function (e) {
+                var n = e + 1, S = 'S' + (18 + e) + '_', nm = eventNames[e] || '';
+                out[S + 'EventName'] = nm;
+                out['Event' + n + 'Name'] = nm;
+                var thisFY = evCol('Event ' + n + ' This FY');
+                var ret = evCol('Event ' + n + ' Retention');
+                var outside = evCol('Giving Outside of Event ' + n);
+                out[S + 'AverageGift'] = safe(function () {
+                    var v = nums(thisFY).filter(function (x) { return x > 0; });
+                    if (!v.length) throw 0;
+                    return sum(v) / v.length;
+                }, 0);
+                // Against everyone who gave to the event LAST year, not against
+                // this year's attendees - "of those we had, how many came back".
+                var lastFY = evCol('Event ' + n + ' LastFY');
+                out[S + 'RetentionRate'] = safe(function () {
+                    var d = countifs(lastFY, '>0');
+                    if (!d) throw 0;
+                    return countifs(ret, 'Retained') / d;
+                }, 0);
+                out[S + 'GivingOutsideEvent'] = safe(function () {
+                    var d = countifs(thisFY, '>0');
+                    if (!d) throw 0;
+                    return countifs(outside, 'Yes') / d;
+                }, 0);
+                out[S + 'PercentTotalGiving'] = (e === 2 && !nm) ? '' : safe(function () {
+                    var t = num(out.LYTotalRaised);
+                    if (!t) throw 0;
+                    return sum(thisFY) / t;
+                });
+            })(e);
+        }
+
+        // ---- Slide 21: the two spotlights -----------------------------------
+        for (var sp = 0; sp < 2; sp++) {
+            (function (sp) {
+                var n = sp + 1, nm = spotNames[sp] || '';
+                out['Spotlight' + n + 'Name'] = nm;
+                out['S21_Spotlight' + n + 'Name'] = nm;
+                var thisFY = spCol('Spotlight ' + n + ' This FY');
+                var ret = spCol('Spotlight ' + n + ' Retention');
+                var mult = spCol('Spotlight ' + n + ' Multiple Gifts This FY');
+                out['S21_AverageGift' + n] = safe(function () {
+                    var v = nums(thisFY).filter(function (x) { return x > 0; });
+                    if (!v.length) throw 0;
+                    return sum(v) / v.length;
+                });
+                // Deliberately Spotlight 1 for BOTH, matching the workbook: E384
+                // duplicates E377 without repointing it, so Spotlight 2's slide
+                // shows Spotlight 1's retention. Faithful, and flagged as a bug.
+                var sp1Ret = spCol('Spotlight 1 Retention');
+                var sp1Last = spCol('Spotlight 1 LastFY');
+                out['S21_Retention' + n] = safe(function () {
+                    var d = countifs(sp1Last, '>0');
+                    if (!d) throw 0;
+                    return countifs(sp1Ret, 'Retained') / d;
+                }, 0);
+                out['S21_TotalRevenue' + n] = safe(function () {
+                    var t = num(out.LYTotalRaised);
+                    if (!t) throw 0;
+                    return sum(thisFY) / t;
+                });
+                out['S21_MultipleGifts' + n] = safe(function () {
+                    var d = countifs(thisFY, '>0');
+                    if (!d) throw 0;
+                    return countifs(mult, '>1') / d;
+                });
+            })(sp);
+        }
+
+        // ---- Donor Journey --------------------------------------------------
+        // A five-year window ending at EndYear: J150 is EndYear and each column to
+        // its left is one year earlier, so Year0 is EndYear-5 and Year5 is EndYear.
+        var djYears = [];
+        for (var k = 5; k >= 0; k--) djYears.push(endYear - k);
+        for (var y = 0; y <= 5; y++) out['DonorJourneyYear' + y] = djYears[y];
+        out.DistributionByLevelYear1 = endYear - 2;
+        out.DistributionByLevelYear2 = endYear - 1;
+        out.DistributionByLevelYear3 = endYear;
+
+        var dj = C.col('Donor Journey Donor') || [];
+        for (var y = 0; y <= 1; y++) {
+            (function (y) {
+                var yr = djYears[y];
+                var giving = C.col(String(yr)) || [];
+                out['DJYear' + y + 'Donors'] = countifs(giving, '>0', dj, 'Yes');
+                out['DJYear' + y + 'MG'] = countifs(giving, '>=' + (params.threshold || 0), dj, 'Yes');
+                out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes'), gt(giving, 0)]));
+            })(y);
+        }
+        // Year 1 movement, measured against the Year 0 cohort.
+        (function () {
+            var yr = djYears[1];
+            var giving = C.col(String(yr)) || [];
+            var ret = C.col(String(yr) + ' Retention') || [];
+            var ll = C.col(String(yr) + ' Lift/Loss') || [];
+            var base = out.DJYear0Donors || 0;
+            out.DJYear1Retained = safe(function () {
+                if (!base) throw 0;
+                return countifs(dj, 'Yes', ret, 'Retained*') / base;
+            });
+            out.DJYear1Increased  = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, '*Increase') / base; });
+            out.DJYear1Decreased  = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, '*Decrease') / base; });
+            out.DJYear1StayedSame = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, 'Retained - Same') / base; });
+            function djMedian(label) {
+                var v = median(filterValues(giving, [eq(dj, 'Yes'), eq(ret, label)]));
+                return v === '' ? 0 : v;
+            }
+            out.DJYear1IncreasedMedian  = djMedian('Retained - Increase');
+            out.DJYear1DecreasedMedian  = djMedian('Retained - Decrease');
+            out.DJYear1StayedSameMedian = djMedian('Retained - Same');
+            out.DJYear1IncreasedTotal = sumifs(ll, ret, '*Increase', dj, 'Yes');
+            out.DJYear1DecreasedTotal = sumifs(ll, ret, '*Decrease', dj, 'Yes');
+            out.DJYear1Lost = safe(function () {
+                if (out.DJYear1Retained === '') throw 0;
+                return (1 - out.DJYear1Retained) - (num(out.DJYear1Recovered) || 0);
+            });
+            out.DJYear1LostTotal = -sumifs(C.col(String(djYears[0])) || [], dj, 'Yes', ret, 'Lapsed*');
+        })();
+
+        // ---- Board ----------------------------------------------------------
+        var board = C.col('Board Member?') || [];
+        out.ThisFYBoardGiving = safe(function () { return sumifs(lastGiving, board, 'Yes'); });
+        out.ThisFYBoardMedianGift = median(filterValues(lastGiving, [eq(board, 'Yes'), gt(lastGiving, 0)]));
+        out.ThisFYBoardParticipation = safe(function () {
+            var d = num(out.CurrentBoardMembers);
+            if (!d) throw 0;
+            return countifs(board, 'Yes', lastGiving, '>0') / d;
+        });
+        out.ThisFYBoardPercentageofTotalGiving = safe(function () {
+            var t = sum(lastGiving);
+            if (!t) throw 0;
+            return num(out.ThisFYBoardGiving) / t;
+        });
+
         out.BoDCheck = countifs(C.col('Board Member?') || [], 'Y*') === 0 ? 'Skip' : '';
 
         out._years = years;
