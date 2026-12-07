@@ -27,6 +27,7 @@ for `xlsx`.
 | `buildfull.js` | builds the deck end to end and writes `built.pptx` |
 | `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
 | `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
+| `modelingtest.js` | builds the Interactive Modeling workbook and checks its sheets, Setup values, table and surviving names against the delivered one |
 
 `decktest.js` carries a list of differences with a known cause. It prints
 `UNEXPLAINED differences` separately, and that number is the one to watch: a new
@@ -40,7 +41,10 @@ pdftoppm -r 72 out/built.pdf a/p
 pdftoppm -r 72 delivered.pdf b/p
 ```
 
-As of the last run, twelve of the twenty pages are pixel for pixel identical and
+The modeling workbook can be compared the same way, and as of the last run all
+twenty of its pages render identically to the delivered one.
+
+As of the last run, twelve of the deck's twenty pages are pixel for pixel identical and
 the whole deck differs by 31,495 pixels out of 7,776,000. Most of what remains is
 on one page: slide 6, where the macro lifts a label clear of a bar too short to
 hold it, which needs the chart's own axis scale and is not done here. The rest is

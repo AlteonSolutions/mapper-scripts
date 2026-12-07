@@ -183,6 +183,25 @@
         var fyStart = params.fyStartMonth;
         var fyIdx = typeof fyStart === 'number' ? fyStart - 1 : MONTHS.indexOf(String(fyStart));
         out.FYMonthRange = fyIdx >= 0 ? MONTHS[fyIdx] + ' - ' + MONTHS[(fyIdx + 11) % 12] : '';
+        out.FYStartMonthNumber = fyIdx >= 0 ? fyIdx + 1 : '';
+
+        // The fiscal year we are standing in, which is a year ahead of the
+        // calendar once the fiscal year has turned over. The modeling workbook
+        // projects forward from it.
+        out.CurrentFY = safe(function () {
+            if (!out.FYStartMonthNumber) throw 0;
+            var now = params.now || new Date();
+            return (out.FYStartMonthNumber === 1 || (now.getMonth() + 1) < out.FYStartMonthNumber)
+                ? now.getFullYear() : now.getFullYear() + 1;
+        });
+
+        // The first year there is any gift at all, which can predate the window
+        // the analytics cover - that window stops at ten years.
+        out.OldestYear = safe(function () {
+            var fy = nums(G.col('Gift FY') || []);
+            if (!fy.length) throw 0;
+            return Math.min.apply(Math, fy);
+        });
 
         // The columns the INDIRECT strings resolve to.
         var lastGiving = C.col(String(endYear));              // ConstituentData[<EndYear>]

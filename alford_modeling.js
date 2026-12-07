@@ -1,0 +1,399 @@
+/*
+ * alford_modeling.js — the Interactive Modeling workbook, without Excel.
+ *
+ * GenerateGivingCircles made this by saving a copy of the macro workbook,
+ * stripping its VBA, deleting the sheets the client has no business seeing and
+ * saving the rest as .xlsx. The two sheets that survive - Projections by Year
+ * and Giving Targets - are live models the client types into, so they are not
+ * rebuilt here: they are carried through from the template byte for byte, with
+ * their formulas, formats and validation intact.
+ *
+ * What is rebuilt is what they read: a Setup sheet of plain values and the
+ * Constituent Data table. Both are hidden in the delivered file, so neither
+ * needs its formatting carried over - only its values and its column names,
+ * which the formulas reach through the table.
+ *
+ * The macro reached the final Setup layout by deleting rows out of the
+ * template's. The same layout is written directly here, and the names that
+ * point into it are moved to match.
+ */
+'use strict';
+
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) {
+        module.exports = factory(require('fflate'));
+    } else {
+        root.AlfordModeling = factory(root.fflate);
+    }
+}(typeof self !== 'undefined' ? self : this, function (fflate) {
+
+    var dec = new TextDecoder('utf-8');
+    var enc = new TextEncoder();
+
+    var MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    var RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    var XLSX_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+
+    // The sheets the client gets, and the two that stay only to feed them.
+    var KEEP = ['Setup', 'Constituent Data', 'Projections by Year', 'Giving Targets'];
+    var HIDE = ['Setup', 'Constituent Data'];
+
+    // Where each Setup row ends up once the rows the macro deleted are gone.
+    // Template row 5 and rows 8 to 16 go; everything below closes up.
+    function setupRowAfter(row) {
+        if (row <= 4) return row;
+        if (row === 5) return null;                 // Return Contact
+        if (row === 6 || row === 7) return row - 1; // Return Email, FY Start Month
+        if (row >= 8 && row <= 16) return null;     // threshold, board, spotlights, events
+        return row - 10;
+    }
+
+    function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;');
+    }
+    function colLetter(n) {
+        var s = '';
+        while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = (n - r - 1) / 26; }
+        return s;
+    }
+    function isNumber(v) {
+        return typeof v === 'number' ? isFinite(v)
+             : (typeof v === 'string' && v !== '' && isFinite(Number(v)) && !/^0\d/.test(v));
+    }
+
+    function Book(bytes) {
+        this.files = fflate.unzipSync(bytes);
+        this._text = {};
+    }
+    Book.prototype.xml = function (part) {
+        if (this._text[part] !== undefined) return this._text[part];
+        if (!this.files[part]) return null;
+        return (this._text[part] = dec.decode(this.files[part]));
+    };
+    Book.prototype.setXml = function (part, s) { this._text[part] = s; };
+    Book.prototype.remove = function (part) { delete this.files[part]; delete this._text[part]; };
+    Book.prototype.has = function (part) {
+        return this.files[part] !== undefined || this._text[part] !== undefined;
+    };
+
+    function relsPartFor(part) {
+        var i = part.lastIndexOf('/');
+        return part.slice(0, i) + '/_rels' + part.slice(i) + '.rels';
+    }
+    function resolve(fromPart, target) {
+        if (/^[a-z]+:\/\//i.test(target)) return null;
+        var base = fromPart.slice(0, fromPart.lastIndexOf('/')).split('/');
+        target.replace(/^\//, '').split('/').forEach(function (seg) {
+            if (seg === '..') base.pop();
+            else if (seg !== '.') base.push(seg);
+        });
+        return base.join('/');
+    }
+
+    // Which sheet lives in which part, in workbook order.
+    Book.prototype.sheets = function () {
+        var wb = this.xml('xl/workbook.xml') || '';
+        var rels = this.xml('xl/_rels/workbook.xml.rels') || '';
+        var rmap = {}, m, re = /<Relationship\b[^>]*\/>/g;
+        while ((m = re.exec(rels))) {
+            var id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]);
+            if (id && t) rmap[id[1]] = resolve('xl/workbook.xml', t[1]);
+        }
+        var out = [];
+        re = /<sheet\b[^>]*\/>/g;
+        while ((m = re.exec(wb))) {
+            var name = /name="([^"]*)"/.exec(m[0]), rid = /r:id="([^"]+)"/.exec(m[0]);
+            out.push({
+                name: name ? name[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '',
+                rid: rid ? rid[1] : null,
+                part: rid ? rmap[rid[1]] : null,
+                xml: m[0]
+            });
+        }
+        return out;
+    };
+
+    // ---- the pieces ---------------------------------------------------------
+
+    // Remove every sheet but the four, and the relationships and declarations
+    // that named them. The parts themselves are collected afterwards.
+    Book.prototype.keepSheets = function (names) {
+        var wb = this.xml('xl/workbook.xml');
+        var rels = this.xml('xl/_rels/workbook.xml.rels');
+        var dropped = [];
+        this.sheets().forEach(function (s) {
+            if (names.indexOf(s.name) >= 0) return;
+            dropped.push(s);
+            wb = wb.replace(s.xml, '');
+            rels = rels.replace(new RegExp('<Relationship\\b[^>]*Id="' + s.rid + '"[^>]*/>'), '')
+                       .replace(new RegExp('<Relationship\\b[^>]*Id="' + s.rid + '"[^>]*/>'), '');
+        });
+        this.setXml('xl/workbook.xml', wb);
+        this.setXml('xl/_rels/workbook.xml.rels', rels);
+        return dropped.map(function (s) { return s.name; });
+    };
+
+    Book.prototype.setSheetState = function (name, state) {
+        var wb = this.xml('xl/workbook.xml');
+        var s = this.sheets().filter(function (x) { return x.name === name; })[0];
+        if (!s) return false;
+        var replaced = s.xml.replace(/\s+state="[^"]*"/, '');
+        replaced = state ? replaced.replace('<sheet ', '<sheet state="' + state + '" ') : replaced;
+        this.setXml('xl/workbook.xml', wb.replace(s.xml, replaced));
+        return true;
+    };
+
+    // Drop the VBA project and tell the package it is an ordinary workbook now.
+    // A macro-enabled content type on a .xlsx is what makes Excel refuse to open
+    // the file, so this is not cosmetic.
+    Book.prototype.stripVba = function () {
+        var self = this;
+        var rels = this.xml('xl/_rels/workbook.xml.rels');
+        rels = rels.replace(/<Relationship\b[^>]*vbaProject[^>]*\/>/g, '');
+        this.setXml('xl/_rels/workbook.xml.rels', rels);
+        ['xl/vbaProject.bin', 'xl/vbaProjectSignature.bin'].forEach(function (p) { self.remove(p); });
+
+        var ct = this.xml('[Content_Types].xml');
+        ct = ct.replace(/<Override[^>]*vbaProject[^>]*\/>/g, '')
+               .replace(/<Default[^>]*Extension="bin"[^>]*\/>/g, '')
+               .replace(/application\/vnd\.ms-excel\.sheet\.macroEnabled\.main\+xml/g, XLSX_CT);
+        this.setXml('[Content_Types].xml', ct);
+
+        var wb = this.xml('xl/workbook.xml').replace(/\s+codeName="[^"]*"/g, '');
+        this.setXml('xl/workbook.xml', wb);
+        return true;
+    };
+
+    // Replace a worksheet with a grid of plain values. Everything the sheet had
+    // - styles, widths, print settings - goes with it, which is fine for the two
+    // sheets this is used on: both are hidden, and only their values are read.
+    Book.prototype.writeGrid = function (part, rows, table) {
+        var width = 0;
+        rows.forEach(function (r) { width = Math.max(width, r.length); });
+        var ref = 'A1:' + colLetter(Math.max(width, 1)) + Math.max(rows.length, 1);
+
+        var body = '';
+        rows.forEach(function (row, ri) {
+            var cells = '';
+            row.forEach(function (v, ci) {
+                if (v === null || v === undefined || v === '') return;
+                var at = colLetter(ci + 1) + (ri + 1);
+                // A table's header cell has to read as the text of its column
+                // name, and several of these columns are named for a year. Left
+                // as numbers, Excel sees a mismatch and offers to repair the file.
+                var asText = table && ri === 0;
+                if (!asText && isNumber(v)) cells += '<c r="' + at + '"><v>' + Number(v) + '</v></c>';
+                else cells += '<c r="' + at + '" t="inlineStr"><is><t xml:space="preserve">'
+                            + esc(v) + '</t></is></c>';
+            });
+            if (cells) body += '<row r="' + (ri + 1) + '">' + cells + '</row>';
+        });
+
+        var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                + '<worksheet xmlns="' + MAIN + '" xmlns:r="' + RNS + '">'
+                + '<dimension ref="' + ref + '"/>'
+                + '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+                + '<sheetFormatPr defaultRowHeight="15"/>'
+                + '<sheetData>' + body + '</sheetData>'
+                + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+                + (table ? '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>' : '')
+                + '</worksheet>';
+        this.setXml(part, xml);
+
+        var rp = relsPartFor(part);
+        if (table) {
+            this.setXml(rp, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                + '<Relationship Id="rId1" Type="' + RNS + '/table" Target="' + table.target + '"/>'
+                + '</Relationships>');
+            this.setXml(table.part, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                + '<table xmlns="' + MAIN + '" id="1" name="' + esc(table.name) + '"'
+                + ' displayName="' + esc(table.name) + '" ref="' + ref + '" totalsRowShown="0">'
+                + '<autoFilter ref="' + ref + '"/>'
+                + '<tableColumns count="' + rows[0].length + '">'
+                + rows[0].map(function (c, i) {
+                    return '<tableColumn id="' + (i + 1) + '" name="' + esc(c) + '"/>';
+                }).join('')
+                + '</tableColumns>'
+                + '<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0"'
+                + ' showRowStripes="1" showColumnStripes="0"/>'
+                + '</table>');
+        } else {
+            this.remove(rp);
+        }
+        return ref;
+    };
+
+    // Drop the results cached beside each formula on a sheet.
+    //
+    // The template's caches were computed with no client loaded, so they read
+    // #VALUE! or, worse, a half-finished string like "Actual FY" where the year
+    // should be. Excel recomputes on load once fullCalcOnLoad is set, but a
+    // reader that trusts a cached string will show that string, and a plausible
+    // wrong label is harder to notice than an error. Removing the cache leaves
+    // nothing to trust.
+    Book.prototype.clearCachedValues = function (part) {
+        var xml = this.xml(part);
+        if (xml === null) return 0;
+        var cleared = 0;
+        // An empty cell writes itself closed, so it has to be matched on its own
+        // or it swallows the next real cell and the edit lands on the wrong one.
+        xml = xml.replace(/<c\b[^>]*\/>|<c\b[^>]*>[\s\S]*?<\/c>/g, function (cell) {
+            if (cell.indexOf('<f') < 0) return cell;
+            var out = cell.replace(/<v>[\s\S]*?<\/v>/, '');
+            if (out === cell) return cell;
+            cleared++;
+            // the cached type described the cached value, which has gone
+            return out.replace(/(<c\b[^>]*?)\st="(?:e|str|s|b)"/, '$1');
+        });
+        this.setXml(part, xml);
+        return cleared;
+    };
+
+    // Point each defined name at where its cell now is, or at #REF! when the
+    // sheet it lived on is gone - which is what Excel itself left behind.
+    Book.prototype.remapNames = function (keptSheets) {
+        var wb = this.xml('xl/workbook.xml');
+        var changed = 0;
+        wb = wb.replace(/<definedName\b[^>]*>([\s\S]*?)<\/definedName>/g, function (whole, body) {
+            var sheet = /^'?([^'!]+)'?!/.exec(body);
+            var name = sheet ? sheet[1] : null;
+            if (name && keptSheets.indexOf(name) < 0) { changed++; return whole.replace(body, '#REF!'); }
+            if (name !== 'Setup') return whole;
+            var moved = body.replace(/\$([A-Z]+)\$(\d+)/g, function (ref, col, row) {
+                var to = setupRowAfter(Number(row));
+                return to === null ? '#REF!' : '$' + col + '$' + to;
+            });
+            if (moved === body) return whole;
+            changed++;
+            return whole.replace(body, moved.indexOf('#REF!') >= 0 ? 'Setup!#REF!' : moved);
+        });
+        this.setXml('xl/workbook.xml', wb);
+        return changed;
+    };
+
+    // Everything the package can still reach from its root. Anything else - the
+    // comments, drawings and settings that belonged to deleted sheets - is gone.
+    Book.prototype.collectGarbage = function () {
+        var self = this, live = {};
+        function walk(part) {
+            if (live[part]) return;
+            live[part] = true;
+            var rp = relsPartFor(part);
+            var rels = self.xml(rp);
+            if (rels === null) return;
+            live[rp] = true;
+            var m, re = /<Relationship\b[^>]*\/>/g;
+            while ((m = re.exec(rels))) {
+                if (/TargetMode="External"/.test(m[0])) continue;
+                var t = /Target="([^"]+)"/.exec(m[0]);
+                if (!t) continue;
+                var abs = resolve(part, t[1]);
+                if (abs && self.has(abs)) walk(abs);
+            }
+        }
+        live['[Content_Types].xml'] = true;
+        live['_rels/.rels'] = true;
+        // The package's own relationships live at _rels/.rels but describe the
+        // root, so their targets resolve from there, not from inside _rels.
+        var root = this.xml('_rels/.rels') || '';
+        var m, re = /Target="([^"]+)"/g;
+        while ((m = re.exec(root))) {
+            var abs = m[1].replace(/^\//, '');
+            if (abs && this.has(abs)) walk(abs);
+        }
+
+        var dropped = [];
+        Object.keys(this.files).concat(Object.keys(this._text)).forEach(function (p) {
+            if (live[p] || dropped.indexOf(p) >= 0) return;
+            dropped.push(p);
+            self.remove(p);
+        });
+
+        var ct = this.xml('[Content_Types].xml');
+        dropped.forEach(function (p) {
+            ct = ct.replace(new RegExp('<Override[^>]*PartName="/' + p.replace(/[/.]/g, '\\$&') + '"[^>]*/>'), '');
+        });
+        this.setXml('[Content_Types].xml', ct);
+        return dropped;
+    };
+
+    Book.prototype.save = function () {
+        var files = {};
+        for (var k in this.files) files[k] = this.files[k];
+        for (var p in this._text) files[p] = enc.encode(this._text[p]);
+        return fflate.zipSync(files, { level: 6 });
+    };
+
+    // ---- putting it together ------------------------------------------------
+    // bytes  the macro workbook every Alford project starts from
+    // values alford_ppt_compute output, for the Setup sheet
+    // cons   the Constituent Data table, { columns, rows }
+    function build(bytes, values, cons) {
+        var book = new Book(bytes);
+
+        var kept = KEEP.filter(function (n) {
+            return book.sheets().some(function (s) { return s.name === n; });
+        });
+        book.keepSheets(kept);
+        book.stripVba();
+
+        var parts = {};
+        book.sheets().forEach(function (s) { parts[s.name] = s.part; });
+
+        // Setup, in the shape the macro's row deletions left behind.
+        var setup = [];
+        function put(row, label, value) { setup[row - 1] = ['', label, value]; }
+        for (var i = 0; i < 13; i++) setup[i] = [''];
+        setup[1] = ['', values.ClientName || ''];
+        setup[3] = ['', 'Settings'];
+        put(5, 'Return Email', values.ReturnEmail || '');
+        put(6, 'Fiscal Year Start Month', values.FYMonthRange ? values.FYMonthRange.split(' - ')[0] : '');
+        put(8, 'Start Month', values.FYStartMonthNumber || '');
+        put(9, 'Current FY', values.CurrentFY || '');
+        put(10, 'Analytics Start Year', values.StartYear);
+        put(11, 'Analytics End Year', values.EndYear);
+        put(12, 'Analytics Data Years', values.DataYears);
+        put(13, 'Oldest Year', values.OldestYear === undefined ? values.StartYear : values.OldestYear);
+        if (parts['Setup']) book.writeGrid(parts['Setup'], setup, null);
+
+        // Constituent Data, as the table the two models read through.
+        if (parts['Constituent Data']) {
+            var cols = (cons.columns || []).slice();
+            while (cols.length && String(cols[cols.length - 1]).trim() === '') cols.pop();
+            var grid = [cols].concat((cons.rows || []).map(function (r) { return r.slice(0, cols.length); }));
+            book.writeGrid(parts['Constituent Data'], grid, {
+                name: 'ConstituentData',
+                part: 'xl/tables/table1.xml',
+                target: '../tables/table1.xml'
+            });
+        }
+
+        book.remapNames(kept);
+        HIDE.forEach(function (n) { book.setSheetState(n, 'veryHidden'); });
+
+        var cleared = 0;
+        ['Projections by Year', 'Giving Targets'].forEach(function (n) {
+            if (parts[n]) cleared += book.clearCachedValues(parts[n]);
+        });
+
+        // The cached results belong to a workbook that no longer exists, so the
+        // chain that lists them has to go and Excel has to work them out again.
+        book.remove('xl/calcChain.xml');
+        var wb = book.xml('xl/workbook.xml');
+        if (/<calcPr\b/.test(wb)) {
+            wb = wb.replace(/<calcPr\b([^>]*)\/>/, function (w, attrs) {
+                return '<calcPr' + attrs.replace(/\s*fullCalcOnLoad="[^"]*"/, '') + ' fullCalcOnLoad="1"/>';
+            });
+        } else {
+            wb = wb.replace('</workbook>', '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>');
+        }
+        book.setXml('xl/workbook.xml', wb);
+
+        var dropped = book.collectGarbage();
+        return { bytes: book.save(), sheets: kept, droppedParts: dropped.length, clearedCaches: cleared };
+    }
+
+    return { build: build, Book: Book, _setupRowAfter: setupRowAfter };
+}));
