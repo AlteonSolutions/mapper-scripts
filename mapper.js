@@ -15,6 +15,9 @@
     var MAPPER_BUILD   = '2026-11-05 18:21 UTC';
     var MAPPER_VERSION = '11.5.2026 STANDALONE s35';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
+    // Kept from the last build so the Alford pilot can work from the same tables
+    // that went into the upload, rather than computing them a second time.
+    var lastComputeResult = null;
     // Direct PA HTTP trigger URL — set before deploying. Omit trailing slash.
     var PA_TRIGGER_URL = 'https://defaulted5c7128d9ed46fb9e402a0fae8db2.22.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/24/workflows/008b5ce9fd5a4db69f04c74da8ffbd18/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=6mMSZNTMFX_k1X66vlsEmmKHta_GieRr4QQfrQNky_w';
 
@@ -115,6 +118,16 @@
     var isDevelopmentAssessment = _variantIs('developmentassessment', 'getdatabasey.com/sw/developmentassessment');
     var isCampaignCounsel = _variantIs('campaigncounsel', 'getdatabasey.com/sw/campaigncounsel');
     var isSimpleFlow = isStaffing || isDevelopmentAssessment || isCampaignCounsel;
+
+    // The Alford pilot: build the deck and the two workbooks here instead of
+    // sending the data off to Power Automate and the Excel macro to do it.
+    //
+    // Opt-in rather than on for Alford, and deliberately so. The submission is
+    // unchanged either way - the files are built and handed over alongside it,
+    // not in place of it - so a run with the flag can be compared against the
+    // one the existing pipeline produces for the same upload. Without the flag
+    // an Alford run behaves exactly as it does today, even with this deployed.
+    var CLOUD_DECK = isAlford && _urlParams.get('clouddeck') === '1';
 
     // XLSX comes from this repository rather than from the hosting page. The GHL
     // embed loads cdnjs 0.18.5 as a plain script tag before this file, which meant
@@ -1454,6 +1467,25 @@
                     if (logoFile) MapperStatus.set('Uploading Client Logo');
                     MapperStatus.set('Reviewing Client Data File');
 
+                    // The Alford pilot. Runs before the upload rather than after,
+                    // because the upload ends by navigating to the confirmation
+                    // page, and navigating cancels a download that has not started.
+                    // Nothing here can stop the submission: a failure is reported
+                    // and the run carries on, since the existing pipeline will
+                    // produce these files anyway.
+                    var cloudDeck = Promise.resolve();
+                    if (CLOUD_DECK) {
+                        cloudDeck = buildCloudDeliverables({
+                            clientName: clientName.trim(),
+                            returnContact: contactName.trim(),
+                            returnEmail: email.trim(),
+                            fyStartMonth: fyMonth,
+                            threshold: threshold,
+                            boardMemberNumber: boardMembers ? Number(boardMembers) : '',
+                            logoFile: logoFile
+                        });
+                    }
+
                     function submitPayload(logoBase64, logoFilename) {
                         var reader = new FileReader();
                         MapperDiag.step('Encoding for upload', 'base64 - roughly a third larger than the file');
@@ -1534,19 +1566,23 @@
                         };
                     }
 
-                    if (logoFile) {
-                        var logoReader = new FileReader();
-                        logoReader.readAsDataURL(logoFile);
-                        logoReader.onloadend = function() {
-                            submitPayload(logoReader.result.split(',')[1], logoFile.name);
-                        };
-                        logoReader.onerror = function() {
-                            MapperDiag.warn('Logo could not be read', 'submitting without it');
+                    // The pilot build is waited on, not raced: it hands the user
+                    // files, and the submission navigates away.
+                    cloudDeck.then(function () {
+                        if (logoFile) {
+                            var logoReader = new FileReader();
+                            logoReader.readAsDataURL(logoFile);
+                            logoReader.onloadend = function() {
+                                submitPayload(logoReader.result.split(',')[1], logoFile.name);
+                            };
+                            logoReader.onerror = function() {
+                                MapperDiag.warn('Logo could not be read', 'submitting without it');
+                                submitPayload('', '');
+                            };
+                        } else {
                             submitPayload('', '');
-                        };
-                    } else {
-                        submitPayload('', '');
-                    }
+                        }
+                    });
                 }, 50);
             });
         });
@@ -3144,6 +3180,90 @@
         document.getElementById('giftTypeProgressText').textContent = mapped + ' of ' + total + ' gift types mapped';
     }
 
+    // ---- the Alford pilot ---------------------------------------------------
+    // Builds the deck and the two workbooks here, from the tables the upload was
+    // built from, and hands them straight to the user. The pipeline module and
+    // everything it needs are loaded on demand, so this costs nothing on a run
+    // that does not use it.
+    function downloadBytes(bytes, filename) {
+        var url = URL.createObjectURL(new Blob([bytes]));
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        // Revoked late: Safari has been known to cancel a download whose object
+        // URL is released in the same tick as the click.
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }
+
+    function loadPipeline() {
+        if (window.AlfordPipeline) return Promise.resolve(window.AlfordPipeline);
+        return new Promise(function (resolve, reject) {
+            var s = document.createElement('script');
+            s.src = XLSX_URL.replace(/vendor\/.*$/, 'alford_pipeline.js');
+            s.async = false;
+            s.onload = function () {
+                if (window.AlfordPipeline) resolve(window.AlfordPipeline);
+                else reject(new Error('alford_pipeline.js loaded but set no AlfordPipeline'));
+            };
+            s.onerror = function () { reject(new Error('could not load alford_pipeline.js')); };
+            (document.head || document.documentElement).appendChild(s);
+        });
+    }
+
+    function readLogo(file) {
+        if (!file) return Promise.resolve(null);
+        return new Promise(function (resolve) {
+            var r = new FileReader();
+            r.onloadend = function () {
+                var ext = (file.name.split('.').pop() || 'png').toLowerCase();
+                resolve({ bytes: new Uint8Array(r.result), ext: ext });
+            };
+            r.onerror = function () { resolve(null); };
+            r.readAsArrayBuffer(file);
+        });
+    }
+
+    function buildCloudDeliverables(opts) {
+        if (!lastComputeResult) {
+            MapperDiag.warn('Pilot build skipped', 'the analytics step did not run, so there is nothing to build from');
+            return Promise.resolve(null);
+        }
+        var safe = (opts.clientName || 'Client').replace(/[\\/:*?"<>|]/g, '-').trim();
+        MapperDiag.step('Pilot build starting', 'deck and workbooks, in this browser');
+        MapperStatus.set('Building the Deck');
+
+        return loadPipeline().then(function (pipeline) {
+            return readLogo(opts.logoFile).then(function (logo) {
+                return pipeline.build(lastComputeResult, {
+                    fyStartMonth: opts.fyStartMonth,
+                    threshold: opts.threshold,
+                    clientName: opts.clientName,
+                    returnContact: opts.returnContact,
+                    returnEmail: opts.returnEmail,
+                    boardMemberNumber: opts.boardMemberNumber,
+                    logo: logo
+                }, function (what) { MapperDiag.step('Pilot build', what); });
+            });
+        }).then(function (out) {
+            downloadBytes(out.deck, safe + ' Analytics.pptx');
+            downloadBytes(out.prospecting, safe + ' Prospecting.xlsx');
+            downloadBytes(out.modeling, safe + ' Interactive Modeling.xlsx');
+            MapperDiag.step('Pilot build finished',
+                (out.log.text + ' values placed, ' + out.log.charts + ' charts filled, '
+                 + out.log.deleted + ' slides removed - three files downloaded'));
+            return out;
+        }).catch(function (err) {
+            // Reported, not thrown: the submission is what the client is waiting
+            // on, and the existing pipeline still produces all of this.
+            MapperDiag.warn('Pilot build failed',
+                (err && err.message ? err.message : String(err)) + ' - the submission is unaffected');
+            return null;
+        });
+    }
+
     function generateExcelBlob() {
         // The write half of the same guarantee. Reaching here means a file was parsed,
         // so the right build was present a moment ago - but the submit happens much
@@ -3376,6 +3496,7 @@
                             }
                         }
                     }
+                    lastComputeResult = _ucResult;
                     // Build donor/prospect sheets from upstream compute result
                     // Analytics sheets go to template; prospecting sheets go directly to Prospecting.xlsx
                     _ucProspectSheets = {

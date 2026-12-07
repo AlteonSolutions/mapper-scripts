@@ -27,11 +27,18 @@ for `xlsx`.
 | `buildfull.js` | builds the deck end to end and writes `built.pptx` |
 | `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
 | `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
+| `browsertest.js` | drives `test-alford-pipeline.html` in a real browser and writes out what it produced |
 | `modelingtest.js` | builds the Interactive Modeling workbook and checks its sheets, Setup values, table and surviving names against the delivered one |
 
 `decktest.js` carries a list of differences with a known cause. It prints
 `UNEXPLAINED differences` separately, and that number is the one to watch: a new
 difference cannot hide among the known ones.
+
+`browsertest.js` is the one that proves the browser path rather than the Node
+one. Serve the repository (`node serve.js 8077`), point it at a workbook the
+mapper produced, and it drives the page with Playwright and saves the three
+files it got back. Its output matches the Node build's page for page, which is
+what says the two are the same code doing the same thing.
 
 For a visual check, convert both decks to PDF and compare page images:
 

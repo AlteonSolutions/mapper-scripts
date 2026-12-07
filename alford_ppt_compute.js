@@ -351,7 +351,22 @@
             return ids;
         }
 
-        var eventNames = (params.eventNames || []).slice(0, 3);
+        // The Setup sheet held these as three typed-in names. They are already in
+        // the data: the mapper writes a name into Gift Data[Event] for every gift
+        // it mapped to one, so the distinct values are the events. They are taken
+        // in the order they first appear, which is the order the reference run's
+        // Setup had them in. Pass eventNames to override.
+        function distinctIn(col, limit) {
+            var seen = {}, out = [];
+            for (var i = 0; i < (col || []).length && out.length < limit; i++) {
+                var v = String(col[i] === null || col[i] === undefined ? '' : col[i]).trim();
+                if (!v || seen[v]) continue;
+                seen[v] = true; out.push(v);
+            }
+            return out;
+        }
+
+        var eventNames = params.eventNames ? params.eventNames.slice(0, 3) : distinctIn(gEvt, 3);
         var eventIds = uniqueTagged(gEvt);
         var eventRows = eventIds.map(function (id) {
             var row = { 'Constituent ID': id };
@@ -370,7 +385,7 @@
         out._eventData = eventRows;
         function evCol(name) { return eventRows.map(function (r) { return r[name]; }); }
 
-        var spotNames = (params.spotlightNames || []).slice(0, 2);
+        var spotNames = params.spotlightNames ? params.spotlightNames.slice(0, 2) : distinctIn(gSpot, 2);
         var spotIds = uniqueTagged(gSpot);
         var spotRows = spotIds.map(function (id) {
             var row = { 'Constituent ID': id };

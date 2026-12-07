@@ -29,6 +29,7 @@ const TYPES = {
     '.ico': 'image/x-icon',
     '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     '.xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 http.createServer(function (req, res) {
