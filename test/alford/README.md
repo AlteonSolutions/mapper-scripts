@@ -39,8 +39,8 @@ pdftoppm -r 72 out/built.pdf a/p
 pdftoppm -r 72 delivered.pdf b/p
 ```
 
-As of the last run, fourteen of the twenty pages are pixel for pixel identical.
-The six that are not are the data-label placement the macro did through
-PowerPoint's own layout (slides 4, 6, 7 and the two event spotlights) and the
-retention-by-gift-level chart, whose reference was built from a workbook with
-its year row reversed.
+As of the last run, twelve of the twenty pages are pixel for pixel identical and
+the whole deck differs by 31,495 pixels out of 7,776,000. Most of what remains is
+on one page: slide 6, where the macro lifts a label clear of a bar too short to
+hold it, which needs the chart's own axis scale and is not done here. The rest is
+a few hundred pixels a page from the differences `decktest.js` already lists.

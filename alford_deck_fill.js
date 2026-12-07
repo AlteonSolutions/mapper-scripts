@@ -266,7 +266,8 @@
 
         chart(4, 'TotalRevenueandDonorChart', {
             categories: c.slide4.categories,
-            series: [{ values: c.slide4.rest }, { values: c.slide4.large }, { values: c.slide4.donors }]
+            series: [{ values: c.slide4.rest }, { values: c.slide4.large }, { values: c.slide4.donors }],
+            fitLabels: true
         });
         // A constituent type with no average and no median is dropped rather than
         // plotted as a zero, as the macro did by filtering the category and hiding
@@ -293,13 +294,16 @@
         // would repaint every constituent type below it.
         chart(6, 'RevenuebyConstituency', {
             categories: c.slide6.categories,
+            fitLabels: true,
             series: c.slide6.rows.map(function (r) {
                 var any = r.values.some(function (x) { return x !== '' && x !== null; });
                 return any ? { name: r.type, values: r.values } : null;
             })
         });
         chart(7, 'GivingbyConstituentcy', {
-            categories: c.slide7.categories, series: [{ values: c.slide7.values }]
+            categories: c.slide7.categories, series: [{ values: c.slide7.values }],
+            // the ring is thin and the labels do not fit inside it
+            pieLabels: 1.3
         });
 
         // Slides 8-10 share one chart: every level, then the levels from the major
@@ -355,7 +359,8 @@
             var b = c['slide' + s], from = firstFilled(b.values);
             if (from < 0) return;
             chart(s, 'S' + s + '_Chart', {
-                categories: b.categories.slice(from), series: [{ values: b.values.slice(from) }]
+                categories: b.categories.slice(from), series: [{ values: b.values.slice(from) }],
+                fitLabels: true
             });
         });
         (function () {
@@ -363,7 +368,8 @@
             if (from < 0) return;
             chart(21, 'S21_Chart', {
                 categories: b.categories.slice(from),
-                series: b.series.map(function (s) { return { values: s.values.slice(from) }; })
+                series: b.series.map(function (s) { return { values: s.values.slice(from) }; }),
+                fitLabels: true
             });
         })();
 
@@ -544,6 +550,19 @@
             if (!cp) { log.missing.push(o.slide + ':' + o.shape + ' (chart)'); return; }
             if (deck.setChartData(cp, o.data)) log.charts++;
             if (opts.XLSX) deck.setChartWorkbook(cp, o.data, opts.XLSX);
+            if (o.data.fitLabels) {
+                // A series dropped above is gone from the chart, so the labels
+                // line up with what is left, not with what was asked for.
+                var sized = deck.fitBarLabels(cp, deck.shapeBox(part, o.shape),
+                    o.data.series.filter(function (s) { return s !== null; }).map(function (s) {
+                        return s.values.map(function (v) { return num(v) === null ? '' : cur(v); });
+                    }));
+                if (sized) log.sized = (log.sized || 0) + 1;
+            }
+            if (o.data.pieLabels) {
+                deck.setPieLabelOffsets(cp, deck.shapeBox(part, o.shape),
+                                        o.data.series[0].values, o.data.pieLabels);
+            }
         });
 
         var hidden = {};

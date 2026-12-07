@@ -326,6 +326,117 @@
         return changed > 0;
     };
 
+    // ---- sizing bar labels to the bars --------------------------------------
+    // FitLabelsInBars walked the rendered chart asking each bar how wide it was,
+    // then shrank the labels from 18pt in half-point steps until the longest one
+    // fitted, and applied the smallest size it reached to every label. A column's
+    // width needs no rendering: the plot area is divided evenly between the
+    // categories and the gap between them is in the file.
+    //
+    // Where the chart has no manual plot-area layout, the inner width is taken as
+    // 0.95 of the frame, which is what the charts in this deck that do declare one
+    // come out at.
+    Deck.prototype.fitBarLabels = function (chartPart, frame, labelsBySeries) {
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return 0;
+        var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (!bar || !/<c:barDir val="col"\/>/.test(bar[0])) return 0;
+
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var wm = lay && /<c:w val="([^"]+)"\/>/.exec(lay[0]);
+        var wFrac = wm ? Number(wm[1]) : 0.95;
+        var gap = Number((/<c:gapWidth val="(\d+)"\/>/.exec(bar[0]) || [])[1] || 150);
+
+        // which of the chart's series are the bars - a line series is left alone
+        var isBar = [], re = /<c:ser>/g, m, from = bar.index, to = bar.index + bar[0].length;
+        while ((m = re.exec(xml))) isBar.push(m.index >= from && m.index < to);
+
+        var longest = 0, cats = 0;
+        isBar.forEach(function (yes, i) {
+            if (!yes) return;
+            var labels = labelsBySeries[i] || [];
+            cats = Math.max(cats, labels.length);
+            labels.forEach(function (t) { longest = Math.max(longest, String(t == null ? '' : t).length); });
+        });
+        if (!longest || !cats) return 0;
+
+        var plotPt = frame.cx * wFrac / 12700;
+        var barPt = (plotPt / cats) * (100 / (100 + gap));
+        var usable = barPt * 0.95;
+        var size = 18;
+        while (longest * size * 0.6 > usable && size > 7) size -= 0.5;
+
+        // apply it to every label on every bar series, as the third pass did
+        var si = -1, changed = 0;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            si++;
+            if (!isBar[si]) return ser;
+            changed++;
+            return ser.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/g, function (block) {
+                return block.replace(/\bsz="\d+"/g, 'sz="' + Math.round(size * 100) + '"');
+            });
+        });
+        this.setXml(chartPart, xml);
+        return changed ? size : 0;
+    };
+
+    // ---- pushing pie and doughnut labels clear of the ring -------------------
+    // The macro did this through PowerPoint, walking the slices and setting each
+    // label's Left and Top. None of that needed the chart to be drawn: a slice's
+    // angle follows from the values, and the ring's centre and radius from the
+    // plot area. The same arithmetic here lands on the same offsets.
+    //
+    // A label's position in the file is an offset from where the chart would have
+    // put it, as a fraction of the chart's own width and height - so the label's
+    // size drops out, since both positions are measured from its centre.
+    Deck.prototype.setPieLabelOffsets = function (chartPart, frame, values, distance) {
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return false;
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        function layVal(name) {
+            var m = lay && new RegExp('<c:' + name + ' val="([^"]+)"/>').exec(lay[0]);
+            return m ? Number(m[1]) : null;
+        }
+        var w = layVal('w'), h = layVal('h');
+        if (w === null || h === null) return false;
+        var hole = Number((/<c:holeSize val="(\d+)"/.exec(xml) || [])[1] || 0);
+        var first = Number((/<c:firstSliceAng val="(\d+)"/.exec(xml) || [])[1] || 0);
+
+        var radius = Math.min(frame.cx * w, frame.cy * h) / 2;
+        // where the chart puts the label by default: the middle of the ring
+        var ringMid = (1 + hole / 100) / 2;
+        var push = radius * ((distance || 1.3) - ringMid);
+
+        var nums = values.map(function (v) {
+            var n = typeof v === 'number' ? v : parseFloat(String(v));
+            return isFinite(n) ? n : 0;
+        });
+        var total = nums.reduce(function (a, b) { return a + b; }, 0);
+        if (!total) return false;
+
+        var angle = -90 + first, off = [];
+        nums.forEach(function (v) {
+            var slice = v / total * 360, mid = (angle + slice / 2) * Math.PI / 180;
+            angle += slice;
+            off.push(v === 0 ? { x: 0, y: 0 }
+                             : { x: push * Math.cos(mid) / frame.cx, y: push * Math.sin(mid) / frame.cy });
+        });
+
+        var changed = 0;
+        xml = xml.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, function (lbl) {
+            var idx = Number((/<c:idx val="(\d+)"\/>/.exec(lbl) || [])[1]);
+            var o = off[idx];
+            if (!o) return lbl;
+            var layout = '<c:layout><c:manualLayout><c:x val="' + o.x + '"/><c:y val="' + o.y
+                       + '"/></c:manualLayout></c:layout>';
+            changed++;
+            if (/<c:layout>/.test(lbl)) return lbl.replace(/<c:layout>[\s\S]*?<\/c:layout>/, layout);
+            return lbl.replace(/(<c:idx val="\d+"\/>)/, '$1' + layout);
+        });
+        this.setXml(chartPart, xml);
+        return changed > 0;
+    };
+
     // The workbook behind a chart, so "Edit Data" shows what the slide shows.
     // Needs a writer; in the browser that is the SheetJS already loaded for the
     // upload, in Node the xlsx package.
