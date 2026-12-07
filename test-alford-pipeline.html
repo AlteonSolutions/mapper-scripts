@@ -111,12 +111,20 @@
         say('last FY ' + out.values.LastFY + ', donors ' + out.values.LYUniqueDonors
           + ', raised ' + out.values.LYTotalRaised);
         say('took ' + ((performance.now() - t0) / 1000).toFixed(1) + 's');
-        // handed to the harness rather than downloaded, so a script can check them
-        // Kept so a harness can write the real bytes out and open them.
-        window.__alfordBytes = {
-          'deck.pptx': Array.from(out.deck),
-          'prospecting.xlsx': Array.from(out.prospecting),
-          'modeling.xlsx': Array.from(out.modeling)
+        // Kept as the arrays they are. Turning a few megabytes into a JS array
+        // of numbers to hand across a debugger bridge is enough to kill the tab;
+        // a harness that wants the bytes downloads them instead.
+        window.__files = {
+          'deck.pptx': out.deck,
+          'prospecting.xlsx': out.prospecting,
+          'modeling.xlsx': out.modeling
+        };
+        window.__download = function (name) {
+          var url = URL.createObjectURL(new Blob([window.__files[name]]));
+          var a = document.createElement('a');
+          a.href = url; a.download = name;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
         };
         window.__alfordResult = {
           deck: Array.from(out.deck.slice(0, 4)),
@@ -129,12 +137,8 @@
       }).catch(function (err) {
         say('FAILED: ' + (err && err.message ? err.message : err), 'bad');
         if (err && err.stack) say(err.stack);
-        // Kept so a harness can write the real bytes out and open them.
-        window.__alfordBytes = {
-          'deck.pptx': Array.from(out.deck),
-          'prospecting.xlsx': Array.from(out.prospecting),
-          'modeling.xlsx': Array.from(out.modeling)
-        };
+        // Nothing to hand back on this path: there are no files, and reaching
+        // for them here would throw inside the handler and bury the real error.
         window.__alfordResult = { error: String(err && err.message ? err.message : err) };
       });
     };

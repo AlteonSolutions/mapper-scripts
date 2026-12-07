@@ -27,14 +27,19 @@ const { chromium } = require('playwright');
   console.log(await page.evaluate(() => document.getElementById('log').innerText));
   console.log('--- result ---');
   console.log(JSON.stringify(await page.evaluate(() => window.__alfordResult || null), null, 2));
-  // Write the browser's own output to disk so it can be opened and compared.
+  // Downloaded rather than read across the debugger bridge: the same path the
+  // mapper itself uses, and it does not need megabytes copied into a JS array.
   const fs = require('fs');
-  const got = await page.evaluate(() => window.__alfordBytes || null);
-  if (got) {
-    for (const [name, arr] of Object.entries(got)) {
-      fs.writeFileSync('/tmp/claude-0/-home-user-mapper-scripts/549be815-f0b1-5478-80b6-56e8fe15cd37/scratchpad/browser_' + name,
-                       Buffer.from(arr));
-      console.log('wrote browser_' + name + ' (' + arr.length + ' bytes)');
+  const has = await page.evaluate(() => typeof window.__download === 'function');
+  if (has) {
+    for (const name of ['deck.pptx', 'prospecting.xlsx', 'modeling.xlsx']) {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.evaluate(n => window.__download(n), name)
+      ]);
+      const to = '/tmp/claude-0/-home-user-mapper-scripts/549be815-f0b1-5478-80b6-56e8fe15cd37/scratchpad/browser_' + name;
+      await download.saveAs(to);
+      console.log('wrote browser_' + name + ' (' + fs.statSync(to).size.toLocaleString() + ' bytes)');
     }
   }
   console.log('--- globals ---');
