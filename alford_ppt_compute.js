@@ -802,14 +802,17 @@
         // starts are blank, not zero, so the line begins where the history does.
         (function () {
             var ev = G.col('Event') || [];
-            var labels = [], year = [];
-            for (var y = endYear - 9; y <= endYear; y++) { year.push(y); labels.push(fyLabel(y)); }
+            // Plain years, not FY labels: the row the macro copies into this
+            // chart holds the year numbers themselves, so the axis reads 2022
+            // where the rest of the deck reads FY22.
+            var year = [];
+            for (var y = endYear - 9; y <= endYear; y++) year.push(y);
             for (var n = 1; n <= 3; n++) {
                 (function (n) {
                     var name = v['Event' + n + 'Name'] || '';
                     ch['slide' + (17 + n)] = {
                         name: name,
-                        categories: labels,
+                        categories: year,
                         values: year.map(function (y) {
                             if (y < startYear) return '';
                             // An unnamed event matches nothing: the sheet's criteria
@@ -827,8 +830,8 @@
         // Slide 21 - the two donor spotlights side by side over the same ten years.
         (function () {
             var sp = G.col('Spotlights') || [];
-            var labels = [], year = [];
-            for (var y = endYear - 9; y <= endYear; y++) { year.push(y); labels.push(fyLabel(y)); }
+            var year = [];                       // plain years here too
+            for (var y = endYear - 9; y <= endYear; y++) year.push(y);
             var series = [1, 2].map(function (n) {
                 var name = v['Spotlight' + n + 'Name'] || '';
                 return {
@@ -842,7 +845,7 @@
                     })
                 };
             });
-            ch.slide21 = { categories: labels, series: series };
+            ch.slide21 = { categories: year, series: series };
         })();
 
         return ch;

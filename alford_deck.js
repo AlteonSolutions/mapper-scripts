@@ -244,11 +244,14 @@
         if (ref.down) return head + ref.col + '$' + (ref.row + Math.max(count, 1) - 1);
         return head + colLetter(colNumber(ref.col) + Math.max(count, 1) - 1) + '$' + ref.row;
     }
-    function ptsXml(values, numeric) {
+    // Excel writes no <c:pt> for an empty cell, whichever cache it is. The
+    // gift-level block is four fifths empty cells by design, so writing them
+    // out put thirty-odd blank categories on an eleven-category axis.
+    function ptsXml(values) {
         var out = '<c:ptCount val="' + values.length + '"/>';
         for (var i = 0; i < values.length; i++) {
             var v = values[i];
-            if (numeric && (v === null || v === undefined || v === '')) continue;
+            if (v === null || v === undefined || v === '') continue;
             out += '<c:pt idx="' + i + '"><c:v>' + xmlEsc(v) + '</c:v></c:pt>';
         }
         return out;
@@ -272,7 +275,7 @@
     Deck.prototype.setChartData = function (chartPart, data) {
         var xml = this.xml(chartPart);
         if (xml === null) return false;
-        var cats = data.categories || [], series = data.series || [], si = -1;
+        var cats = data.categories || null, series = data.series || [], si = -1;
         var changed = 0;
         xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
             si++;
@@ -289,8 +292,9 @@
                 out = out.replace(/(<c:tx>[\s\S]*?<c:strCache>)[\s\S]*?(<\/c:strCache>)/,
                     '$1<c:ptCount val="1"/><c:pt idx="0"><c:v>' + xmlEsc(spec.name) + '</c:v></c:pt>$2');
             }
-            // categories
-            out = out.replace(/<c:cat>[\s\S]*?<\/c:cat>/, function (block) {
+            // categories, where the caller gave any: a chart whose axis the
+            // macro never wrote to keeps whatever the template labelled it with
+            if (cats) out = out.replace(/<c:cat>[\s\S]*?<\/c:cat>/, function (block) {
                 var f = /<c:f>([^<]*)<\/c:f>/.exec(block);
                 var ref = f && parseRef(f[1]);
                 var newF = ref ? rangeFor(ref, cats.length) : (f ? f[1] : '');
@@ -298,7 +302,7 @@
                 var tag = isNum ? 'num' : 'str';
                 return '<c:cat><c:' + tag + 'Ref><c:f>' + xmlEsc(newF) + '</c:f><c:' + tag + 'Cache>'
                      + (isNum ? '<c:formatCode>General</c:formatCode>' : '')
-                     + ptsXml(cats, isNum) + '</c:' + tag + 'Cache></c:' + tag + 'Ref></c:cat>';
+                     + ptsXml(cats) + '</c:' + tag + 'Cache></c:' + tag + 'Ref></c:cat>';
             });
             // values
             out = out.replace(/<c:val>[\s\S]*?<\/c:val>/, function (block) {
@@ -308,7 +312,7 @@
                 var fmt = /<c:formatCode>([^<]*)<\/c:formatCode>/.exec(block);
                 return '<c:val><c:numRef><c:f>' + xmlEsc(newF) + '</c:f><c:numCache>'
                      + '<c:formatCode>' + xmlEsc(fmt ? fmt[1] : 'General') + '</c:formatCode>'
-                     + ptsXml(spec.values, true) + '</c:numCache></c:numRef></c:val>';
+                     + ptsXml(spec.values) + '</c:numCache></c:numRef></c:val>';
             });
             if (spec.labels) {
                 out = out.replace(/<c15:datalabelsRange>[\s\S]*?<\/c15:datalabelsRange>/, function (block) {
@@ -322,6 +326,25 @@
             changed++;
             return out;
         });
+        // Which series a chart draws first is c:order - except that not every
+        // reader agrees: PowerPoint honours it, LibreOffice goes by the order
+        // the elements sit in the file. The delivered decks have both saying
+        // the same thing, so this moves the elements as well as renumbering
+        // them. The values stay in the elements they were written to, because
+        // a series' colour travels with its element: moving the values instead
+        // would hand each year the colour of a different one.
+        if (data.reversePlotOrder) {
+            var sers = [];
+            xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) { sers.push(ser); return ser; });
+            if (sers.length > 1) {
+                var flipped = sers.slice().reverse().map(function (ser, i) {
+                    return ser.replace(/<c:order val="\d+"\/>/, '<c:order val="' + i + '"/>');
+                });
+                var k = -1;
+                xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function () { return flipped[++k]; });
+            }
+        }
+
         this.setXml(chartPart, xml);
         return changed > 0;
     };

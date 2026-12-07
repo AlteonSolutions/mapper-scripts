@@ -28,6 +28,7 @@ for `xlsx`.
 | `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
 | `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
 | `browsertest.js` | drives `test-alford-pipeline.html` in a real browser and writes out what it produced |
+| `seconddeck.js` | diffs a second client's deck against its original, skipping the four map slides |
 | `modelingtest.js` | builds the Interactive Modeling workbook and checks its sheets, Setup values, table and surviving names against the delivered one |
 
 `decktest.js` carries a list of differences with a known cause. It prints
@@ -51,9 +52,12 @@ pdftoppm -r 72 delivered.pdf b/p
 The modeling workbook can be compared the same way, and as of the last run all
 twenty of its pages render identically to the delivered one.
 
-As of the last run, twelve of the deck's twenty pages are pixel for pixel
-identical to the delivered one and the whole deck differs by 40,908 pixels out
-of 7,776,000. Three quarters of that is on two slides and is deliberate: data
-labels are capped at 11pt here, where the macro grew them to 15pt on slide 4
-and 18pt on the event spotlights. The rest is the differences `decktest.js`
-already lists.
+As of the last run, thirteen of the deck's twenty pages are pixel for pixel
+identical to the delivered one and the whole deck differs by 19,671 pixels out
+of 7,776,000. Most of that is deliberate: data labels are capped at 11pt here,
+where the macro grew them to 15pt on slide 4 and 18pt on the event spotlights.
+The rest is the differences `decktest.js` already lists.
+
+A second client's deck, checked the same way: 254 of 255 text shapes identical
+(the one is the date, which comes from the clock), every category axis
+identical, and the only chart differences the ones that list already covers.

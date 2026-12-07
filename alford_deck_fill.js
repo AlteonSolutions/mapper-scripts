@@ -338,17 +338,35 @@
          ['OrganizationsChart', 'Organization']].forEach(function (d) {
             var r = num(v[d[1] + 'Retention']);
             if (r === null) return;
-            chart(14, d[0], { categories: ['', ''], series: [{ values: [r, 1 - r] }] });
+            // No categories: the macro only wrote the value, and the two the
+            // template names - Retention and Fill - are what the ring means.
+            chart(14, d[0], { series: [{ values: [r, 1 - r] }] });
         });
 
         // Retention by gift level is plotted the other way round: the gift bands
         // are the categories and each fiscal year is a series across them.
-        chart(15, 'RetentionByAmount', {
-            categories: c.slide15.rows.map(function (r) { return r.label; }),
-            series: c.slide15.categories.map(function (label, i) {
-                return { name: label, values: c.slide15.rows.map(function (r) { return r.values[i]; }) };
-            })
-        });
+        //
+        // Both delivered decks plot the newest year first, so the most recent
+        // reads at the top of each band. That is done by reversing the plot
+        // order, not by moving the values between series: a series carries its
+        // own colour, so swapping the values would leave FY24 in FY26's colour.
+        //
+        // This one reads its series down columns rather than across rows, so the
+        // workbook behind it is handed over as a grid; built row-wise, Edit Data
+        // would show a transposed table beside a correct chart.
+        (function () {
+            var years = c.slide15.categories, rows = c.slide15.rows;
+            var aoa = [[''].concat(years)];
+            rows.forEach(function (r) { aoa.push([r.label].concat(r.values)); });
+            chart(15, 'RetentionByAmount', {
+                categories: rows.map(function (r) { return r.label; }),
+                series: years.map(function (label, i) {
+                    return { name: label, values: rows.map(function (r) { return r.values[i]; }) };
+                }),
+                aoa: aoa,
+                reversePlotOrder: true
+            });
+        })();
         // No series names: the macro fills from column B rightwards and leaves
         // column A alone, so the legend keeps the wording the template carries.
         chart(16, 'AnalysisofDonors', {

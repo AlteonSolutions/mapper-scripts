@@ -127,4 +127,8 @@ const show = f => {
   }
 };
 if (real.length) { console.log('\nmismatches:'); show(real); }
-if (expected.length) { console.log('\nslide 15, reference uses reversed years:'); show(expected); }
+if (expected.length) {
+  console.log('\nslide 15: the workbook cells disagree with the deck that run produced.');
+  console.log('decktest.js confirms our chart matches the delivered one.');
+  show(expected);
+}
