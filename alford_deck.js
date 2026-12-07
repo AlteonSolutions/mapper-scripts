@@ -524,11 +524,16 @@
         var axisMax = opts.axisMax || niceAxisMax(Math.max.apply(Math, totals));
 
         // Fix the axis, so what is drawn matches what was measured here.
+        // CT_Scaling runs logBase, orientation, max, min - in that order. Adding
+        // the max at the end puts it after the min, and PowerPoint rejects the
+        // whole chart for it, which it reports as a problem with the file.
         xml = xml.replace(/<c:valAx>[\s\S]*?<\/c:valAx>/, function (ax) {
             var scaling = /<c:scaling>[\s\S]*?<\/c:scaling>/.exec(ax);
             if (!scaling) return ax;
             var s = scaling[0].replace(/<c:max val="[^"]*"\/>/, '');
-            s = s.replace('</c:scaling>', '<c:max val="' + axisMax + '"/></c:scaling>');
+            var max = '<c:max val="' + axisMax + '"/>';
+            if (/<c:min\b/.test(s)) s = s.replace(/<c:min\b[^>]*\/>/, max + '$&');
+            else s = s.replace('</c:scaling>', max + '</c:scaling>');
             return ax.replace(scaling[0], s);
         });
 
@@ -1047,15 +1052,21 @@
         var fixed = 0;
 
         Object.keys(all).forEach(function (p) {
-            if (!/(^|\/)_rels\/[^/]+\.rels$/.test(p)) return;
+            if (!/(^|\/)_rels\/[^/]*\.rels$/.test(p)) return;
             var owner = p.replace(/_rels\//, '').replace(/\.rels$/, '');
-            if (!all[owner]) { self.removePart(p); fixed++; return; }
+            // _rels/.rels belongs to the package itself, which is not a part.
+            // Its targets resolve from the root, and a part at the root has no
+            // directory: splitting '' gives [''], which puts a leading slash on
+            // everything and makes every target look missing.
+            var isRoot = p === '_rels/.rels';
+            if (!isRoot && !all[owner]) { self.removePart(p); fixed++; return; }
             var rels = self.xml(p), before = rels;
             rels = rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
                 if (/TargetMode="External"/.test(one)) return one;
                 var t = /Target="([^"]+)"/.exec(one);
                 if (!t) return one;
-                var dir = owner.slice(0, owner.lastIndexOf('/')).split('/');
+                var i = owner.lastIndexOf('/');
+                var dir = isRoot ? [] : (i < 0 ? [] : owner.slice(0, i).split('/'));
                 t[1].replace(/^\//, '').split('/').forEach(function (seg) {
                     if (seg === '..') dir.pop();
                     else if (seg !== '.') dir.push(seg);

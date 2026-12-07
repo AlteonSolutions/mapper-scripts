@@ -83,7 +83,12 @@
     }
     function resolve(fromPart, target) {
         if (/^[a-z]+:\/\//i.test(target)) return null;
-        var base = fromPart.slice(0, fromPart.lastIndexOf('/')).split('/');
+        // A part at the package root has no directory at all. Splitting '' gives
+        // [''], which puts a leading slash on everything resolved from there and
+        // makes every one of those targets look missing - which is how the tidy
+        // pass came to delete the root relationships, the workbook's included.
+        var i = fromPart.lastIndexOf('/');
+        var base = i < 0 ? [] : fromPart.slice(0, i).split('/');
         target.replace(/^\//, '').split('/').forEach(function (seg) {
             if (seg === '..') base.pop();
             else if (seg !== '.') base.push(seg);
@@ -315,13 +320,14 @@
         Object.keys(all).forEach(function (p) {
             if (!/(^|\/)_rels\/[^/]*\.rels$/.test(p)) return;
             var owner = p.replace(/_rels\//, '').replace(/\.rels$/, '');
-            if (owner && !all[owner]) { self.remove(p); fixed++; return; }
+            var isRoot = p === '_rels/.rels';
+            if (!isRoot && !all[owner]) { self.remove(p); fixed++; return; }
             var rels = self.xml(p), before = rels;
             rels = rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
                 if (/TargetMode="External"/.test(one)) return one;
                 var t = /Target="([^"]+)"/.exec(one);
                 if (!t) return one;
-                var abs = resolve(owner || 'x', t[1]);
+                var abs = isRoot ? t[1].replace(/^\//, '') : resolve(owner, t[1]);
                 return (abs && !all[abs]) ? '' : one;
             });
             if (rels !== before) { self.setXml(p, rels); fixed++; }

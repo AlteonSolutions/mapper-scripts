@@ -106,7 +106,58 @@ function check(file) {
     }
   }
 
-  // 5. every xml part parses. No DOM here, so this is a shallow but real check:
+  // 5. the package still says where its document is. An empty _rels/.rels has
+  //    no dangling target to find, so nothing above notices - and Excel answers
+  //    with "file format is not valid" rather than offering to repair.
+  const root = text('_rels/.rels');
+  if (!root) problems.push('no _rels/.rels');
+  else {
+    const main = (root.match(/<Relationship\b[^>]*\/>/g) || [])
+      .filter(r => /officeDocument"/.test(r));
+    if (!main.length) problems.push('_rels/.rels names no officeDocument part');
+    else {
+      const t = /Target="([^"]+)"/.exec(main[0]);
+      if (!t || !zip[t[1].replace(/^\//, '')]) {
+        problems.push('the officeDocument relationship points at nothing');
+      }
+    }
+  }
+
+  // 6. the element orders that are easy to get wrong by appending. A schema
+  //    sequence is not a set: CT_Scaling runs logBase, orientation, max, min,
+  //    and putting the max after the min is enough for PowerPoint to reject the
+  //    chart and offer to repair the whole file.
+  //
+  // Only elements with no nesting of their own can be checked this cheaply. A
+  // rule for c:dLbls was tried and withdrawn: each c:dLbl inside carries its own
+  // spPr and txPr, and a flat scan reads those as the parent's children out of
+  // order - it failed both originals, which are what define correct here.
+  const ORDERS = [
+    { inside: 'c:scaling', sequence: ['c:logBase', 'c:orientation', 'c:max', 'c:min'] },
+  ];
+  for (const p of names) {
+    if (!p.endsWith('.xml')) continue;
+    const s = text(p);
+    for (const rule of ORDERS) {
+      const re = new RegExp('<' + rule.inside + '>([\\s\\S]*?)</' + rule.inside + '>', 'g');
+      let m;
+      while ((m = re.exec(s))) {
+        let last = -1;
+        for (const child of m[1].match(/<([a-z0-9]+:[A-Za-z]+)\b/g) || []) {
+          const at = rule.sequence.indexOf(child.slice(1));
+          if (at < 0) continue;
+          if (at < last) {
+            problems.push(rule.inside + ' children out of order in ' + p
+              + ' (' + child.slice(1) + ' after ' + rule.sequence[last] + ')');
+            break;
+          }
+          last = at;
+        }
+      }
+    }
+  }
+
+  // 7. every xml part parses. No DOM here, so this is a shallow but real check:
   //    tags balance and nothing is left open.
   for (const p of names) {
     if (!/\.(xml|rels)$/.test(p)) continue;
