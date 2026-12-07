@@ -157,7 +157,34 @@ function check(file) {
     }
   }
 
-  // 7. every xml part parses. No DOM here, so this is a shallow but real check:
+  // 7. nothing left stranded. Orphan parts are legal, but both originals have
+  //    none, and a deck that deleted slides without taking their charts' colour
+  //    and style parts with them had 34.
+  const live = new Set(['[Content_Types].xml', '_rels/.rels']);
+  const walk = p => {
+    if (live.has(p)) return;
+    live.add(p);
+    const rp = relsFor(p);
+    if (!zip[rp]) return;
+    live.add(rp);
+    (text(rp).match(/<Relationship\b[^>]*\/>/g) || []).forEach(r => {
+      if (/TargetMode="External"/.test(r)) return;
+      const tg = /Target="([^"]+)"/.exec(r);
+      if (!tg) return;
+      const abs = resolve(p, tg[1]);
+      if (abs && zip[abs]) walk(abs);
+    });
+  };
+  (root ? (root.match(/Target="([^"]+)"/g) || []) : []).forEach(m => {
+    const p = /"([^"]+)"/.exec(m)[1].replace(/^\//, '');
+    if (zip[p]) walk(p);
+  });
+  const stranded = names.filter(n => !live.has(n) && !n.endsWith('/'));
+  if (stranded.length) {
+    problems.push(stranded.length + ' parts nothing can reach, e.g. ' + stranded.slice(0, 3).join(', '));
+  }
+
+  // 8. every xml part parses. No DOM here, so this is a shallow but real check:
   //    tags balance and nothing is left open.
   for (const p of names) {
     if (!/\.(xml|rels)$/.test(p)) continue;

@@ -159,6 +159,22 @@
         this.setXml('xl/_rels/workbook.xml.rels', rels);
         ['xl/vbaProject.bin', 'xl/vbaProjectSignature.bin'].forEach(function (p) { self.remove(p); });
 
+        // Two macro-era leftovers in the workbook itself. Excel drops both when
+        // it saves a macro-free copy, and leaving them is what makes it say the
+        // file "is a macro-free file, but contains macro-enabled content":
+        //
+        //   xlm="1" on a defined name declares it an Excel 4.0 macro name. The
+        //   template carries three, all hidden and all evaluating to #NAME?,
+        //   which is what made them look inert enough to leave alone.
+        //
+        //   functionGroups declares the macro function groups available to the
+        //   workbook, and means nothing without a VBA project to supply them.
+        var wbx = this.xml('xl/workbook.xml');
+        wbx = wbx.replace(/<definedName\b[^>]*\bxlm="1"[^>]*>[\s\S]*?<\/definedName>/g, '')
+                 .replace(/<definedName\b[^>]*\bxlm="1"[^>]*\/>/g, '')
+                 .replace(/<functionGroups\b[^>]*\/>/g, '');
+        this.setXml('xl/workbook.xml', wbx);
+
         // Only the VBA project's own Override goes. The Default for .bin is not
         // about macros at all - it is what types every printerSettings part, and
         // taking it out leaves them with no content type, which is enough for
@@ -168,8 +184,8 @@
                .replace(/application\/vnd\.ms-excel\.sheet\.macroEnabled\.main\+xml/g, XLSX_CT);
         this.setXml('[Content_Types].xml', ct);
 
-        var wb = this.xml('xl/workbook.xml').replace(/\s+codeName="[^"]*"/g, '');
-        this.setXml('xl/workbook.xml', wb);
+        this.setXml('xl/workbook.xml',
+            this.xml('xl/workbook.xml').replace(/\s+codeName="[^"]*"/g, ''));
         return true;
     };
 
@@ -452,6 +468,29 @@
 
         // The cached results belong to a workbook that no longer exists, so the
         // chain that lists them has to go and Excel has to work them out again.
+        // Rich values are declared workbook-wide but used by one cell on one
+        // sheet - "For PPT", which is deleted. Excel drops the declaration and
+        // its three parts when nothing is left referencing them, so this does
+        // too rather than leave metadata pointing into nothing.
+        (function () {
+            var usesRich = false;
+            book.sheets().forEach(function (sh) {
+                var x = sh.part && book.xml(sh.part);
+                if (x && /\bvm="\d+"/.test(x)) usesRich = true;
+            });
+            if (usesRich) return;
+            ['xl/richData/rdrichvalue.xml', 'xl/richData/rdrichvaluestructure.xml',
+             'xl/richData/rdRichValueTypes.xml'].forEach(function (p) { book.remove(p); });
+            var md = book.xml('xl/metadata.xml');
+            if (md === null) return;
+            md = md.replace(/<metadataType\b[^>]*name="XLRICHVALUE"[^>]*\/>/g, '')
+                   .replace(/<valueMetadata\b[\s\S]*?<\/valueMetadata>/g, '')
+                   .replace(/<futureMetadata\b[^>]*name="XLRICHVALUE"[\s\S]*?<\/futureMetadata>/g, '');
+            var n = (md.match(/<metadataType\b/g) || []).length;
+            md = md.replace(/<metadataTypes count="\d+">/, '<metadataTypes count="' + n + '">');
+            book.setXml('xl/metadata.xml', md);
+        })();
+
         // Only what the client can see, and only the names that still resolve.
         (function () {
             var visible = book.sheets()

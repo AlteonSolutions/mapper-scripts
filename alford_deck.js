@@ -1037,7 +1037,41 @@
         this.setXml('ppt/presentation.xml', pres);
         this.setXml(presRelsPart, presRels);
         this.setXml('[Content_Types].xml', ct);
+        this.describeSlides(oneBasedNumbers);
         return doomed.length;
+    };
+
+    // PowerPoint keeps a slide count and a list of slide titles in
+    // docProps/app.xml, separately from the slides themselves, so a deck with
+    // slides removed still claims to have them all - ours said 26 when it had
+    // 16. The delivered decks always agree with themselves, and PowerPoint
+    // offers to repair a deck that does not.
+    Deck.prototype.describeSlides = function (removedOneBased) {
+        var app = this.xml('docProps/app.xml');
+        if (app === null) return false;
+        var left = this.slideParts().length;
+
+        app = app.replace(/<Slides>\d+<\/Slides>/, '<Slides>' + left + '</Slides>');
+        app = app.replace(/(<vt:lpstr>Slide Titles<\/vt:lpstr><\/vt:variant><vt:variant><vt:i4>)\d+(<\/vt:i4>)/,
+            '$1' + left + '$2');
+
+        // The vector lists the fonts, then the themes, then one title per slide
+        // in slide order, so the titles to drop are at the removed positions
+        // counted from the end of that run.
+        var vec = /<TitlesOfParts><vt:vector size="(\d+)" baseType="lpstr">([\s\S]*?)<\/vt:vector><\/TitlesOfParts>/.exec(app);
+        if (!vec) return false;
+        var items = vec[2].match(/<vt:lpstr>[\s\S]*?<\/vt:lpstr>/g) || [];
+        var before = removedOneBased.length + left;        // slide titles present
+        var head = items.slice(0, items.length - before);  // fonts and themes
+        var titles = items.slice(items.length - before);
+        var drop = {};
+        removedOneBased.forEach(function (n) { drop[n - 1] = true; });
+        var kept = titles.filter(function (_, i) { return !drop[i]; });
+        var all = head.concat(kept);
+        this.setXml('docProps/app.xml', app.replace(vec[0],
+            '<TitlesOfParts><vt:vector size="' + all.length + '" baseType="lpstr">'
+            + all.join('') + '</vt:vector></TitlesOfParts>'));
+        return true;
     };
 
     // Office refuses a package that points at parts which are not there;
@@ -1087,8 +1121,69 @@
         return fixed;
     };
 
+    // Parts nothing can reach any more. Deleting a slide takes its chart with
+    // it, but the chart's colour and style parts and its embedded workbook are
+    // reached only through that chart, so they stay behind - 34 of them on a
+    // deck with ten slides removed. The delivered decks carry none.
+    Deck.prototype.collectGarbage = function () {
+        var self = this, live = {}, all = {};
+        Object.keys(this.files).forEach(function (p) { all[p] = true; });
+        Object.keys(this._text).forEach(function (p) { all[p] = true; });
+
+        function relsPartFor(part) {
+            var i = part.lastIndexOf('/');
+            return i < 0 ? '_rels/' + part + '.rels'
+                         : part.slice(0, i) + '/_rels' + part.slice(i) + '.rels';
+        }
+        function walk(part) {
+            if (live[part]) return;
+            live[part] = true;
+            var rp = relsPartFor(part);
+            if (!all[rp]) return;
+            live[rp] = true;
+            var rels = self.xml(rp) || '', m, re = /<Relationship\b[^>]*\/>/g;
+            while ((m = re.exec(rels))) {
+                if (/TargetMode="External"/.test(m[0])) continue;
+                var t = /Target="([^"]+)"/.exec(m[0]);
+                if (!t) continue;
+                var i = part.lastIndexOf('/');
+                var dir = i < 0 ? [] : part.slice(0, i).split('/');
+                t[1].replace(/^\//, '').split('/').forEach(function (seg) {
+                    if (seg === '..') dir.pop();
+                    else if (seg !== '.') dir.push(seg);
+                });
+                var abs = dir.join('/');
+                if (all[abs]) walk(abs);
+            }
+        }
+        live['[Content_Types].xml'] = true;
+        live['_rels/.rels'] = true;
+        var root = this.xml('_rels/.rels') || '', m, re = /Target="([^"]+)"/g;
+        while ((m = re.exec(root))) {
+            var p = m[1].replace(/^\//, '');
+            if (all[p]) walk(p);
+        }
+
+        var dropped = [];
+        Object.keys(all).forEach(function (p) {
+            if (live[p]) return;
+            dropped.push(p);
+            self.removePart(p);
+        });
+        if (dropped.length) {
+            var ct = this.xml('[Content_Types].xml');
+            dropped.forEach(function (p) {
+                ct = ct.replace(new RegExp('<Override[^>]*PartName="/'
+                    + p.replace(/[/.]/g, '\\$&') + '"[^>]*/>'), '');
+            });
+            this.setXml('[Content_Types].xml', ct);
+        }
+        return dropped.length;
+    };
+
     Deck.prototype.save = function () {
         this.tidyPackage();
+        this.collectGarbage();
         var files = {};
         for (var k in this.files) files[k] = this.files[k];
         for (var p in this._text) files[p] = enc.encode(this._text[p]);
