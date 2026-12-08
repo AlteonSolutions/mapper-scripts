@@ -157,6 +157,32 @@ function check(file) {
     }
   }
 
+  // 6b. Two rules learned from decks PowerPoint refused. Both were well-formed
+  //     XML and invalid documents, so nothing above saw them.
+  for (const p of names) {
+    if (!p.endsWith('.xml')) continue;
+    const s = text(p);
+    // endParaRPr closes a paragraph: nothing may follow it.
+    for (const para of s.match(/<a:p>[\s\S]*?<\/a:p>/g) || []) {
+      const at = para.indexOf('<a:endParaRPr');
+      if (at < 0) continue;
+      if (/<a:(r|br|fld)\b/.test(para.slice(at))) {
+        problems.push('a:endParaRPr is not last in a paragraph in ' + p);
+        break;
+      }
+    }
+    // Run properties take at most one fill, and a:ln has a fill of its own, so
+    // the outline is set aside before the rest is counted.
+    // A self-closing rPr has to be matched on its own, or the pattern starts
+    // there and runs to the next closing tag, swallowing whatever lies between.
+    for (const rpr of s.match(/<a:rPr\b[^>]*\/>|<a:rPr\b[^>]*>[\s\S]*?<\/a:rPr>/g) || []) {
+      if (rpr.endsWith('/>')) continue;
+      const without = rpr.replace(/<a:ln\b(?:[^>]*\/>|[\s\S]*?<\/a:ln>)/, '');
+      const fills = (without.match(/<a:(noFill|grpFill)\/>|<a:(solidFill|gradFill|blipFill|pattFill)\b/g) || []).length;
+      if (fills > 1) { problems.push('a:rPr with ' + fills + ' fills in ' + p); break; }
+    }
+  }
+
   // 7. nothing left stranded. Orphan parts are legal, but both originals have
   //    none, and a deck that deleted slides without taking their charts' colour
   //    and style parts with them had 34.

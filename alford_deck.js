@@ -131,7 +131,11 @@
             body = sh.xml.replace(/<a:p>([\s\S]*?)<\/a:p>/, function (m0, inner) {
                 var rpr = /<a:endParaRPr\b[^>]*\/>/.exec(inner);
                 var props = rpr ? rpr[0].replace('endParaRPr', 'rPr') : '<a:rPr lang="en-US" dirty="0"/>';
-                return '<a:p>' + inner + '<a:r>' + props + '<a:t>' + escapeText(text) + '</a:t></a:r></a:p>';
+                var run = '<a:r>' + props + '<a:t>' + escapeText(text) + '</a:t></a:r>';
+                // endParaRPr closes a paragraph and has to stay last, so the new
+                // run goes in front of it. Appending after it is well-formed XML
+                // and an invalid paragraph, which PowerPoint repairs the file for.
+                return '<a:p>' + (rpr ? inner.replace(rpr[0], run + rpr[0]) : inner + run) + '</a:p>';
             });
             if (body === sh.xml) return false;   // no paragraph either
         }
@@ -207,14 +211,25 @@
         if (xml === null) return false;
         var sh = findShape(xml, shapeName);
         if (!sh) return false;
-        var body = sh.xml.replace(/<a:rPr\b([^>]*?)(\/>|>)/g, function (m0, attrs, close) {
-            var open = '<a:rPr' + attrs + '>';
-            var fill = '<a:solidFill><a:srgbClr val="' + rrggbb + '"/></a:solidFill>';
-            return close === '/>' ? open + fill + '</a:rPr>' : open + fill;
-        });
-        // A run that already carried a solidFill now has two; the first wins in
-        // the schema, so drop any that followed ours.
-        body = body.replace(/(<a:solidFill><a:srgbClr val="[0-9A-Fa-f]{6}"\/><\/a:solidFill>)(<a:solidFill>[\s\S]*?<\/a:solidFill>)/g, '$1');
+        // A run's properties take at most one fill, and it belongs after the
+        // outline and before the effects. Adding one at the front of the
+        // element left runs carrying two fills in the wrong order, which is
+        // enough for PowerPoint to call the file damaged - so any fill already
+        // there is taken out first, and the new one placed where it goes.
+        //
+        // Only the rPr's own children count: a:ln has a fill of its own inside
+        // it, and stripping that would take the outline's colour with it.
+        var fill = '<a:solidFill><a:srgbClr val="' + rrggbb + '"/></a:solidFill>';
+        var body = sh.xml.replace(/<a:rPr\b([^>]*?)(\/>|>([\s\S]*?)<\/a:rPr>)/g,
+            function (m0, attrs, close, inner) {
+                if (close === '/>') return '<a:rPr' + attrs + '>' + fill + '</a:rPr>';
+                var ln = /<a:ln\b(?:[^>]*\/>|[\s\S]*?<\/a:ln>)/.exec(inner);
+                var head = ln ? inner.slice(0, ln.index + ln[0].length) : '';
+                var rest = ln ? inner.slice(ln.index + ln[0].length) : inner;
+                rest = rest.replace(
+                    /<a:(noFill|grpFill)\/>|<a:(solidFill|gradFill|blipFill|pattFill)\b(?:[^>]*\/>|[\s\S]*?<\/a:\2>)/g, '');
+                return '<a:rPr' + attrs + '>' + head + fill + rest + '</a:rPr>';
+            });
         this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
         return true;
     };
