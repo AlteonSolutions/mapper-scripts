@@ -115,7 +115,8 @@ if (process.env.MAPS_DRY === '1') {
 // ---- the call ----------------------------------------------------------------
 console.log('\nposting to %s', Maps.endpoint(URL));
 const t0 = Date.now();
-Maps.generate(result, { url: URL, orgName: ORG }, s => console.log('  .. %s', s))
+Maps.generate(result, { url: URL, token: process.env.MAPS_TOKEN || undefined, orgName: ORG },
+              s => console.log('  .. %s', s))
   .then(m => {
     console.log('\nback in %ds', Math.round((Date.now() - t0) / 1000));
     console.log('  addresses placed : %d of %d', m.addressesProcessed, m.totalAddresses);
