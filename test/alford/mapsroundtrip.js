@@ -60,7 +60,8 @@ console.log('donor names present in the CSV : %d  %s', named.length,
   named.length ? 'FAIL ' + JSON.stringify(named.map(r => r[1])) : 'ok');
 
 const t0 = Date.now();
-Maps.generate(result, { url: URL, orgName: 'Pulmonary Fibrosis Foundation' },
+Maps.generate(result, { url: URL, token: process.env.MAPS_TOKEN || undefined,
+                        orgName: 'Pulmonary Fibrosis Foundation' },
               s => console.log('  .. %s', s))
   .then(m => {
     console.log('\nback in %ds', Math.round((Date.now() - t0) / 1000));

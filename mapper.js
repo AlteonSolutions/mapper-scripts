@@ -143,6 +143,8 @@
         var url = _urlParams.get('mapsapi');
         if (!CLOUD_DECK || !url) return null;
         var cfg = { url: url, orgName: clientName || '' };
+        var token = _urlParams.get('mapstoken');
+        if (token) cfg.token = token;
         // Centering overrides, in the order the service itself prefers them.
         // Left out, it looks the org up by name and falls back to donor density.
         var zip = _urlParams.get('mapszip');

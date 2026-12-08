@@ -98,7 +98,7 @@
 
     // ---- the call ----------------------------------------------------------
     // result  what computeAnalytics returned - allDonors and majorDonors off it
-    // config  { url, orgName, centerCity, centerState, centerZip,
+    // config  { url, token, orgName, centerCity, centerState, centerZip,
     //           centerLat, centerLon, headers, timeoutMs }
     // onStep  optional progress callback
     //
@@ -131,6 +131,12 @@
         step('Sending ' + rows + ' donor addresses to the map service');
 
         var headers = { 'Content-Type': 'application/json' };
+        // The service refuses the generate endpoints without this once it is
+        // reachable over a network. A token carried by a page is a weak secret -
+        // anyone who can open the page can read it - so it is worth no more than
+        // the ability to ask this one service for maps, and it should be
+        // rotatable without touching anything else.
+        if (config.token) headers.Authorization = 'Bearer ' + config.token;
         if (config.headers) {
             Object.keys(config.headers).forEach(function (k) { headers[k] = config.headers[k]; });
         }
