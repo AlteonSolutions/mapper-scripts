@@ -6,10 +6,13 @@
  * here instead: the deck, the prospecting workbook and the interactive
  * modeling workbook, from the two sheets computeAnalytics already produced.
  *
- * Donor maps are not here. They need a geocoder, and that is a service call
- * with donor addresses in it, so it stays a decision rather than a default:
- * the four map slides are dropped from the deck instead, the same way the
- * macro dropped them when no maps had been generated.
+ * Donor maps need a geocoder and a tile server, so they are the one deliverable
+ * that stays a service call - see alford_maps.js. It is a decision rather than
+ * a default: a run told where to post gets its maps, and a run that is not told
+ * drops the four map slides from the deck, the same way the macro dropped them
+ * when none had been generated. A configured service that then fails is the
+ * same case, reported and dropped, because the other three files are what the
+ * client is waiting on.
  *
  * The heavy parts - fflate for reading and writing the Office zips, and the
  * two templates - are fetched only when a run actually needs them, so a brand
@@ -29,10 +32,10 @@
     // different build for the same URL.
     var FFLATE_VERSION = '0.8.4';
     var MODULES = ['alford_ppt_compute', 'alford_deck', 'alford_deck_fill',
-                   'alford_workbooks', 'alford_modeling'];
+                   'alford_workbooks', 'alford_modeling', 'alford_maps'];
     var GLOBALS = { alford_ppt_compute: 'AlfordPPTCompute', alford_deck: 'AlfordDeck',
                     alford_deck_fill: 'AlfordDeckFill', alford_workbooks: 'AlfordWorkbooks',
-                    alford_modeling: 'AlfordModeling' };
+                    alford_modeling: 'AlfordModeling', alford_maps: 'AlfordMaps' };
 
     // Where this file was served from, so a branch under test loads its own
     // copies rather than the deployed ones. Read while the script is still
@@ -102,11 +105,13 @@
 
     // result  what computeAnalytics returned
     // params  { fyStartMonth, threshold, clientName, returnContact, returnEmail,
-    //           boardMemberNumber, logo: {bytes, ext}, now }
+    //           boardMemberNumber, logo: {bytes, ext}, now,
+    //           maps: {url, orgName, centerCity, ...} or absent for no maps }
     // onStep  optional progress callback, so the caller can show what is happening
     //
-    // Returns { deck, prospecting, modeling } as Uint8Arrays, plus the computed
-    // values, so a caller can report a figure or two without recomputing.
+    // Returns { deck, prospecting, modeling } as Uint8Arrays, plus interactive
+    // when the maps came back, and the computed values, so a caller can report a
+    // figure or two without recomputing.
     function build(result, params, onStep) {
         var step = onStep || function () {};
         return ready().then(function () {
@@ -122,32 +127,65 @@
                 root.AlfordWorkbooks.toWorkbook(prospectingSheets, XLSX),
                 { bookType: 'xlsx', type: 'array' }));
 
+            // Geocoding is minutes of waiting on someone else's service, and the
+            // templates are a few megabytes off a CDN, so the two overlap rather
+            // than queue. A map failure resolves to a reason instead of
+            // rejecting: the deck is still worth building without the maps, so
+            // the decision of what to do about it belongs below, once.
+            var mapsWanted = !!(params.maps && params.maps.url);
+            var mapsJob = !mapsWanted ? Promise.resolve(null)
+                : root.AlfordMaps.generate(result, params.maps, step)
+                    .then(function (m) { return { maps: m }; },
+                          function (e) { return { error: e && e.message ? e.message : String(e) }; });
+
             step('Fetching the deck template');
             return Promise.all([
                 fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck.pptx'),
-                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Macro.xlsm')
-            ]).then(function (templates) {
+                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Macro.xlsm'),
+                mapsJob
+            ]).then(function (got) {
+                var templates = got;
+                var mapResult = got[2];
+
+                // false, not an empty object: deck_fill reads `maps === false` as
+                // "drop the four slides", which is what a run with no maps wants.
+                var mapFiles = false;
+                var mapError = null;
+                if (mapResult && mapResult.maps) {
+                    var f = mapResult.maps.files;
+                    mapFiles = { all: f.all, major: f.major, regional: f.regional, local: f.local };
+                } else if (mapResult && mapResult.error) {
+                    mapError = mapResult.error;
+                    step('No maps: ' + mapError + ' - the four map slides come out');
+                }
+
                 step('Filling the deck');
                 var deckDoc = new root.AlfordDeck.Deck(templates[0]);
                 var log = root.AlfordDeckFill.fill(deckDoc, values, {
                     XLSX: XLSX,
                     now: params.now,
                     logo: params.logo || null,
-                    // No maps yet, so the four map slides come out, which is what
-                    // FinishUp did when none had been generated.
-                    maps: false
+                    maps: mapFiles
                 });
 
                 step('Building the modeling workbook');
                 var modeling = root.AlfordModeling.build(templates[1], values, result.constituent);
 
-                return {
+                var out = {
                     deck: deckDoc.save(),
                     prospecting: prospecting,
                     modeling: modeling.bytes,
                     values: values,
                     log: log
                 };
+                if (mapResult && mapResult.maps) {
+                    out.maps = mapResult.maps;
+                    // The interactive page is a deliverable in its own right, not
+                    // something the deck carries, so it is handed back separately.
+                    if (mapResult.maps.files.interactive) out.interactive = mapResult.maps.files.interactive;
+                }
+                if (mapError) out.mapError = mapError;
+                return out;
             });
         });
     }

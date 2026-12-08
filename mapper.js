@@ -129,6 +129,31 @@
     // an Alford run behaves exactly as it does today, even with this deployed.
     var CLOUD_DECK = isAlford && _urlParams.get('clouddeck') === '1';
 
+    // Where the donor maps come from. There is deliberately no default: the
+    // request carries donor names and home addresses, so a run only posts them
+    // somewhere it has been told to, and a run told nothing builds the deck with
+    // its four map slides dropped - which is what the macro did when no maps had
+    // been generated.
+    //
+    // A query parameter is the pilot's way of carrying this, the same as
+    // clouddeck=1. It is not where the setting belongs once this is the real
+    // path: an address in a link is one copy/paste away from being wrong, and
+    // whatever token the service ends up wanting does not belong in a URL at all.
+    function cloudMapsConfig(clientName) {
+        var url = _urlParams.get('mapsapi');
+        if (!CLOUD_DECK || !url) return null;
+        var cfg = { url: url, orgName: clientName || '' };
+        // Centering overrides, in the order the service itself prefers them.
+        // Left out, it looks the org up by name and falls back to donor density.
+        var zip = _urlParams.get('mapszip');
+        var city = _urlParams.get('mapscity');
+        var state = _urlParams.get('mapsstate');
+        if (zip) cfg.centerZip = zip;
+        if (city) cfg.centerCity = city;
+        if (state) cfg.centerState = state;
+        return cfg;
+    }
+
     // XLSX comes from this repository rather than from the hosting page. The GHL
     // embed loads cdnjs 0.18.5 as a plain script tag before this file, which meant
     // the version the mapper actually ran on was whatever that page pinned, and
@@ -3232,7 +3257,10 @@
             return Promise.resolve(null);
         }
         var safe = (opts.clientName || 'Client').replace(/[\\/:*?"<>|]/g, '-').trim();
-        MapperDiag.step('Pilot build starting', 'deck and workbooks, in this browser');
+        var mapsCfg = cloudMapsConfig(opts.clientName);
+        MapperDiag.step('Pilot build starting',
+            'deck and workbooks, in this browser'
+            + (mapsCfg ? ' - donor maps from ' + mapsCfg.url : ' - no donor maps configured'));
         MapperStatus.set('Building the Deck');
 
         return loadPipeline().then(function (pipeline) {
@@ -3244,16 +3272,26 @@
                     returnContact: opts.returnContact,
                     returnEmail: opts.returnEmail,
                     boardMemberNumber: opts.boardMemberNumber,
-                    logo: logo
+                    logo: logo,
+                    maps: mapsCfg
                 }, function (what) { MapperDiag.step('Pilot build', what); });
             });
         }).then(function (out) {
             downloadBytes(out.deck, safe + ' Analytics.pptx');
             downloadBytes(out.prospecting, safe + ' Prospecting.xlsx');
             downloadBytes(out.modeling, safe + ' Interactive Modeling.xlsx');
+            var files = 3;
+            if (out.interactive) {
+                downloadBytes(out.interactive, 'Interactive Donor Map.html');
+                files++;
+            }
             MapperDiag.step('Pilot build finished',
                 (out.log.text + ' values placed, ' + out.log.charts + ' charts filled, '
-                 + out.log.deleted + ' slides removed - three files downloaded'));
+                 + out.log.images + ' images placed, ' + out.log.deleted + ' slides removed - '
+                 + files + ' files downloaded'));
+            // Reported separately: a build that lost only its maps is a success
+            // with a gap in it, and the gap is worth saying out loud.
+            if (out.mapError) MapperDiag.warn('No donor maps', out.mapError);
             return out;
         }).catch(function (err) {
             // Reported, not thrown: the submission is what the client is waiting
