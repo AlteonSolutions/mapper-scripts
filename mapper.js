@@ -930,9 +930,17 @@
                 .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null; })
                 .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
-            // Major Donors: gave > threshold in EndYear
+            // Major Donors: gave at least the threshold in EndYear.
+            //
+            // This said `> threshold` and was the only place that did. Mid-level,
+            // lapsed and renewals all count a gift of exactly the threshold as
+            // major, and so do the deck's gift-level charts, so a donor who gave
+            // precisely $10,000 against a $10,000 threshold was a major donor
+            // everywhere except this list - which is what the Major Donors map
+            // and the prospecting workbook are built from. On one real client
+            // that was 24 donors, major on the slides and missing from the map.
             var majorDonorsRows = consOut
-                .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] > threshold; })
+                .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] >= threshold; })
                 .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
             // Decreased Giving Donors
