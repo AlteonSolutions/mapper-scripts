@@ -1,0 +1,1210 @@
+/*
+ * alford_deck.js — fills the Alford template deck without PowerPoint.
+ *
+ * GeneratePPT currently opens the template in PowerPoint via Excel VBA and sets
+ * named shapes, chart data and images one COM call at a time. A .pptx is a zip of
+ * XML, so the same edits can be made to the file directly: find the shape by the
+ * name the designer gave it, change its text, rewrite a chart's numbers, swap an
+ * image, drop the slides that have no data.
+ *
+ * Design is left entirely in PowerPoint. This only injects values, which is the
+ * point - changing how a slide looks stays a design job rather than a code change.
+ *
+ * Text lives in <a:t> runs inside a shape, and a shape is identified by the name
+ * on its <p:cNvPr>. A run is often split mid-sentence by formatting, so setting a
+ * shape's text means writing the whole string into the first run of a paragraph
+ * and clearing the rest - otherwise half the old placeholder survives.
+ */
+'use strict';
+
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) module.exports = factory(require('fflate'));
+    else root.AlfordDeck = factory(root.fflate);
+}(typeof self !== 'undefined' ? self : this, function (fflate) {
+
+    var dec = new TextDecoder('utf-8');
+    var enc = new TextEncoder();
+
+    function Deck(bytes) {
+        this.files = fflate.unzipSync(bytes);
+        this._text = {};
+    }
+
+    // Parts are kept as bytes and only decoded when touched, so images and the
+    // embedded chart workbooks pass through untouched.
+    Deck.prototype.xml = function (part) {
+        if (this._text[part] === undefined) {
+            if (!this.files[part]) return null;
+            this._text[part] = dec.decode(this.files[part]);
+        }
+        return this._text[part];
+    };
+    Deck.prototype.setXml = function (part, s) { this._text[part] = s; };
+    // A part that has been read lives in two places - the raw zip entry and the
+    // decoded cache that save() writes over it. Dropping only the first leaves
+    // the part in the saved file, which is how deleted slides kept their
+    // relationships and PowerPoint started offering to repair the deck.
+    Deck.prototype.removePart = function (part) {
+        delete this.files[part];
+        delete this._text[part];
+    };
+
+    Deck.prototype.slideParts = function () {
+        return Object.keys(this.files)
+            .filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
+            .sort(function (a, b) {
+                return parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10);
+            });
+    };
+
+    // A shape's XML, located by the name on its cNvPr. Returns [start, end) into
+    // the slide's XML so edits can be spliced back in place.
+    // A shape may be a group, and a group holds shapes of the same tag, so the
+    // closing tag cannot be found by a non-greedy match: nesting is counted.
+    var SHAPE_TAGS = ['sp', 'graphicFrame', 'pic', 'grpSp', 'cxnSp'];
+    function shapeEnd(xml, tag, from) {
+        var open = new RegExp('<p:' + tag + '\\b', 'g');
+        var close = new RegExp('</p:' + tag + '>', 'g');
+        open.lastIndex = from + 1;
+        close.lastIndex = from;
+        var depth = 1, c;
+        while ((c = close.exec(xml))) {
+            var o;
+            open.lastIndex = Math.max(open.lastIndex, from + 1);
+            while ((o = open.exec(xml)) && o.index < c.index) depth++;
+            open.lastIndex = c.index;
+            if (--depth === 0) return c.index + c[0].length;
+        }
+        return -1;
+    }
+    function findShape(xml, name) {
+        var esc = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var re = new RegExp('<p:(' + SHAPE_TAGS.join('|') + ')\\b', 'g'), m;
+        while ((m = re.exec(xml))) {
+            var end = shapeEnd(xml, m[1], m.index);
+            if (end < 0) continue;
+            var body = xml.slice(m.index, end);
+            var nm = /<p:cNvPr[^>]*name="([^"]*)"/.exec(body);
+            if (nm && (nm[1] === esc || nm[1] === name)) return { start: m.index, end: end, xml: body };
+            re.lastIndex = m.index + 1;
+        }
+        return null;
+    }
+
+    // Resolve a relationship id to its part path. Attribute order inside a
+    // <Relationship> is not fixed, so the element is found first and its Id and
+    // Target read off separately.
+    function relTarget(rels, id) {
+        var re = /<Relationship\b[^>]*\/>/g, m;
+        while ((m = re.exec(rels || ''))) {
+            var i = /Id="([^"]+)"/.exec(m[0]);
+            if (!i || i[1] !== id) continue;
+            var t = /Target="([^"]+)"/.exec(m[0]);
+            if (!t) return null;
+            return 'ppt/' + t[1].replace(/^\.\.\//, '').replace(/^\/ppt\//, '');
+        }
+        return null;
+    }
+
+    function escapeText(s) {
+        return String(s === null || s === undefined ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    // Replace a shape's visible text. The first run of the first paragraph takes
+    // the whole string; every other run is emptied so a split placeholder cannot
+    // leave a fragment behind.
+    Deck.prototype.setText = function (part, shapeName, text) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var first = true;
+        var body = sh.xml.replace(/<a:t>[\s\S]*?<\/a:t>/g, function () {
+            if (first) { first = false; return '<a:t>' + escapeText(text) + '</a:t>'; }
+            return '<a:t></a:t>';
+        });
+        if (first) {
+            // An empty text box: the designer left it blank for the macro to fill,
+            // so there is no run to overwrite. Add one, carrying the paragraph's
+            // endParaRPr as the run's properties so it keeps the intended font.
+            body = sh.xml.replace(/<a:p>([\s\S]*?)<\/a:p>/, function (m0, inner) {
+                var rpr = /<a:endParaRPr\b[^>]*\/>/.exec(inner);
+                var props = rpr ? rpr[0].replace('endParaRPr', 'rPr') : '<a:rPr lang="en-US" dirty="0"/>';
+                var run = '<a:r>' + props + '<a:t>' + escapeText(text) + '</a:t></a:r>';
+                // endParaRPr closes a paragraph and has to stay last, so the new
+                // run goes in front of it. Appending after it is well-formed XML
+                // and an invalid paragraph, which PowerPoint repairs the file for.
+                return '<a:p>' + (rpr ? inner.replace(rpr[0], run + rpr[0]) : inner + run) + '</a:p>';
+            });
+            if (body === sh.xml) return false;   // no paragraph either
+        }
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // Substitute a token inside a sentence, e.g. "Net gain from AAA donors" where
+    // the sentence itself is part of the design.
+    //
+    // Only the token's own characters are replaced, exactly as the macro did by
+    // addressing them through Characters(InStr(...), 3). Everything else keeps
+    // its run, so a shape whose bold lead-in sits on one paragraph and whose body
+    // sits on the next comes out of this still looking like itself. A token split
+    // across runs is still found, because the runs are joined for the search and
+    // only then written back where they came from.
+    Deck.prototype.replaceToken = function (part, shapeName, token, value) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+
+        var runs = [], re = /<a:t>([\s\S]*?)<\/a:t>/g, m;
+        while ((m = re.exec(sh.xml))) {
+            runs.push({ start: m.index + 5, end: m.index + m[0].length - 6, text: m[1] });
+        }
+        var joined = runs.map(function (r) { return r.text; }).join('');
+        var at = joined.indexOf(token);
+        if (at < 0) return false;
+        var stop = at + token.length, ins = escapeText(value);
+
+        var body = sh.xml, pos = joined.length;
+        for (var i = runs.length - 1; i >= 0; i--) {
+            var r = runs[i], from = pos - r.text.length, to = pos;
+            pos = from;
+            if (to <= at || from >= stop) continue;              // untouched run
+            var a = Math.max(at, from) - from, b = Math.min(stop, to) - from;
+            var cut = r.text.slice(0, a) + (from <= at ? ins : '') + r.text.slice(b);
+            body = body.slice(0, r.start) + cut + body.slice(r.end);
+        }
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // Set each paragraph of a shape separately, which is how the board slide is
+    // filled: four lines, each with its own emphasis in the template.
+    Deck.prototype.setParagraphs = function (part, shapeName, lines) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var pi = -1, wrote = 0;
+        var body = sh.xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, function (para) {
+            pi++;
+            if (pi >= lines.length || lines[pi] === null || lines[pi] === undefined) return para;
+            if (!/<a:t>/.test(para)) return para;
+            var first = true;
+            wrote++;
+            return para.replace(/<a:t>[\s\S]*?<\/a:t>/g, function () {
+                if (first) { first = false; return '<a:t>' + escapeText(lines[pi]) + '</a:t>'; }
+                return '<a:t></a:t>';
+            });
+        });
+        if (!wrote) return false;
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // Colour every run in a shape, for the up/down figures the deck shows in
+    // green or red.
+    Deck.prototype.setColor = function (part, shapeName, rrggbb) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        // A run's properties take at most one fill, and it belongs after the
+        // outline and before the effects. Adding one at the front of the
+        // element left runs carrying two fills in the wrong order, which is
+        // enough for PowerPoint to call the file damaged - so any fill already
+        // there is taken out first, and the new one placed where it goes.
+        //
+        // Only the rPr's own children count: a:ln has a fill of its own inside
+        // it, and stripping that would take the outline's colour with it.
+        var fill = '<a:solidFill><a:srgbClr val="' + rrggbb + '"/></a:solidFill>';
+        var body = sh.xml.replace(/<a:rPr\b([^>]*?)(\/>|>([\s\S]*?)<\/a:rPr>)/g,
+            function (m0, attrs, close, inner) {
+                if (close === '/>') return '<a:rPr' + attrs + '>' + fill + '</a:rPr>';
+                var ln = /<a:ln\b(?:[^>]*\/>|[\s\S]*?<\/a:ln>)/.exec(inner);
+                var head = ln ? inner.slice(0, ln.index + ln[0].length) : '';
+                var rest = ln ? inner.slice(ln.index + ln[0].length) : inner;
+                rest = rest.replace(
+                    /<a:(noFill|grpFill)\/>|<a:(solidFill|gradFill|blipFill|pattFill)\b(?:[^>]*\/>|[\s\S]*?<\/a:\2>)/g, '');
+                return '<a:rPr' + attrs + '>' + head + fill + rest + '</a:rPr>';
+            });
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // ---- charts ------------------------------------------------------------
+    // A chart carries its numbers twice: a cached copy inside the chart XML, which
+    // is what PowerPoint draws, and an embedded workbook, which is what "Edit Data"
+    // opens. Updating only the cache shows the right picture over the wrong data;
+    // updating only the workbook shows the old picture. Both are written here.
+    function colLetter(n) {                      // 1 -> A
+        var s = '';
+        while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = (n - r - 1) / 26; }
+        return s;
+    }
+    function xmlEsc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    // "Sheet1!$B$2:$K$2" -> {sheet, col, row, down}; the end of the range is
+    // recomputed from how many points there now are, which is what SetSourceData
+    // used to do. A series may run down a column as readily as across a row, so
+    // which way it grows is taken from the range the template already has.
+    function parseRef(f) {
+        var m = /^(.*)!\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(f || '');
+        if (!m) return null;
+        return { sheet: m[1], col: m[2], row: Number(m[3]), down: m[2] === m[4] && m[3] !== m[5] };
+    }
+    function colNumber(c) {
+        var n = 0;
+        for (var i = 0; i < c.length; i++) n = n * 26 + (c.charCodeAt(i) - 64);
+        return n;
+    }
+    function rangeFor(ref, count) {
+        var head = ref.sheet + '!$' + ref.col + '$' + ref.row + ':$';
+        if (ref.down) return head + ref.col + '$' + (ref.row + Math.max(count, 1) - 1);
+        return head + colLetter(colNumber(ref.col) + Math.max(count, 1) - 1) + '$' + ref.row;
+    }
+    // Excel writes no <c:pt> for an empty cell, whichever cache it is. The
+    // gift-level block is four fifths empty cells by design, so writing them
+    // out put thirty-odd blank categories on an eleven-category axis.
+    function ptsXml(values) {
+        var out = '<c:ptCount val="' + values.length + '"/>';
+        for (var i = 0; i < values.length; i++) {
+            var v = values[i];
+            if (v === null || v === undefined || v === '') continue;
+            out += '<c:pt idx="' + i + '"><c:v>' + xmlEsc(v) + '</c:v></c:pt>';
+        }
+        return out;
+    }
+
+    // A series whose bars are labelled from a range of cells rather than from
+    // their own values keeps that text in a c15 extension beside the values.
+    // Writing new values without it leaves the old labels on the new bars.
+    function dlblRange(block, values) {
+        return block.replace(/(<c15:dlblRangeCache>)[\s\S]*?(<\/c15:dlblRangeCache>)/, function (w, a, b) {
+            var out = '<c:ptCount val="' + values.length + '"/>';
+            for (var i = 0; i < values.length; i++) {
+                if (values[i] === '' || values[i] === null || values[i] === undefined) continue;
+                out += '<c:pt idx="' + i + '"><c:v>' + xmlEsc(values[i]) + '</c:v></c:pt>';
+            }
+            return a + out + b;
+        });
+    }
+
+    // data = { categories: [...], series: [{ name?, values: [...], labels?: [...] }, ...] }
+    Deck.prototype.setChartData = function (chartPart, data) {
+        var xml = this.xml(chartPart);
+        if (xml === null) return false;
+        var cats = data.categories || null, series = data.series || [], si = -1;
+        var changed = 0;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            si++;
+            // An explicit null drops that series; with truncate, so does running
+            // off the end of the list, which is how a chart built for seven
+            // constituent types ends up showing only the six that gave anything.
+            if (series[si] === null || (data.truncate && si >= series.length)) { changed++; return ''; }
+            var spec = series[si];
+            if (!spec) return ser;
+            var out = ser;
+
+            // series name, where the template gives one
+            if (spec.name !== undefined) {
+                out = out.replace(/(<c:tx>[\s\S]*?<c:strCache>)[\s\S]*?(<\/c:strCache>)/,
+                    '$1<c:ptCount val="1"/><c:pt idx="0"><c:v>' + xmlEsc(spec.name) + '</c:v></c:pt>$2');
+            }
+            // categories, where the caller gave any: a chart whose axis the
+            // macro never wrote to keeps whatever the template labelled it with
+            if (cats) out = out.replace(/<c:cat>[\s\S]*?<\/c:cat>/, function (block) {
+                var f = /<c:f>([^<]*)<\/c:f>/.exec(block);
+                var ref = f && parseRef(f[1]);
+                var newF = ref ? rangeFor(ref, cats.length) : (f ? f[1] : '');
+                var isNum = block.indexOf('<c:numRef>') >= 0;
+                var tag = isNum ? 'num' : 'str';
+                return '<c:cat><c:' + tag + 'Ref><c:f>' + xmlEsc(newF) + '</c:f><c:' + tag + 'Cache>'
+                     + (isNum ? '<c:formatCode>General</c:formatCode>' : '')
+                     + ptsXml(cats) + '</c:' + tag + 'Cache></c:' + tag + 'Ref></c:cat>';
+            });
+            // values
+            out = out.replace(/<c:val>[\s\S]*?<\/c:val>/, function (block) {
+                var f = /<c:f>([^<]*)<\/c:f>/.exec(block);
+                var ref = f && parseRef(f[1]);
+                var newF = ref ? rangeFor(ref, spec.values.length) : (f ? f[1] : '');
+                var fmt = /<c:formatCode>([^<]*)<\/c:formatCode>/.exec(block);
+                return '<c:val><c:numRef><c:f>' + xmlEsc(newF) + '</c:f><c:numCache>'
+                     + '<c:formatCode>' + xmlEsc(fmt ? fmt[1] : 'General') + '</c:formatCode>'
+                     + ptsXml(spec.values) + '</c:numCache></c:numRef></c:val>';
+            });
+            if (spec.labels) {
+                out = out.replace(/<c15:datalabelsRange>[\s\S]*?<\/c15:datalabelsRange>/, function (block) {
+                    var f = /<c15:f>([^<]*)<\/c15:f>/.exec(block);
+                    var ref = f && parseRef(f[1]);
+                    var b = ref ? block.replace(f[0], '<c15:f>' + xmlEsc(rangeFor(ref, spec.labels.length)) + '</c15:f>')
+                                : block;
+                    return dlblRange(b, spec.labels);
+                });
+            }
+            changed++;
+            return out;
+        });
+        // Which series a chart draws first is c:order - except that not every
+        // reader agrees: PowerPoint honours it, LibreOffice goes by the order
+        // the elements sit in the file. The delivered decks have both saying
+        // the same thing, so this moves the elements as well as renumbering
+        // them. The values stay in the elements they were written to, because
+        // a series' colour travels with its element: moving the values instead
+        // would hand each year the colour of a different one.
+        if (data.reversePlotOrder) {
+            var sers = [];
+            xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) { sers.push(ser); return ser; });
+            if (sers.length > 1) {
+                var flipped = sers.slice().reverse().map(function (ser, i) {
+                    return ser.replace(/<c:order val="\d+"\/>/, '<c:order val="' + i + '"/>');
+                });
+                var k = -1;
+                xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function () { return flipped[++k]; });
+            }
+        }
+
+        this.setXml(chartPart, xml);
+        return changed > 0;
+    };
+
+    // ---- sizing bar labels to the bars --------------------------------------
+    // FitLabelsInBars walked the rendered chart asking each bar how wide it was,
+    // then shrank the labels from 18pt in half-point steps until the longest one
+    // fitted, and applied the smallest size it reached to every label. A column's
+    // width needs no rendering: the plot area is divided evenly between the
+    // categories and the gap between them is in the file.
+    //
+    // Where the chart has no manual plot-area layout, the inner width is taken as
+    // 0.95 of the frame, which is what the charts in this deck that do declare one
+    // come out at.
+    //
+    // One deliberate departure: the macro starts its search at 18pt, so a label
+    // that already fits is grown to 18 rather than left alone - which is how a
+    // chart the designer set at 6pt ends up shouting at 15. The ceiling here is
+    // the size the template already uses, so this only ever shrinks a label to
+    // make it fit. Pass opts.maxSize to set a different ceiling.
+    Deck.prototype.fitBarLabels = function (chartPart, frame, labelsBySeries, opts) {
+        opts = opts || {};
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return 0;
+        var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (!bar || !/<c:barDir val="col"\/>/.test(bar[0])) return 0;
+
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var wm = lay && /<c:w val="([^"]+)"\/>/.exec(lay[0]);
+        var wFrac = wm ? Number(wm[1]) : 0.95;
+        var gap = Number((/<c:gapWidth val="(\d+)"\/>/.exec(bar[0]) || [])[1] || 150);
+
+        // which of the chart's series are the bars - a line series is left alone
+        var isBar = [], re = /<c:ser>/g, m, from = bar.index, to = bar.index + bar[0].length;
+        while ((m = re.exec(xml))) isBar.push(m.index >= from && m.index < to);
+
+        var longest = 0, cats = 0;
+        isBar.forEach(function (yes, i) {
+            if (!yes) return;
+            var labels = labelsBySeries[i] || [];
+            cats = Math.max(cats, labels.length);
+            labels.forEach(function (t) { longest = Math.max(longest, String(t == null ? '' : t).length); });
+        });
+        if (!longest || !cats) return 0;
+
+        // The ceiling: whatever the designer set on the bar series' own labels.
+        var ceiling = 0;
+        (function () {
+            var si = -1;
+            xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+                si++;
+                if (!isBar[si]) return ser;
+                var block = /<c:dLbls>[\s\S]*?<\/c:dLbls>/.exec(ser);
+                if (!block) return ser;
+                var m, re = /\bsz="(\d+)"/g;
+                while ((m = re.exec(block[0]))) ceiling = Math.max(ceiling, Number(m[1]) / 100);
+                return ser;
+            });
+        })();
+        if (opts.maxSize) ceiling = opts.maxSize;
+        if (!ceiling) ceiling = 18;
+
+        var plotPt = frame.cx * wFrac / 12700;
+        var barPt = (plotPt / cats) * (100 / (100 + gap));
+        var usable = barPt * 0.95;
+        var size = ceiling;
+        while (longest * size * 0.6 > usable && size > 7) size -= 0.5;
+
+        // apply it to every label on every bar series, as the third pass did
+        var si = -1, changed = 0;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            si++;
+            if (!isBar[si]) return ser;
+            changed++;
+            return ser.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/g, function (block) {
+                return block.replace(/\bsz="\d+"/g, 'sz="' + Math.round(size * 100) + '"');
+            });
+        });
+        this.setXml(chartPart, xml);
+        return changed ? size : 0;
+    };
+
+    // ---- lifting labels off bars too short to hold them ---------------------
+    // On a stacked column, a constituency that gave a thousandth of the total
+    // gets a sliver of bar and a label printed across its neighbours. The macro
+    // walked the rendered chart, and for every label taller than its own bar,
+    // moved it above the whole stack, shrank it to 7pt, blacked it and prefixed
+    // the series name so it still said what it belonged to.
+    //
+    // None of that needed the chart drawn either. A segment's height is its
+    // share of the value axis, and a label's height follows from its font size.
+    // The one thing missing is where the axis tops out, which Excel chose
+    // automatically - so it is worked out here the way Excel does and written
+    // into the chart, which both fixes the arithmetic below and stops the axis
+    // moving under the labels later.
+    //
+    // Three constants, all per point of the label's font size, and all fitted
+    // against the reference deck rather than reasoned out - PowerPoint re-lays
+    // a label out after the macro has moved it, shrunk it and added the series
+    // name to it, so what ends up in the file is not quite what the macro
+    // computed. Fitted, they reproduce every one of the reference's fifteen
+    // lifted labels exactly; derived from the macro's own arithmetic they came
+    // out 1.6pt per step short.
+    //
+    //   HEIGHT  how tall a label reads as, for deciding whether it fits its bar
+    //   STEP    how far each successive lifted label clears the one before it
+    //   BASE    where the first one sits relative to the top of the stack
+    var LABEL_HEIGHT = 1.368;
+    var LIFT_STEP = 1.5456;
+    var LIFT_BASE = -0.5499;
+
+    // Excel's automatic maximum for an axis starting at zero: five percent of
+    // headroom over the tallest bar, rounded up to a round major unit.
+    function niceAxisMax(dataMax) {
+        if (!(dataMax > 0)) return 1;
+        var head = dataMax * 1.05;
+        var step = Math.pow(10, Math.floor(Math.log(head / 10) / Math.LN10));
+        [1, 2, 5, 10].some(function (m) {
+            if (step * m >= head / 10) { step = step * m; return true; }
+            return false;
+        });
+        return Math.ceil(head / step) * step;
+    }
+
+    function dLblXml(idx, x, y, sizePt) {
+        return '<c:dLbl><c:idx val="' + idx + '"/>'
+             + '<c:layout><c:manualLayout><c:x val="' + x + '"/><c:y val="' + y + '"/>'
+             + '</c:manualLayout></c:layout>'
+             + '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="'
+             + Math.round(sizePt * 100) + '"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>'
+             + '</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+             + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>'
+             + '<c:showSerName val="1"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>'
+             + '<c:separator> </c:separator></c:dLbl>';
+    }
+
+    // seriesValues: one array per bar series, in the order the chart has them,
+    // bottom of the stack first - which is the order setChartData left behind.
+    Deck.prototype.liftSmallBarLabels = function (chartPart, frame, seriesValues, opts) {
+        opts = opts || {};
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return 0;
+        var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (!bar || !/<c:grouping val="(stacked|percentStacked)"\/>/.test(bar[0])) return 0;
+
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var hm = lay && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
+        var plotH = frame.cy * (hm ? Number(hm[1]) : 0.9);
+        var fontPt = opts.fontSize || 9;
+        var liftedPt = opts.liftedSize || 7;
+        var lblH = fontPt * LABEL_HEIGHT;                         // points
+        var plotHPt = plotH / 12700;
+
+        var num = function (v) {
+            if (v === null || v === undefined || v === '') return null;
+            var n = typeof v === 'number' ? v : parseFloat(String(v));
+            return isFinite(n) ? n : null;
+        };
+        var cats = 0;
+        seriesValues.forEach(function (s) { cats = Math.max(cats, (s || []).length); });
+        if (!cats) return 0;
+
+        var totals = [];
+        for (var c = 0; c < cats; c++) {
+            var t = 0;
+            seriesValues.forEach(function (s) { t += num((s || [])[c]) || 0; });
+            totals.push(t);
+        }
+        var axisMax = opts.axisMax || niceAxisMax(Math.max.apply(Math, totals));
+
+        // Fix the axis, so what is drawn matches what was measured here.
+        // CT_Scaling runs logBase, orientation, max, min - in that order. Adding
+        // the max at the end puts it after the min, and PowerPoint rejects the
+        // whole chart for it, which it reports as a problem with the file.
+        xml = xml.replace(/<c:valAx>[\s\S]*?<\/c:valAx>/, function (ax) {
+            var scaling = /<c:scaling>[\s\S]*?<\/c:scaling>/.exec(ax);
+            if (!scaling) return ax;
+            var s = scaling[0].replace(/<c:max val="[^"]*"\/>/, '');
+            var max = '<c:max val="' + axisMax + '"/>';
+            if (/<c:min\b/.test(s)) s = s.replace(/<c:min\b[^>]*\/>/, max + '$&');
+            else s = s.replace('</c:scaling>', max + '</c:scaling>');
+            return ax.replace(scaling[0], s);
+        });
+
+        // Which labels move, and how far, walking each stack bottom to top the
+        // way the macro did: every lift stacks on the one before it.
+        var moves = seriesValues.map(function () { return {}; });
+        var lifted = 0;
+        for (var ci = 0; ci < cats; ci++) {
+            var below = 0, nth = 0;
+            var stackTopY = plotHPt * (1 - totals[ci] / axisMax);   // points from plot top
+            for (var si = 0; si < seriesValues.length; si++) {
+                var v = num((seriesValues[si] || [])[ci]);
+                if (v === null || v === 0) continue;                // no bar, no label
+                var segTop = below + v;
+                var segHeightPt = plotHPt * v / axisMax;
+                if (lblH > segHeightPt) {
+                    nth++;
+                    var defaultCentre = plotHPt * (1 - ((below + segTop) / 2) / axisMax);
+                    var targetCentre = stackTopY - fontPt * (LIFT_STEP * nth + LIFT_BASE);
+                    moves[si][ci] = (targetCentre - defaultCentre) * 12700 / frame.cy;
+                    lifted++;
+                }
+                below = segTop;
+            }
+        }
+        if (!lifted) { this.setXml(chartPart, xml); return 0; }
+
+        // Only the bar series carry these, and they are indexed from the chart's
+        // own series order, so the two are walked together.
+        var barFrom = bar.index, barTo = bar.index + bar[0].length;
+        var all = [], m, re = /<c:ser>/g;
+        while ((m = re.exec(xml))) all.push(m.index >= barFrom && m.index < barTo);
+        var bi = -1, gi = -1;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            gi++;
+            if (!all[gi]) return ser;
+            bi++;
+            var mine = moves[bi];
+            if (!mine || !Object.keys(mine).length) return ser;
+            var add = Object.keys(mine).sort(function (a, b) { return a - b; })
+                .map(function (ci) { return dLblXml(ci, 0, mine[ci], liftedPt); }).join('');
+            if (/<c:dLbls>/.test(ser)) return ser.replace('<c:dLbls>', '<c:dLbls>' + add);
+            return ser;
+        });
+
+        // HasLeaderLines = False. Without it PowerPoint draws a line from each
+        // lifted label down through the stack to the sliver it belongs to, and
+        // on a five-bar chart that is five lines straight down the middle.
+        bi = -1; gi = -1;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            gi++;
+            if (!all[gi]) return ser;
+            bi++;
+            return ser.replace(/<c15:showLeaderLines val="1"\/>/g, '<c15:showLeaderLines val="0"/>');
+        });
+        this.setXml(chartPart, xml);
+        return lifted;
+    };
+
+    // ---- pushing pie and doughnut labels clear of the ring -------------------
+    // The macro did this through PowerPoint, walking the slices and setting each
+    // label's Left and Top. None of that needed the chart to be drawn: a slice's
+    // angle follows from the values, and the ring's centre and radius from the
+    // plot area. The same arithmetic here lands on the same offsets.
+    //
+    // A label's position in the file is an offset from where the chart would have
+    // put it, as a fraction of the chart's own width and height - so the label's
+    // size drops out, since both positions are measured from its centre.
+    Deck.prototype.setPieLabelOffsets = function (chartPart, frame, values, distance) {
+        var xml = this.xml(chartPart);
+        if (xml === null || !frame) return false;
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        function layVal(name) {
+            var m = lay && new RegExp('<c:' + name + ' val="([^"]+)"/>').exec(lay[0]);
+            return m ? Number(m[1]) : null;
+        }
+        var w = layVal('w'), h = layVal('h');
+        if (w === null || h === null) return false;
+        var hole = Number((/<c:holeSize val="(\d+)"/.exec(xml) || [])[1] || 0);
+        var first = Number((/<c:firstSliceAng val="(\d+)"/.exec(xml) || [])[1] || 0);
+
+        var radius = Math.min(frame.cx * w, frame.cy * h) / 2;
+        // where the chart puts the label by default: the middle of the ring
+        var ringMid = (1 + hole / 100) / 2;
+        var push = radius * ((distance || 1.3) - ringMid);
+
+        var nums = values.map(function (v) {
+            var n = typeof v === 'number' ? v : parseFloat(String(v));
+            return isFinite(n) ? n : 0;
+        });
+        var total = nums.reduce(function (a, b) { return a + b; }, 0);
+        if (!total) return false;
+
+        var angle = -90 + first, off = [];
+        nums.forEach(function (v) {
+            var slice = v / total * 360, mid = (angle + slice / 2) * Math.PI / 180;
+            angle += slice;
+            off.push(v === 0 ? { x: 0, y: 0 }
+                             : { x: push * Math.cos(mid) / frame.cx, y: push * Math.sin(mid) / frame.cy });
+        });
+
+        var changed = 0;
+        xml = xml.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, function (lbl) {
+            var idx = Number((/<c:idx val="(\d+)"\/>/.exec(lbl) || [])[1]);
+            var o = off[idx];
+            if (!o) return lbl;
+            var layout = '<c:layout><c:manualLayout><c:x val="' + o.x + '"/><c:y val="' + o.y
+                       + '"/></c:manualLayout></c:layout>';
+            changed++;
+            if (/<c:layout>/.test(lbl)) return lbl.replace(/<c:layout>[\s\S]*?<\/c:layout>/, layout);
+            return lbl.replace(/(<c:idx val="\d+"\/>)/, '$1' + layout);
+        });
+        this.setXml(chartPart, xml);
+        return changed > 0;
+    };
+
+    // The workbook behind a chart, so "Edit Data" shows what the slide shows.
+    // Needs a writer; in the browser that is the SheetJS already loaded for the
+    // upload, in Node the xlsx package.
+    Deck.prototype.setChartWorkbook = function (chartPart, data, XLSX) {
+        var rels = this.xml(chartPart.replace(/charts\/([^/]+)$/, 'charts/_rels/$1.rels'));
+        if (!rels) return false;
+        var m = /Target="([^"]*embeddings\/[^"]+)"/.exec(rels);
+        if (!m) return false;
+        var target = 'ppt/' + m[1].replace(/^\.\.\//, '');
+        if (!this.files[target]) return false;
+        // Most charts here are plotted by rows, so the workbook is one row per
+        // series. A chart laid out down columns passes its own grid instead.
+        var aoa = data.aoa;
+        if (!aoa) {
+            aoa = [[''].concat(data.categories || [])];
+            // a dropped series still takes its row, so the rows below keep their
+            // place and every other series' range stays where the chart expects it
+            (data.series || []).forEach(function (s) {
+                if (!s) { aoa.push([]); return; }
+                aoa.push([s.name === undefined ? '' : s.name].concat(s.values));
+            });
+        }
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+        this.files[target] = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+        return true;
+    };
+
+    // Which chart part a named chart shape on a slide points at.
+    Deck.prototype.chartPartFor = function (slidePart, shapeName) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return null;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return null;
+        var rid = /r:id="([^"]+)"/.exec(sh.xml);
+        if (!rid) return null;
+        var rels = this.xml('ppt/slides/_rels/' + slidePart.split('/').pop() + '.rels');
+        if (!rels) return null;
+        return relTarget(rels, rid[1]);
+    };
+
+    // ---- copying a shape between slides -------------------------------------
+    // GeneratePPT builds the gift-level chart once and pastes it onto the two
+    // slides after it. Pasting in PowerPoint quietly does three things: it copies
+    // the shape, it copies every part the shape points at - the chart, its colour
+    // and style parts, its embedded workbook - and it rewires the relationships.
+    // All three have to happen here too, or the copy shares a chart part with the
+    // original and editing one changes both.
+    function relsPartFor(part) {
+        var i = part.lastIndexOf('/');
+        return part.slice(0, i) + '/_rels' + part.slice(i) + '.rels';
+    }
+    function nextFreeRelId(rels) {
+        var m, max = 0, re = /Id="rId(\d+)"/g;
+        while ((m = re.exec(rels))) max = Math.max(max, Number(m[1]));
+        return 'rId' + (max + 1);
+    }
+    function addRel(rels, id, type, target) {
+        return rels.replace(/<\/Relationships>/,
+            '<Relationship Id="' + id + '" Type="' + type + '" Target="' + target + '"/></Relationships>');
+    }
+    function relEntry(rels, id) {
+        var re = /<Relationship\b[^>]*\/>/g, m;
+        while ((m = re.exec(rels))) {
+            var i = /Id="([^"]+)"/.exec(m[0]);
+            if (i && i[1] === id) {
+                return { type: (/Type="([^"]+)"/.exec(m[0]) || [])[1],
+                         target: (/Target="([^"]+)"/.exec(m[0]) || [])[1],
+                         mode: (/TargetMode="([^"]+)"/.exec(m[0]) || [])[1] };
+            }
+        }
+        return null;
+    }
+    function resolve(fromPart, target) {
+        if (/^[a-z]+:\/\//i.test(target)) return null;        // external
+        var base = fromPart.slice(0, fromPart.lastIndexOf('/')).split('/');
+        target.split('/').forEach(function (seg) {
+            if (seg === '..') base.pop();
+            else if (seg !== '.') base.push(seg);
+        });
+        return base.join('/');
+    }
+    function relativeTo(fromPart, absolute) {
+        var a = fromPart.split('/'); a.pop();
+        var b = absolute.split('/'), name = b.pop();
+        var i = 0;
+        while (i < a.length && i < b.length && a[i] === b[i]) i++;
+        var up = [];
+        for (var k = i; k < a.length; k++) up.push('..');
+        return up.concat(b.slice(i)).concat([name]).join('/');
+    }
+
+    // Copies a part and everything it points at, giving each copy a free name.
+    Deck.prototype._clonePart = function (part, seen) {
+        seen = seen || {};
+        if (seen[part]) return seen[part];
+        var dir = part.slice(0, part.lastIndexOf('/') + 1);
+        var name = part.slice(part.lastIndexOf('/') + 1);
+        var dot = name.lastIndexOf('.');
+        var stem = name.slice(0, dot).replace(/\d+$/, ''), ext = name.slice(dot);
+        var n = 1, copy;
+        do { copy = dir + stem + (n++) + ext; } while (this.files[copy] || this._text[copy]);
+
+        var body = this._text[part] !== undefined ? this._text[part] : this.files[part];
+        if (body === undefined) return null;
+        if (typeof body === 'string') this._text[copy] = body; else this.files[copy] = body;
+        seen[part] = copy;
+
+        // the copy's own relationships, each pointing at its own copy
+        var rp = relsPartFor(part), rels = this.xml(rp);
+        if (rels !== null) {
+            var self = this;
+            this.setXml(relsPartFor(copy), rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
+                var t = /Target="([^"]+)"/.exec(one);
+                if (!t || /TargetMode="External"/.test(one)) return one;
+                var abs = resolve(part, t[1]);
+                if (!abs || (!self.files[abs] && self._text[abs] === undefined)) return one;
+                var c = self._clonePart(abs, seen);
+                if (!c) return one;
+                return one.replace(t[0], 'Target="' + relativeTo(copy, c) + '"');
+            }));
+        }
+
+        // [Content_Types] declares each part by name, so the copy needs its own
+        var ct = this.xml('[Content_Types].xml');
+        var ov = new RegExp('<Override[^>]*PartName="/' + part.replace(/[/.]/g, '\\$&') + '"[^>]*/>');
+        var m = ov.exec(ct);
+        if (m) {
+            this.setXml('[Content_Types].xml',
+                ct.replace('</Types>', m[0].replace('/' + part, '/' + copy) + '</Types>'));
+        }
+        return copy;
+    };
+
+    // Copy a named shape from one slide onto another, relationships and all.
+    Deck.prototype.copyShape = function (fromPart, toPart, shapeName) {
+        var fromXml = this.xml(fromPart), toXml = this.xml(toPart);
+        if (fromXml === null || toXml === null) return false;
+        var sh = findShape(fromXml, shapeName);
+        if (!sh) return false;
+
+        var fromRels = this.xml(relsPartFor(fromPart));
+        var toRelsPart = relsPartFor(toPart);
+        var toRels = this.xml(toRelsPart);
+        if (toRels === null) return false;
+
+        var self = this, body = sh.xml, failed = false;
+        body = body.replace(/r:(id|embed|link)="([^"]+)"/g, function (whole, attr, id) {
+            var e = fromRels === null ? null : relEntry(fromRels, id);
+            if (!e) { failed = true; return whole; }
+            var target = e.target;
+            if (e.mode !== 'External') {
+                var abs = resolve(fromPart, target);
+                var copy = abs && self._clonePart(abs);
+                if (!copy) { failed = true; return whole; }
+                target = relativeTo(toPart, copy);
+            }
+            var nid = nextFreeRelId(toRels);
+            toRels = addRel(toRels, nid, e.type, target);
+            return 'r:' + attr + '="' + nid + '"';
+        });
+        if (failed) return false;
+
+        // shape ids are unique per slide
+        var used = {}, m, re = /<p:cNvPr[^>]*id="(\d+)"/g;
+        while ((m = re.exec(toXml))) used[m[1]] = true;
+        var next = 2;
+        body = body.replace(/(<p:cNvPr[^>]*\bid=")(\d+)(")/g, function (w, a, id, b) {
+            while (used[String(next)]) next++;
+            used[String(next)] = true;
+            return a + (next++) + b;
+        });
+
+        this.setXml(toRelsPart, toRels);
+        this.setXml(toPart, toXml.replace(/<\/p:spTree>/, body + '</p:spTree>'));
+        return true;
+    };
+
+    Deck.prototype.shapeNames = function (part) {
+        var xml = this.xml(part) || '', out = [], m;
+        var re = /<p:cNvPr[^>]*name="([^"]*)"/g;
+        while ((m = re.exec(xml))) out.push(m[1]);
+        return out;
+    };
+
+    // ---- images ------------------------------------------------------------
+    // Width and height of a PNG or JPEG, needed to keep the aspect ratio when a
+    // map or logo replaces a placeholder of a different shape.
+    function imageSize(bytes) {
+        var b = bytes;
+        if (b[0] === 0x89 && b[1] === 0x50) {                    // PNG: IHDR
+            var dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+            return { w: dv.getUint32(16), h: dv.getUint32(20) };
+        }
+        if (b[0] === 0xFF && b[1] === 0xD8) {                    // JPEG: first SOFn
+            var i = 2;
+            while (i < b.length) {
+                if (b[i] !== 0xFF) { i++; continue; }
+                var mk = b[i + 1];
+                if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC) {
+                    return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+                }
+                i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+            }
+        }
+        return null;
+    }
+
+    // Swap the picture behind a named shape. Position and height are kept and the
+    // width is recomputed from the new image, which is what ReplaceImage did by
+    // locking the aspect ratio and then restoring the original height.
+    Deck.prototype.replaceImage = function (slidePart, shapeName, bytes, ext) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        ext = (ext || 'png').toLowerCase();
+        var relPart = 'ppt/slides/_rels/' + slidePart.split('/').pop() + '.rels';
+        var rels = this.xml(relPart);
+        if (rels === null) return false;
+
+        var embed = /<a:blip[^>]*\br:embed="([^"]+)"/.exec(sh.xml);
+        var media = embed ? relTarget(rels, embed[1]) : null;
+        var body = sh.xml;
+
+        // Reuse the existing part only when it is the same kind of image. The
+        // Alford logo placeholder is an SVG with no r:embed at all - the picture
+        // hangs off an svgBlip extension - so a PNG cannot simply overwrite it
+        // without the package still calling the bytes an SVG.
+        if (media && media.toLowerCase().slice(-ext.length - 1) === '.' + ext) {
+            this.files[media] = bytes;
+        } else {
+            var n = 1;
+            while (this.files['ppt/media/mapper' + n + '.' + ext]) n++;
+            var part = 'ppt/media/mapper' + n + '.' + ext;
+            this.files[part] = bytes;
+
+            var rid = 'rIdMapper' + n;
+            this.setXml(relPart, rels.replace(/<\/Relationships>/,
+                '<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/'
+                + 'officeDocument/2006/relationships/image" Target="../media/'
+                + part.split('/').pop() + '"/></Relationships>'));
+
+            // the package has to know what a .png is
+            var ct = this.xml('[Content_Types].xml');
+            if (ct.indexOf('Extension="' + ext + '"') < 0) {
+                var type = ext === 'png' ? 'image/png'
+                         : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : 'image/' + ext;
+                this.setXml('[Content_Types].xml', ct.replace(/<Types([^>]*)>/,
+                    '<Types$1><Default Extension="' + ext + '" ContentType="' + type + '"/>'));
+            }
+
+            // point the blip at the new part and drop the SVG alternative, which
+            // would otherwise still be preferred by PowerPoint
+            body = body.replace(/<a:blip\b([^>]*)(\/>|>)/, function (m0, attrs, close) {
+                attrs = attrs.replace(/\s*r:embed="[^"]*"/, '');
+                return '<a:blip' + attrs + ' r:embed="' + rid + '"' + close;
+            });
+            body = body.replace(/<a:ext uri="\{96DAC541-7B7A-43D3-8B79-37D633B846F1\}">[\s\S]*?<\/a:ext>/g, '');
+        }
+
+        // Keep top-left and height; width follows the new image's proportions,
+        // which is what ReplaceImage did by locking the aspect ratio and then
+        // restoring the original height.
+        var size = imageSize(bytes);
+        var e = /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(body);
+        if (size && size.h && e) {
+            var cy = parseInt(e[2], 10);
+            var cx = Math.round(cy * (size.w / size.h));
+            body = body.replace(/<a:ext cx="\d+" cy="\d+"\/>/, '<a:ext cx="' + cx + '" cy="' + cy + '"/>');
+        }
+        this.setXml(slidePart, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // ReplaceImage deletes the shape outright when the file is missing, which is
+    // how a deck with no maps still comes out clean.
+    // ---- geometry -----------------------------------------------------------
+    // Positions are in EMU, as the file stores them. The macro read and wrote
+    // them in points through PowerPoint; the numbers here are the same numbers.
+    Deck.prototype.shapeBox = function (slidePart, shapeName) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return null;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return null;
+        var off = /<a:off x="(-?\d+)" y="(-?\d+)"\/>/.exec(sh.xml);
+        var ext = /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(sh.xml);
+        if (!off || !ext) return null;
+        return { x: Number(off[1]), y: Number(off[2]), cx: Number(ext[1]), cy: Number(ext[2]) };
+    };
+    Deck.prototype.moveShape = function (slidePart, shapeName, x, y) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var done = false;
+        var body = sh.xml.replace(/<a:off x="(-?\d+)" y="(-?\d+)"\/>/, function (w, ox, oy) {
+            done = true;
+            return '<a:off x="' + Math.round(x === null || x === undefined ? Number(ox) : x)
+                 + '" y="' + Math.round(y === null || y === undefined ? Number(oy) : y) + '"/>';
+        });
+        if (!done) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // Visible = False in the macro, hidden="1" in the file. The shape stays, so
+    // the slide can be reasoned about later and the change is reversible by hand.
+    Deck.prototype.hideShape = function (slidePart, shapeName) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var body = sh.xml.replace(/<p:cNvPr\b([^>]*?)(\/?)>/, function (w, attrs, selfClose) {
+            if (/\bhidden="/.test(attrs)) return w;
+            return '<p:cNvPr' + attrs + ' hidden="1"' + selfClose + '>';
+        });
+        this.setXml(slidePart, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    Deck.prototype.removeShape = function (slidePart, shapeName) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start) + xml.slice(sh.end));
+        return true;
+    };
+
+    // ---- slides --------------------------------------------------------------
+    // Removing a slide means more than deleting its part: the presentation lists
+    // it, a relationship points at it, and [Content_Types] declares it. Leave any
+    // of those and PowerPoint reports the file as damaged.
+    Deck.prototype.deleteSlides = function (oneBasedNumbers) {
+        var self = this;
+        var parts = this.slideParts();
+        var doomed = oneBasedNumbers.slice().sort(function (a, b) { return b - a; })
+            .map(function (n) { return parts[n - 1]; })
+            .filter(Boolean);
+        if (!doomed.length) return 0;
+
+        var pres = this.xml('ppt/presentation.xml');
+        var presRels = this.xml('ppt/presentation.xml.rels')
+                    || this.xml('ppt/_rels/presentation.xml.rels');
+        var presRelsPart = this.files['ppt/_rels/presentation.xml.rels']
+            ? 'ppt/_rels/presentation.xml.rels' : 'ppt/presentation.xml.rels';
+        var ct = this.xml('[Content_Types].xml');
+
+        doomed.forEach(function (part) {
+            var name = part.split('/').pop();
+            var rel = new RegExp('<Relationship[^>]*Target="(?:\\./)?slides/' + name + '"[^>]*/>');
+            var m = rel.exec(presRels);
+            if (m) {
+                var rid = /Id="([^"]+)"/.exec(m[0])[1];
+                presRels = presRels.replace(m[0], '');
+                pres = pres.replace(new RegExp('<p:sldId[^>]*r:id="' + rid + '"[^>]*/>'), '');
+            }
+            // the slide's own relationships name the parts only it used
+            var ownRels = self.xml('ppt/slides/_rels/' + name + '.rels') || '';
+            var targets = [];
+            var rx = /Target="([^"]+)"/g, t;
+            while ((t = rx.exec(ownRels))) targets.push('ppt/' + t[1].replace(/^\.\.\//, ''));
+            self.removePart(part);
+            self.removePart('ppt/slides/_rels/' + name + '.rels');
+            ct = ct.replace(new RegExp('<Override[^>]*PartName="/' + part.replace(/\//g, '\\/') + '"[^>]*/>'), '');
+
+            // charts and notes pages reachable from nowhere else go too, so the
+            // file does not carry slides' worth of orphaned XML
+            targets.forEach(function (tp) {
+                if (!/\/(charts|notesSlides)\//.test(tp)) return;
+                var stillUsed = self.slideParts().some(function (sp) {
+                    var r = self.xml('ppt/slides/_rels/' + sp.split('/').pop() + '.rels') || '';
+                    return r.indexOf(tp.replace('ppt/', '../')) >= 0;
+                });
+                if (stillUsed) return;
+                self.removePart(tp);
+                var base = tp.split('/').pop();
+                self.removePart(tp.replace(base, '_rels/' + base + '.rels'));
+                ct = ct.replace(new RegExp('<Override[^>]*PartName="/' + tp.replace(/\//g, '\\/') + '"[^>]*/>'), '');
+            });
+        });
+
+        this.setXml('ppt/presentation.xml', pres);
+        this.setXml(presRelsPart, presRels);
+        this.setXml('[Content_Types].xml', ct);
+        this.describeSlides(oneBasedNumbers);
+        return doomed.length;
+    };
+
+    // PowerPoint keeps a slide count and a list of slide titles in
+    // docProps/app.xml, separately from the slides themselves, so a deck with
+    // slides removed still claims to have them all - ours said 26 when it had
+    // 16. The delivered decks always agree with themselves, and PowerPoint
+    // offers to repair a deck that does not.
+    Deck.prototype.describeSlides = function (removedOneBased) {
+        var app = this.xml('docProps/app.xml');
+        if (app === null) return false;
+        var left = this.slideParts().length;
+
+        app = app.replace(/<Slides>\d+<\/Slides>/, '<Slides>' + left + '</Slides>');
+        app = app.replace(/(<vt:lpstr>Slide Titles<\/vt:lpstr><\/vt:variant><vt:variant><vt:i4>)\d+(<\/vt:i4>)/,
+            '$1' + left + '$2');
+
+        // The vector lists the fonts, then the themes, then one title per slide
+        // in slide order, so the titles to drop are at the removed positions
+        // counted from the end of that run.
+        var vec = /<TitlesOfParts><vt:vector size="(\d+)" baseType="lpstr">([\s\S]*?)<\/vt:vector><\/TitlesOfParts>/.exec(app);
+        if (!vec) return false;
+        var items = vec[2].match(/<vt:lpstr>[\s\S]*?<\/vt:lpstr>/g) || [];
+        var before = removedOneBased.length + left;        // slide titles present
+        var head = items.slice(0, items.length - before);  // fonts and themes
+        var titles = items.slice(items.length - before);
+        var drop = {};
+        removedOneBased.forEach(function (n) { drop[n - 1] = true; });
+        var kept = titles.filter(function (_, i) { return !drop[i]; });
+        var all = head.concat(kept);
+        this.setXml('docProps/app.xml', app.replace(vec[0],
+            '<TitlesOfParts><vt:vector size="' + all.length + '" baseType="lpstr">'
+            + all.join('') + '</vt:vector></TitlesOfParts>'));
+        return true;
+    };
+
+    // Office refuses a package that points at parts which are not there;
+    // LibreOffice opens it regardless, which is why this went unnoticed through
+    // a dozen rendered comparisons. Run before every save rather than trusted to
+    // each edit remembering to clean up after itself.
+    Deck.prototype.tidyPackage = function () {
+        var self = this;
+        var all = {};
+        Object.keys(this.files).forEach(function (p) { all[p] = true; });
+        Object.keys(this._text).forEach(function (p) { all[p] = true; });
+        var fixed = 0;
+
+        Object.keys(all).forEach(function (p) {
+            if (!/(^|\/)_rels\/[^/]*\.rels$/.test(p)) return;
+            var owner = p.replace(/_rels\//, '').replace(/\.rels$/, '');
+            // _rels/.rels belongs to the package itself, which is not a part.
+            // Its targets resolve from the root, and a part at the root has no
+            // directory: splitting '' gives [''], which puts a leading slash on
+            // everything and makes every target look missing.
+            var isRoot = p === '_rels/.rels';
+            if (!isRoot && !all[owner]) { self.removePart(p); fixed++; return; }
+            var rels = self.xml(p), before = rels;
+            rels = rels.replace(/<Relationship\b[^>]*\/>/g, function (one) {
+                if (/TargetMode="External"/.test(one)) return one;
+                var t = /Target="([^"]+)"/.exec(one);
+                if (!t) return one;
+                var i = owner.lastIndexOf('/');
+                var dir = isRoot ? [] : (i < 0 ? [] : owner.slice(0, i).split('/'));
+                t[1].replace(/^\//, '').split('/').forEach(function (seg) {
+                    if (seg === '..') dir.pop();
+                    else if (seg !== '.') dir.push(seg);
+                });
+                return all[dir.join('/')] ? one : '';
+            });
+            if (rels !== before) { self.setXml(p, rels); fixed++; }
+        });
+
+        var ct = this.xml('[Content_Types].xml');
+        if (ct) {
+            var tidy = ct.replace(/<Override\b[^>]*\/>/g, function (one) {
+                var n = /PartName="([^"]+)"/.exec(one);
+                return (n && !all[n[1].replace(/^\//, '')]) ? '' : one;
+            });
+            if (tidy !== ct) { this.setXml('[Content_Types].xml', tidy); fixed++; }
+        }
+        return fixed;
+    };
+
+    // Parts nothing can reach any more. Deleting a slide takes its chart with
+    // it, but the chart's colour and style parts and its embedded workbook are
+    // reached only through that chart, so they stay behind - 34 of them on a
+    // deck with ten slides removed. The delivered decks carry none.
+    Deck.prototype.collectGarbage = function () {
+        var self = this, live = {}, all = {};
+        Object.keys(this.files).forEach(function (p) { all[p] = true; });
+        Object.keys(this._text).forEach(function (p) { all[p] = true; });
+
+        function relsPartFor(part) {
+            var i = part.lastIndexOf('/');
+            return i < 0 ? '_rels/' + part + '.rels'
+                         : part.slice(0, i) + '/_rels' + part.slice(i) + '.rels';
+        }
+        function walk(part) {
+            if (live[part]) return;
+            live[part] = true;
+            var rp = relsPartFor(part);
+            if (!all[rp]) return;
+            live[rp] = true;
+            var rels = self.xml(rp) || '', m, re = /<Relationship\b[^>]*\/>/g;
+            while ((m = re.exec(rels))) {
+                if (/TargetMode="External"/.test(m[0])) continue;
+                var t = /Target="([^"]+)"/.exec(m[0]);
+                if (!t) continue;
+                var i = part.lastIndexOf('/');
+                var dir = i < 0 ? [] : part.slice(0, i).split('/');
+                t[1].replace(/^\//, '').split('/').forEach(function (seg) {
+                    if (seg === '..') dir.pop();
+                    else if (seg !== '.') dir.push(seg);
+                });
+                var abs = dir.join('/');
+                if (all[abs]) walk(abs);
+            }
+        }
+        live['[Content_Types].xml'] = true;
+        live['_rels/.rels'] = true;
+        var root = this.xml('_rels/.rels') || '', m, re = /Target="([^"]+)"/g;
+        while ((m = re.exec(root))) {
+            var p = m[1].replace(/^\//, '');
+            if (all[p]) walk(p);
+        }
+
+        var dropped = [];
+        Object.keys(all).forEach(function (p) {
+            if (live[p]) return;
+            dropped.push(p);
+            self.removePart(p);
+        });
+        if (dropped.length) {
+            var ct = this.xml('[Content_Types].xml');
+            dropped.forEach(function (p) {
+                ct = ct.replace(new RegExp('<Override[^>]*PartName="/'
+                    + p.replace(/[/.]/g, '\\$&') + '"[^>]*/>'), '');
+            });
+            this.setXml('[Content_Types].xml', ct);
+        }
+        return dropped.length;
+    };
+
+    Deck.prototype.save = function () {
+        this.tidyPackage();
+        this.collectGarbage();
+        var files = {};
+        for (var k in this.files) files[k] = this.files[k];
+        for (var p in this._text) files[p] = enc.encode(this._text[p]);
+        // level 6 keeps the file close to what PowerPoint itself writes
+        return fflate.zipSync(files, { level: 6 });
+    };
+
+    return { Deck: Deck, _findShape: findShape };
+}));

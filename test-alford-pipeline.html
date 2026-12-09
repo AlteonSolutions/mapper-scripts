@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alford pipeline</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fff; --line: #d8d8d8; --ok: #0a7c52; --bad: #b00020; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e8e8e8; --bg: #16181a; --line: #35393d; --ok: #58d19a; --bad: #ff6b81; }
+  }
+  body { margin: 0; padding: 24px 16px; font: 15px/1.55 ui-sans-serif, system-ui, sans-serif;
+         color: var(--fg); background: var(--bg); }
+  main { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  p.lede { margin: 0 0 20px; opacity: .75; }
+  input[type=file] { display: block; margin: 12px 0 18px; }
+  #log { border-top: 1px solid var(--line); padding-top: 12px; font: 13px/1.6 ui-monospace, monospace;
+         white-space: pre-wrap; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Alford pipeline</h1>
+  <p class="lede">Runs the browser build against a workbook the mapper already produced &mdash;
+    one with Gift Data, Constituent Data and the prospecting sheets in it. Nothing is uploaded;
+    everything happens in this tab.</p>
+  <input type="file" id="file" accept=".xlsx,.xlsm">
+  <input type="file" id="logo" accept="image/*" title="optional client logo">
+  <div id="log">Choose a mapper output workbook to begin.</div>
+</main>
+
+<script src="vendor/xlsx-0.20.3/xlsx.full.min.js"></script>
+<script src="alford_pipeline.js"></script>
+<script>
+(function () {
+  var log = document.getElementById('log');
+  var lines = [];
+  function say(text, cls) {
+    lines.push(cls ? '<span class="' + cls + '">' + text + '</span>' : text);
+    log.innerHTML = lines.join('\n');
+  }
+
+  // The sheets computeAnalytics returns, read back out of the workbook it wrote.
+  var SHEETS = {
+    gift: 'Gift Data', constituent: 'Constituent Data',
+    // The two the donor maps are built from. The mapper hands the pipeline
+    // computeAnalytics' own result, which has always had these; this page
+    // reads the sheets back by name and was written before there were maps.
+    allDonors: 'All Donors', majorDonors: 'Major Donors',
+    allProspects: 'All Prospects', renewals: 'Renewals',
+    majorGiftProspects: 'Major Gift Prospects', lapsedMajorDonors: 'Lapsed Major Donors',
+    midLevelProspects: 'Mid-Level Giving Prospects',
+    plannedGivingProspects: 'Planned Giving Prospects',
+    decreasedGivingDonors: 'Decreased Giving Donors',
+    consecutiveGivingDonors: 'Consecutive Giving Donors'
+  };
+
+  document.getElementById('file').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    lines = [];
+    say('Reading ' + f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)');
+
+    var r = new FileReader();
+    r.onload = function () {
+      var t0 = performance.now();
+      var wb = XLSX.read(new Uint8Array(r.result), { type: 'array', cellFormula: false });
+      var result = {};
+      Object.keys(SHEETS).forEach(function (key) {
+        var sheet = wb.Sheets[SHEETS[key]];
+        if (!sheet) return;
+        var a = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        result[key] = { columns: a[0] || [], rows: a.slice(1) };
+      });
+      if (!result.gift || !result.constituent) {
+        say('That workbook has no Gift Data / Constituent Data sheet.', 'bad');
+        return;
+      }
+      say('  gift rows ' + result.gift.rows.length
+        + ', constituents ' + result.constituent.rows.length);
+
+      // Overridable from the query string so a run can be compared against a
+      // real delivery without editing this file.
+      var q = new URLSearchParams(location.search);
+      var logoFile = document.getElementById('logo').files[0];
+      var readLogo = logoFile ? new Promise(function (res) {
+        var lr = new FileReader();
+        lr.onloadend = function () {
+          res({ bytes: new Uint8Array(lr.result),
+                ext: (logoFile.name.split('.').pop() || 'png').toLowerCase() });
+        };
+        lr.readAsArrayBuffer(logoFile);
+      }) : Promise.resolve(null);
+
+      readLogo.then(function (logo) {
+      return AlfordPipeline.build(result, {
+        fyStartMonth: q.get('fy') || 'July',
+        threshold: Number(q.get('threshold') || 10000),
+        clientName: q.get('client') || 'Pipeline Test',
+        returnContact: q.get('contact') || 'Tester',
+        returnEmail: q.get('email') || 'test@example.com',
+        boardMemberNumber: Number(q.get('board') || 18),
+        now: q.get('now') ? new Date(q.get('now')) : undefined,
+        logo: logo,
+        // Donor maps only when a service is named, the same as the mapper:
+        // no endpoint, no maps, and the four map slides come out.
+        maps: q.get('mapsapi') ? {
+          url: q.get('mapsapi'),
+          token: q.get('mapstoken') || undefined,
+          orgName: q.get('maporg') || q.get('client') || '',
+          centerCity: q.get('mapscity') || undefined,
+          centerState: q.get('mapsstate') || undefined
+        } : null
+      }, function (what) { say('  ' + what); }); }).then(function (out) {
+        say('');
+        say('deck         ' + out.deck.length.toLocaleString() + ' bytes', 'ok');
+        say('prospecting  ' + out.prospecting.length.toLocaleString() + ' bytes', 'ok');
+        say('modeling     ' + out.modeling.length.toLocaleString() + ' bytes', 'ok');
+        say('');
+        say('values placed ' + out.log.text + ', charts ' + out.log.charts
+          + ', slides removed ' + out.log.deleted + ', images ' + out.log.images);
+        say('last FY ' + out.values.LastFY + ', donors ' + out.values.LYUniqueDonors
+          + ', raised ' + out.values.LYTotalRaised);
+        say('took ' + ((performance.now() - t0) / 1000).toFixed(1) + 's');
+        // Kept as the arrays they are. Turning a few megabytes into a JS array
+        // of numbers to hand across a debugger bridge is enough to kill the tab;
+        // a harness that wants the bytes downloads them instead.
+        if (out.maps) {
+          say('maps         ' + Object.keys(out.maps.files).join(', '), 'ok');
+          say('  centred on ' + JSON.stringify(out.maps.center));
+          say('  placed ' + out.maps.addressesProcessed + ' of ' + out.maps.totalAddresses
+              + ', ' + JSON.stringify(out.maps.precision));
+        } else if (out.mapError) {
+          say('maps         none: ' + out.mapError, 'bad');
+        } else {
+          say('maps         not requested');
+        }
+        window.__files = {
+          'deck.pptx': out.deck,
+          'prospecting.xlsx': out.prospecting,
+          'modeling.xlsx': out.modeling
+        };
+        if (out.interactive) window.__files['interactive.html'] = out.interactive;
+        window.__download = function (name) {
+          var url = URL.createObjectURL(new Blob([window.__files[name]]));
+          var a = document.createElement('a');
+          a.href = url; a.download = name;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+        };
+        window.__alfordResult = {
+          deck: Array.from(out.deck.slice(0, 4)),
+          sizes: { deck: out.deck.length, prospecting: out.prospecting.length,
+                   modeling: out.modeling.length },
+          log: out.log,
+          values: { LastFY: out.values.LastFY, LYUniqueDonors: out.values.LYUniqueDonors,
+                    LYTotalRaised: out.values.LYTotalRaised },
+          maps: out.maps ? {
+            files: Object.keys(out.maps.files),
+            sizes: Object.keys(out.maps.files).reduce(function (a, k) {
+              a[k] = out.maps.files[k].length; return a; }, {}),
+            center: out.maps.center, precision: out.maps.precision,
+            placed: out.maps.addressesProcessed, total: out.maps.totalAddresses
+          } : null,
+          mapError: out.mapError || null
+        };
+      }).catch(function (err) {
+        say('FAILED: ' + (err && err.message ? err.message : err), 'bad');
+        if (err && err.stack) say(err.stack);
+        // Nothing to hand back on this path: there are no files, and reaching
+        // for them here would throw inside the handler and bury the real error.
+        window.__alfordResult = { error: String(err && err.message ? err.message : err) };
+      });
+    };
+    r.readAsArrayBuffer(f);
+  });
+})();
+</script>
+</body>
+</html>

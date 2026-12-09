@@ -10,6 +10,7 @@
     "test:sheetjs-diff": "node sheetjs_version_diff.js"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }
