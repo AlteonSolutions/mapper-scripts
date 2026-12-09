@@ -59,7 +59,7 @@
     // four map slides dropped, the way the macro always did when none had been
     // generated - so leaving it blank is a safe default, not a broken one.
     var MAPS_API_URL   = 'https://donormaps.gentletree-33baead1.eastus2.azurecontainerapps.io';
-    var MAPS_API_TOKEN = '';
+    var MAPS_API_TOKEN = '1ce6019dca2be8b32f2abd181fce8e1b2d30f4f5b765366979f444d0b7840909';
 
     // Post the uploaded workbook to the archive flow, verbatim.
     //
