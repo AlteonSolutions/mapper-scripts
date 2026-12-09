@@ -405,17 +405,23 @@ function computeAnalytics(giftRows, consRows, params) {
     .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null; })
     .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
-  // Major Donors: gave at least the threshold in EndYear.
+  // Major Donors: gave more than the threshold in EndYear.
   //
-  // This said `> threshold`, and it was the only place that did. Mid-level,
-  // lapsed and renewals all treat a gift of exactly the threshold as major,
-  // and so do the gift-level charts. So a donor who gave precisely $10,000
-  // against a $10,000 threshold counted as a major donor everywhere except
-  // the Major Donors list - which is what the Major Donors map and the
-  // prospecting workbook are built from. On one real client that was 24
-  // donors who were major on the slides and absent from the map.
+  // Known inconsistency, left alone on purpose. Mid-level, lapsed and renewals
+  // all count a gift of exactly the threshold as major, and so do the deck's
+  // gift-level charts; this list does not. A donor who gave precisely $10,000
+  // against a $10,000 threshold is therefore major on the slides and missing
+  // from the Major Donors map and the prospecting workbook - 24 donors on one
+  // real client.
+  //
+  // It was changed to >= and changed back. The browser pipeline is being
+  // compared against the flow it replaces, and a comparison is only worth
+  // anything if the two differ by mechanism alone. Fixing a rule at the same
+  // time makes every difference ambiguous. Worth fixing afterwards, as its own
+  // decision, when a changed number can be attributed to the thing that
+  // changed it.
   var majorDonorsRows = consOut
-    .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] >= threshold; })
+    .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] > threshold; })
     .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
   // Decreased Giving Donors
