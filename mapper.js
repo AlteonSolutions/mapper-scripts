@@ -43,6 +43,24 @@
     // Everything needed to file it lands in headers, since the body is the file.
     var PA_ORIGINAL_URL = 'https://defaulted5c7128d9ed46fb9e402a0fae8db2.22.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/29/workflows/c431f3f9f23d41a2ab3481a8fdabe84b/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=0PlDvEuSVDHipptJMC8V1ZOT9VnjmwnZT5xDeb5MEtA';
 
+    // The donor-map service, for the cloud pilot. The URL is not a secret: the
+    // service answers 401 to anyone without the token.
+    //
+    // The token is. It is read by anyone who opens this file - exactly as the
+    // two signatures above are, since an sp/sv/sig on a Power Automate trigger
+    // is a bearer credential in a public script and has been all along. What
+    // this one is worth is narrower than those: the ability to ask one service
+    // for maps of a donor list you already have. It buys no access to anything
+    // the mapper holds.
+    //
+    // Rotate it by setting the container's maps-token secret and changing this
+    // line; the two are the same string and nothing else needs to know.
+    // While it is empty no maps are requested and the deck comes out with its
+    // four map slides dropped, the way the macro always did when none had been
+    // generated - so leaving it blank is a safe default, not a broken one.
+    var MAPS_API_URL   = 'https://donormaps.gentletree-33baead1.eastus2.azurecontainerapps.io';
+    var MAPS_API_TOKEN = '';
+
     // Post the uploaded workbook to the archive flow, verbatim.
     //
     // Started the moment Submit is pressed, before the main workbook is built, so the
@@ -140,11 +158,16 @@
     // path: an address in a link is one copy/paste away from being wrong, and
     // whatever token the service ends up wanting does not belong in a URL at all.
     function cloudMapsConfig(clientName) {
-        var url = _urlParams.get('mapsapi');
-        if (!CLOUD_DECK || !url) return null;
-        var cfg = { url: url, orgName: clientName || '' };
-        var token = _urlParams.get('mapstoken');
-        if (token) cfg.token = token;
+        if (!CLOUD_DECK) return null;
+        // Configured above, not in the link. A query parameter still wins, so a
+        // run can be pointed at a second deployment without editing this file,
+        // but a normal run needs nothing in its URL - and a link that was
+        // supposed to carry the endpoint and did not would have produced a deck
+        // with its map slides quietly missing.
+        var url = _urlParams.get('mapsapi') || MAPS_API_URL;
+        var token = _urlParams.get('mapstoken') || MAPS_API_TOKEN;
+        if (!url || !token) return null;
+        var cfg = { url: url, orgName: clientName || '', token: token };
         // Centering overrides, in the order the service itself prefers them.
         // Left out, it looks the org up by name and falls back to donor density.
         var zip = _urlParams.get('mapszip');

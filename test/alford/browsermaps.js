@@ -30,7 +30,10 @@ const EXTRA = (function () {
   if (raw[0] === '[') return JSON.parse(raw);
   return raw.split(' ').filter(Boolean);
 })();
-const MAPS = process.env.MAPS_URL || 'http://127.0.0.1:8095';
+// MAPS_URL=none leaves mapsapi out of the link entirely, so the page has to
+// find the endpoint in mapper.js's own constant - which is the configuration
+// path a real run uses.
+const MAPS = process.env.MAPS_URL === 'none' ? '' : (process.env.MAPS_URL || 'http://127.0.0.1:8095');
 const TOKEN = process.env.MAPS_TOKEN || '';
 const OUT = '/tmp/claude-0/-home-user-mapper-scripts/549be815-f0b1-5478-80b6-56e8fe15cd37/scratchpad/';
 if (!DATA) { console.error('usage: browsermaps.js <data.xlsx>'); process.exit(2); }
@@ -73,8 +76,8 @@ if (!DATA) { console.error('usage: browsermaps.js <data.xlsx>'); process.exit(2)
     client: 'Pulmonary Fibrosis Foundation - Development',
     contact: 'Mary Petersen', email: 'mary@heyfundraiser.com',
     fy: 'July', threshold: '10000', board: '18', now: '2026-10-01T12:00:00',
-    mapsapi: MAPS
   });
+  if (MAPS) q.set('mapsapi', MAPS);
   if (TOKEN) q.set('mapstoken', TOKEN);
 
   console.log('page   : %s', PAGE);
