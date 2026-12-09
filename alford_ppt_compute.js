@@ -589,6 +589,12 @@
     // The labels are written out rather than derived so a standard threshold
     // produces exactly the strings the deck has always shown, spacing quirks
     // and all. Only a level that the threshold splits gets a generated label.
+    //
+    // Every level is charted, including ones no donor is in. Do not trim them.
+    // A band sitting empty between two that are not - no donors at all between
+    // $500k and $1M, say - is the chart saying something, and it is the kind of
+    // hole in a giving pyramid these slides exist to show. An empty row reads
+    // like a rendering fault and is not one.
     var GIFT_LEVELS = [
         { label: '$249 & Below',     from: 0 },
         { label: '$250 - $499',      from: 250 },
