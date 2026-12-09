@@ -3,13 +3,20 @@
 const fs = require('fs');
 const DeckMod = require('/home/user/mapper-scripts/alford_deck');
 const { Deck } = DeckMod;
-const ORIG = '/root/.claude/uploads/549be815-f0b1-5478-80b6-56e8fe15cd37/897eb3bb-Pulmonary_Fibrosis_Foundation_-_Development_Analytics.pptx';
+const ORIG = process.env.ORIG_DECK || '/root/.claude/uploads/549be815-f0b1-5478-80b6-56e8fe15cd37/897eb3bb-Pulmonary_Fibrosis_Foundation_-_Development_Analytics.pptx';
 const MINE = process.argv[2];
 
 const theirs = new Deck(new Uint8Array(fs.readFileSync(ORIG)));
 const mine = new Deck(new Uint8Array(fs.readFileSync(MINE)));
-const b = theirs.slideParts().filter((_, i) => !(i >= 15 && i <= 18));  // drop maps
 const a = mine.slideParts();
+// A build with no maps drops the original's four map slides and comes out four
+// short, so those were skipped to keep the two lined up. A build with maps does
+// not, and skipping them then would compare slide 16 against slide 20 and call
+// every text on them a difference.
+const mapless = a.length === theirs.slideParts().length - 4;
+const b = mapless ? theirs.slideParts().filter((_, i) => !(i >= 15 && i <= 18))
+                  : theirs.slideParts();
+if (mapless) console.log('(ours has no maps, so the original\'s four map slides are skipped)');
 console.log('comparing %d slides against %d', a.length, b.length);
 
 function runs(deck, part, name) {
