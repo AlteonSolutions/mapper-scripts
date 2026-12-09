@@ -15,14 +15,28 @@ const fs = require('fs');
 const { chromium } = require('playwright');
 
 const DATA = process.argv[2];
-const PAGE = 'http://localhost:8077/test-alford-pipeline.html';
+// Overridable so the page can be served from the real production origin.
+// The point of this test is the browser's same-origin policy, and that turns
+// on the Origin header the page sends - so a run that serves the page from
+// localhost is testing a different origin than production will use.
+const PAGE = process.env.PAGE_URL || 'http://localhost:8077/test-alford-pipeline.html';
+// Extra Chromium flags, for pointing a real hostname at a local server. Given
+// as JSON, because the flag that does that - --host-resolver-rules=MAP a b -
+// has spaces inside one argument and splitting on them hands Chromium two
+// bare words it reads as pages to open.
+const EXTRA = (function () {
+  const raw = (process.env.CHROME_ARGS || '').trim();
+  if (!raw) return [];
+  if (raw[0] === '[') return JSON.parse(raw);
+  return raw.split(' ').filter(Boolean);
+})();
 const MAPS = process.env.MAPS_URL || 'http://127.0.0.1:8095';
 const TOKEN = process.env.MAPS_TOKEN || '';
 const OUT = '/tmp/claude-0/-home-user-mapper-scripts/549be815-f0b1-5478-80b6-56e8fe15cd37/scratchpad/';
 if (!DATA) { console.error('usage: browsermaps.js <data.xlsx>'); process.exit(2); }
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ args: ['--no-sandbox'].concat(EXTRA) });
   const page = await browser.newPage();
 
   // Everything the browser objects to shows up here and nowhere else. A CORS
