@@ -44,8 +44,16 @@ for (const t of [250, 1000, 5000, 7500, 10000, 15000, 20000, 25000, 33000, 10000
 }
 
 // ---- a threshold already on the ladder changes nothing ---------------------
-check('a standard $10,000 threshold leaves the ladder alone',
-  levelsFor(10000).map(l => l.label), giftLevels.map(l => l.label));
+// The ladder's boundaries were chosen around where thresholds actually land -
+// $10,000, $25,000, $50,000 and the like - so in practice the split below
+// should almost never fire. Every boundary is checked rather than a couple,
+// because this is the path nearly every real client takes and a label that
+// drifted here would change decks that ought to be unchanged.
+const base = giftLevels.map(l => l.label);
+for (const t of giftLevels.map(l => l.from).filter(f => f > 0)) {
+  check('$' + t.toLocaleString() + ' is a ladder boundary, so the ladder is untouched',
+        levelsFor(t).map(l => l.label), base);
+}
 
 // ---- an odd threshold splits one level, with round edges either side -------
 check('$15,000 splits the $10k level and keeps both halves round',
