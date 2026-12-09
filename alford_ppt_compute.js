@@ -576,24 +576,82 @@
                            'Family Foundation', 'Estate', 'Government'];
     var LANDSCAPE = ['Individuals', 'Foundations', 'Bequests', 'Corporations'];
 
-    // Gift levels for slides 8-10. The bounds are the sheet's own: the lower one
-    // is exclusive and the upper inclusive, which leaves every round boundary
-    // amount - $250, $500, $1,000, ... $1,000,000 - in no level at all. That gap
-    // is reproduced rather than closed, so this matches what the workbook ships;
-    // closing it is a change to the deck's numbers and belongs in its own pass.
+    // Gift levels for slides 8-10.
+    //
+    // Each level is its lower bound, inclusive; the upper bound is the next
+    // level's lower bound, exclusive. The workbook instead had an exclusive
+    // lower and an inclusive upper, so every round boundary amount - $250,
+    // $500, $1,000 - belonged to no level at all and simply vanished from these
+    // charts. On one real client that was 826 donors, 5.6% of the file, and it
+    // hit the commonest amounts people give hardest. Closed here deliberately:
+    // these charts no longer agree with decks built before this change.
+    //
+    // The labels are written out rather than derived so a standard threshold
+    // produces exactly the strings the deck has always shown, spacing quirks
+    // and all. Only a level that the threshold splits gets a generated label.
     var GIFT_LEVELS = [
-        { label: '$249 & Below',     over: 0,       upto: 249 },
-        { label: '$250 - $499',      over: 250,     upto: 499 },
-        { label: '$500 - $999',      over: 500,     upto: 999 },
-        { label: '$1k  - $4.9k',     over: 1000,    upto: 4999 },
-        { label: '$5k - $9.9k',      over: 5000,    upto: 9999 },
-        { label: '$10k  - $24.9k',   over: 10000,   upto: 24999 },
-        { label: '$25k  - $49.9k',   over: 25000,   upto: 49999 },
-        { label: '$50k  - $99.9k',   over: 50000,   upto: 99999 },
-        { label: '$100k  - $499.9k', over: 100000,  upto: 499999 },
-        { label: '$500k  - $999.9k', over: 500000,  upto: 999999 },
-        { label: '$1M & Above',      over: 1000000, upto: 999999999 }
+        { label: '$249 & Below',     from: 0 },
+        { label: '$250 - $499',      from: 250 },
+        { label: '$500 - $999',      from: 500 },
+        { label: '$1k  - $4.9k',     from: 1000 },
+        { label: '$5k - $9.9k',      from: 5000 },
+        { label: '$10k  - $24.9k',   from: 10000 },
+        { label: '$25k  - $49.9k',   from: 25000 },
+        { label: '$50k  - $99.9k',   from: 50000 },
+        { label: '$100k  - $499.9k', from: 100000 },
+        { label: '$500k  - $999.9k', from: 500000 },
+        { label: '$1M & Above',      from: 1000000 }
     ];
+
+    // $250, $15k, $1.5M - the way the existing labels write an amount.
+    function shortMoney(n) {
+        function trim(x) { return String(Math.round(x * 10) / 10); }
+        if (n >= 1000000) return '$' + trim(n / 1000000) + 'M';
+        if (n >= 1000) return '$' + trim(n / 1000) + 'k';
+        return '$' + Math.round(n);
+    }
+    // The top of a level whose next level starts at `to`. Written the way the
+    // sheet writes it: $499 under a thousand, $24.9k above, $1.9M above that.
+    // The step down has to match the scale the result is shown at, or it
+    // rounds straight back to the boundary it is meant to sit below - a
+    // hundred under $2M is still $2M to one decimal place.
+    function levelTop(to) {
+        if (to <= 1000) return shortMoney(to - 1);
+        if (to <= 1000000) return shortMoney(to - 100);
+        return shortMoney(to - 100000);
+    }
+
+    // The ladder, with the major-gift threshold guaranteed to be one of its
+    // boundaries.
+    //
+    // The ladder alone cannot do that. A $15,000 threshold falls inside the
+    // $10k-$24.9k level, and cutting at the nearest edge put everyone from
+    // $10,000 to $14,999 - below the threshold - on the Major Gifts slide. So
+    // the level the threshold lands inside is split in two at the threshold,
+    // and both halves keep round edges because the threshold itself is the only
+    // new edge. A threshold already on a boundary changes nothing.
+    function levelsFor(threshold) {
+        var t = num(threshold);
+        var out = GIFT_LEVELS.map(function (lv) { return { label: lv.label, from: lv.from }; });
+        if (t === null || t <= 0) return out;
+        for (var i = 0; i < out.length; i++) {
+            if (out[i].from === t) return out;          // already a boundary
+            if (out[i].from > t) break;
+        }
+        var at = -1;
+        for (var j = 0; j < out.length; j++) if (out[j].from < t) at = j;
+        if (at < 0) return out;
+        var upper = out[at + 1] ? out[at + 1].from : null;
+        var lower = out[at].from;
+        var split = [
+            { label: (lower === 0 ? levelTop(t) + ' & Below'
+                                  : shortMoney(lower) + ' - ' + levelTop(t)), from: lower },
+            { label: (upper === null ? shortMoney(t) + ' & Above'
+                                     : shortMoney(t) + ' - ' + levelTop(upper)), from: t }
+        ];
+        out.splice(at, 1, split[0], split[1]);
+        return out;
+    }
 
     function fyLabel(y) { return 'FY' + String(y).slice(-2); }
 
@@ -696,15 +754,23 @@
         // bar carries a label of the count and the dollars behind it.
         (function () {
             var yrs = [endYear - 2, endYear - 1, endYear], cols = yrs.map(giving);
-            var levels = GIFT_LEVELS.map(function (lv) {
+            var ladder = levelsFor(params.threshold);
+            var levels = ladder.map(function (lv, li) {
+                // Lower bound inclusive, upper exclusive and taken from the next
+                // level, so every amount lands in exactly one level - the round
+                // boundary ones and the ones carrying cents alike. The top level
+                // has no upper bound at all rather than a large pretend one.
+                var lo = '>=' + lv.from;
+                var next = ladder[li + 1];
+                var hi = next ? ['<' + next.from] : [];
                 var per = [];
                 for (var i = 0; i < 3; i++) {
                     var col = cols[i];
-                    var ind = countifs(types, 'Individual', col, '>' + lv.over, col, '<=' + lv.upto)
-                            + countifs(types, 'Family Foundation', col, '>' + lv.over, col, '<=' + lv.upto);
-                    var oth = countifs(types, '<>Individual', types, '<>Family Foundation',
-                                       col, '>' + lv.over, col, '<=' + lv.upto);
-                    var dollars = sumifs(col, col, '>' + lv.over, col, '<=' + lv.upto);
+                    var ind = countifs.apply(null, [types, 'Individual', col, lo].concat(hi.length ? [col, hi[0]] : []))
+                            + countifs.apply(null, [types, 'Family Foundation', col, lo].concat(hi.length ? [col, hi[0]] : []));
+                    var oth = countifs.apply(null, [types, '<>Individual', types, '<>Family Foundation',
+                                                    col, lo].concat(hi.length ? [col, hi[0]] : []));
+                    var dollars = sumifs.apply(null, [col, col, lo].concat(hi.length ? [col, hi[0]] : []));
                     per.push({
                         count: ind + oth,
                         label: dollars === 0 ? '' : commas(ind + oth) + ' ($' + commas(dollars) + ')'
@@ -712,7 +778,8 @@
                 }
                 return { label: lv.label, years: per };
             });
-            ch.slide8 = { years: yrs, levels: levels, thresholdIndex: thresholdLevelIndex(params.threshold) };
+            ch.slide8 = { years: yrs, levels: levels,
+                          thresholdIndex: thresholdLevelIndex(params.threshold) };
         })();
 
         // Slide 14 - retention rate by year: last year's donors who gave again,
@@ -851,22 +918,23 @@
         return ch;
     }
 
-    // GET_THRESHHOLD_ROW, in level terms: the index of the level the major-gift
-    // threshold falls in. Slide 9 keeps the levels from it up; slide 10 keeps the
-    // levels below it.
+    // Where slide 9 starts and slide 10 stops: the first level at or above the
+    // threshold. Slide 9 keeps the levels from it up, slide 10 the ones below.
+    //
+    // This was GET_THRESHHOLD_ROW, which found the level the threshold fell
+    // inside and cut at that level's edge. Since levelsFor now guarantees the
+    // threshold is itself an edge, the cut is exactly at the threshold and a
+    // donor is on the Major Gifts slide if and only if they gave at least it.
     function thresholdLevelIndex(threshold) {
         var t = num(threshold);
-        if (t === null) return 0;
-        for (var i = 0; i < GIFT_LEVELS.length; i++) {
-            var lv = GIFT_LEVELS[i];
-            if (i === 0) { if (t < lv.upto) return 0; continue; }
-            if (i === GIFT_LEVELS.length - 1) { if (t > lv.over) return i; continue; }
-            if (t >= lv.over && t <= lv.upto) return i;
-        }
-        return 0;
+        if (t === null || t <= 0) return 0;
+        var ladder = levelsFor(t);
+        for (var i = 0; i < ladder.length; i++) if (ladder[i].from >= t) return i;
+        return ladder.length - 1;
     }
 
     return { compute: compute, computeCharts: computeCharts, Table: Table,
              _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
-                           giftLevels: GIFT_LEVELS, thresholdLevelIndex: thresholdLevelIndex } };
+                           giftLevels: GIFT_LEVELS, levelsFor: levelsFor,
+                           thresholdLevelIndex: thresholdLevelIndex } };
 }));

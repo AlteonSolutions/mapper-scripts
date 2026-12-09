@@ -405,9 +405,17 @@ function computeAnalytics(giftRows, consRows, params) {
     .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null; })
     .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
-  // Major Donors: gave > threshold in EndYear
+  // Major Donors: gave at least the threshold in EndYear.
+  //
+  // This said `> threshold`, and it was the only place that did. Mid-level,
+  // lapsed and renewals all treat a gift of exactly the threshold as major,
+  // and so do the gift-level charts. So a donor who gave precisely $10,000
+  // against a $10,000 threshold counted as a major donor everywhere except
+  // the Major Donors list - which is what the Major Donors map and the
+  // prospecting workbook are built from. On one real client that was 24
+  // donors who were major on the slides and absent from the map.
   var majorDonorsRows = consOut
-    .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] > threshold; })
+    .filter(function(r) { return r[_endGIdx] !== '' && r[_endGIdx] !== null && r[_endGIdx] >= threshold; })
     .map(function(r) { return [r[0], r[1], r[5], r[6], r[7], r[8], r[_endGIdx]]; });
 
   // Decreased Giving Donors
