@@ -45,6 +45,10 @@
   // The sheets computeAnalytics returns, read back out of the workbook it wrote.
   var SHEETS = {
     gift: 'Gift Data', constituent: 'Constituent Data',
+    // The two the donor maps are built from. The mapper hands the pipeline
+    // computeAnalytics' own result, which has always had these; this page
+    // reads the sheets back by name and was written before there were maps.
+    allDonors: 'All Donors', majorDonors: 'Major Donors',
     allProspects: 'All Prospects', renewals: 'Renewals',
     majorGiftProspects: 'Major Gift Prospects', lapsedMajorDonors: 'Lapsed Major Donors',
     midLevelProspects: 'Mid-Level Giving Prospects',
@@ -99,7 +103,16 @@
         returnEmail: q.get('email') || 'test@example.com',
         boardMemberNumber: Number(q.get('board') || 18),
         now: q.get('now') ? new Date(q.get('now')) : undefined,
-        logo: logo
+        logo: logo,
+        // Donor maps only when a service is named, the same as the mapper:
+        // no endpoint, no maps, and the four map slides come out.
+        maps: q.get('mapsapi') ? {
+          url: q.get('mapsapi'),
+          token: q.get('mapstoken') || undefined,
+          orgName: q.get('maporg') || q.get('client') || '',
+          centerCity: q.get('mapscity') || undefined,
+          centerState: q.get('mapsstate') || undefined
+        } : null
       }, function (what) { say('  ' + what); }); }).then(function (out) {
         say('');
         say('deck         ' + out.deck.length.toLocaleString() + ' bytes', 'ok');
@@ -114,11 +127,22 @@
         // Kept as the arrays they are. Turning a few megabytes into a JS array
         // of numbers to hand across a debugger bridge is enough to kill the tab;
         // a harness that wants the bytes downloads them instead.
+        if (out.maps) {
+          say('maps         ' + Object.keys(out.maps.files).join(', '), 'ok');
+          say('  centred on ' + JSON.stringify(out.maps.center));
+          say('  placed ' + out.maps.addressesProcessed + ' of ' + out.maps.totalAddresses
+              + ', ' + JSON.stringify(out.maps.precision));
+        } else if (out.mapError) {
+          say('maps         none: ' + out.mapError, 'bad');
+        } else {
+          say('maps         not requested');
+        }
         window.__files = {
           'deck.pptx': out.deck,
           'prospecting.xlsx': out.prospecting,
           'modeling.xlsx': out.modeling
         };
+        if (out.interactive) window.__files['interactive.html'] = out.interactive;
         window.__download = function (name) {
           var url = URL.createObjectURL(new Blob([window.__files[name]]));
           var a = document.createElement('a');
@@ -132,7 +156,15 @@
                    modeling: out.modeling.length },
           log: out.log,
           values: { LastFY: out.values.LastFY, LYUniqueDonors: out.values.LYUniqueDonors,
-                    LYTotalRaised: out.values.LYTotalRaised }
+                    LYTotalRaised: out.values.LYTotalRaised },
+          maps: out.maps ? {
+            files: Object.keys(out.maps.files),
+            sizes: Object.keys(out.maps.files).reduce(function (a, k) {
+              a[k] = out.maps.files[k].length; return a; }, {}),
+            center: out.maps.center, precision: out.maps.precision,
+            placed: out.maps.addressesProcessed, total: out.maps.totalAddresses
+          } : null,
+          mapError: out.mapError || null
         };
       }).catch(function (err) {
         say('FAILED: ' + (err && err.message ? err.message : err), 'bad');
