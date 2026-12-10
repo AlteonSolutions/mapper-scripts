@@ -410,10 +410,15 @@
             series: [{ values: c.slide16.newDonors }, { values: c.slide16.retained },
                      { values: c.slide16.recovered }, { values: c.slide16.total }]
         });
+        // One series, called Revenue, holding board giving in dollars - the
+        // template seeds it with 10000/25000/50000. Three were being handed
+        // over, share first, so the only one written was the share: a chart
+        // scaled in hundreds of thousands got 0.08, 0.11, 0.14 and drew three
+        // bars of nothing. The share and the participation rate are reported on
+        // this slide as text, from their own named values, not from here.
         chart(17, 'BoardGivingChart', {
             categories: c.slide17.categories,
-            series: [{ values: c.slide17.share }, { values: c.slide17.participation },
-                     { values: c.slide17.total }]
+            series: [{ values: c.slide17.total }]
         });
 
         // The event charts start at the first year with data, not at the first
