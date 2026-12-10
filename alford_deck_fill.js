@@ -190,7 +190,20 @@
                 map.forEach(function (m) {
                     op(slide, 'Year' + y + 'Details', function (v) {
                         var key = 'DJYear' + y + m[1], raw = v[key];
-                        if (m[2] === 'neg') return '-' + cur(-(num(raw) || 0));
+                        if (m[2] === 'neg') {
+                            var amount = cur(-(num(raw) || 0));
+                            // The decreased-giving total is written in brackets
+                            // on Years 4 and 5 and with a minus sign on Years 1
+                            // to 3 - the same quantity, formatted two ways,
+                            // because the cells it came from on the two slides
+                            // carry different number formats. Reproduced so the
+                            // deck matches; it is the sheet that is of two minds
+                            // here, not this. Normalising it is one line, and a
+                            // decision rather than a fix.
+                            return (m[1] === 'DecreasedTotal' && y >= 4)
+                                ? '(' + amount + ')'
+                                : '-' + amount;
+                        }
                         return m[2] === pct ? pct(raw, 0) : cur(raw);
                     }, m[0]);
                 });
@@ -369,6 +382,20 @@
         })();
         // No series names: the macro fills from column B rightwards and leaves
         // column A alone, so the legend keeps the wording the template carries.
+        // The donor journey doughnuts. Year 1 is alone on slide 11; slide 12
+        // carries Years 2 and 3, slide 13 Years 4 and 5. Each segment is its own
+        // single-value series, in the template's order, and the whole chart was
+        // going out untouched - every segment still showing the template's even
+        // quarters and fifths.
+        if (c.journey) {
+            [[11, 1], [12, 2], [12, 3], [13, 4], [13, 5]].forEach(function (pair) {
+                var seg = c.journey[pair[1] - 1];
+                if (!seg) return;
+                chart(pair[0], 'Year' + pair[1] + 'Chart', {
+                    series: seg.map(function (value) { return { values: [value] }; })
+                });
+            });
+        }
         chart(16, 'AnalysisofDonors', {
             categories: c.slide16.categories,
             series: [{ values: c.slide16.newDonors }, { values: c.slide16.retained },
