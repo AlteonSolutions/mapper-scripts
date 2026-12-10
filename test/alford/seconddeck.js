@@ -10,13 +10,28 @@ const theirs = new Deck(new Uint8Array(fs.readFileSync(ORIG)));
 const mine = new Deck(new Uint8Array(fs.readFileSync(MINE)));
 const a = mine.slideParts();
 // A build with no maps drops the original's four map slides and comes out four
-// short, so those were skipped to keep the two lined up. A build with maps does
-// not, and skipping them then would compare slide 16 against slide 20 and call
-// every text on them a difference.
-const mapless = a.length === theirs.slideParts().length - 4;
-const b = mapless ? theirs.slideParts().filter((_, i) => !(i >= 15 && i <= 18))
-                  : theirs.slideParts();
-if (mapless) console.log('(ours has no maps, so the original\'s four map slides are skipped)');
+// short, so those are skipped to keep the two lined up. A build with maps does
+// not, and skipping them then would compare one slide against another and call
+// every text on both a difference.
+//
+// The map slides are found by the shapes on them, not by position. They were
+// hardcoded as indices 15 to 18, which is where they sit in a deck with six
+// slides already deleted and not where they sit in a full one - on a 26-slide
+// deck that silently compared the wrong slides against each other and reported
+// 46 shapes missing that were not.
+const MAP_SHAPES = ['AllDonors', 'MajorDonors', 'RegionalDonors', 'LocalDonors'];
+const theirParts = theirs.slideParts();
+const mapIdx = theirParts.reduce(function (acc, p, i) {
+  const names = theirs.shapeNames(p);
+  if (MAP_SHAPES.some(function (n) { return names.indexOf(n) >= 0; })) acc.push(i);
+  return acc;
+}, []);
+const mapless = a.length === theirParts.length - mapIdx.length && mapIdx.length > 0;
+const b = mapless ? theirParts.filter((_, i) => mapIdx.indexOf(i) < 0) : theirParts;
+if (mapless) {
+  console.log('(ours has no maps, so the original\'s map slides %s are skipped)',
+    mapIdx.map(i => i + 1).join(', '));
+}
 console.log('comparing %d slides against %d', a.length, b.length);
 
 function runs(deck, part, name) {

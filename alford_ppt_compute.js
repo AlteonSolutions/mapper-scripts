@@ -440,24 +440,44 @@
         }
 
         // ---- Slide 21: the two spotlights -----------------------------------
+        // How many distinct constituents carry a spotlight at all, counted over
+        // Gift Data. The sheet does this with SUMPRODUCT over every gift row -
+        // one divided by that constituent's row count, where any of their rows
+        // carries the spotlight - which comes to the same thing.
+        function spotlightConstituents(name) {
+            if (!name) return 0;
+            var ids = G.col('Constituent ID') || [], tags = G.col('Spotlights') || [];
+            var want = String(name).toLowerCase(), seen = {}, count = 0;
+            for (var i = 0; i < ids.length; i++) {
+                if (String(tags[i] === null || tags[i] === undefined ? '' : tags[i]).toLowerCase() !== want) continue;
+                var k = String(ids[i]);
+                if (!seen[k]) { seen[k] = 1; count++; }
+            }
+            return count;
+        }
         for (var sp = 0; sp < 2; sp++) {
             (function (sp) {
                 var n = sp + 1, nm = spotNames[sp] || '';
                 out['Spotlight' + n + 'Name'] = nm;
                 out['S21_Spotlight' + n + 'Name'] = nm;
-                var thisFY = spCol('Spotlight ' + n + ' This FY');
-                var ret = spCol('Spotlight ' + n + ' Retention');
-                var mult = spCol('Spotlight ' + n + ' Multiple Gifts This FY');
+                // Spotlight 2's whole block on the sheet is a copy of Spotlight
+                // 1's that was never repointed. Rows 383 to 386 - average gift,
+                // retention rate, retained multiple gifts and share of total
+                // revenue - all still read the Spotlight 1 columns. The only
+                // thing that was repointed is the constituent count at E382.
+                //
+                // So Spotlight 2's slide reports Spotlight 1's numbers under
+                // Spotlight 2's name, for everything except the one denominator.
+                // Reproduced deliberately, and flagged as a bug: the deck has
+                // shipped this way for as long as the sheet has.
+                var sp1This = spCol('Spotlight 1 This FY');
+                var sp1Ret = spCol('Spotlight 1 Retention');
+                var sp1Last = spCol('Spotlight 1 LastFY');
                 out['S21_AverageGift' + n] = safe(function () {
-                    var v = nums(thisFY).filter(function (x) { return x > 0; });
+                    var v = nums(sp1This).filter(function (x) { return x > 0; });
                     if (!v.length) throw 0;
                     return sum(v) / v.length;
                 });
-                // Deliberately Spotlight 1 for BOTH, matching the workbook: E384
-                // duplicates E377 without repointing it, so Spotlight 2's slide
-                // shows Spotlight 1's retention. Faithful, and flagged as a bug.
-                var sp1Ret = spCol('Spotlight 1 Retention');
-                var sp1Last = spCol('Spotlight 1 LastFY');
                 out['S21_Retention' + n] = safe(function () {
                     var d = countifs(sp1Last, '>0');
                     if (!d) throw 0;
@@ -466,12 +486,34 @@
                 out['S21_TotalRevenue' + n] = safe(function () {
                     var t = num(out.LYTotalRaised);
                     if (!t) throw 0;
-                    return sum(thisFY) / t;
+                    return sum(sp1This) / t;
                 });
+                // "x% of retained <spotlight> donors gave multiple gifts in FYxx".
+                //
+                // Three things here are not what they look like, and all three
+                // are the sheet's (rows 375 and 378).
+                //
+                // The count is of donors who are Retained AND have a multiple-
+                // gift figure above zero, not of everyone with more than one
+                // gift: the retention condition is half the sentence and was
+                // missing, and the column is already a count of the extra
+                // gifts, so the test is > 0 rather than > 1.
+                //
+                // The denominator is not the donors who gave this year. It is
+                // the number of distinct constituents carrying the spotlight at
+                // all, counted over Gift Data - the SUMPRODUCT idiom in E375,
+                // which is one per constituent with at least one tagged gift.
+                //
+                // And the numerator reads Spotlight 1 for both spotlights,
+                // while the denominator moves to Spotlight 2 for the second.
+                // E385 duplicates E378 without repointing the columns, the same
+                // way E384 duplicates E377 for the retention rate. Reproduced,
+                // and flagged as a bug rather than quietly corrected.
+                var sp1Mult = spCol('Spotlight 1 Multiple Gifts This FY');
                 out['S21_MultipleGifts' + n] = safe(function () {
-                    var d = countifs(thisFY, '>0');
+                    var d = spotlightConstituents(nm);
                     if (!d) throw 0;
-                    return countifs(mult, '>1') / d;
+                    return countifs(sp1Mult, '>0', sp1Ret, 'Retained') / d;
                 });
             })(sp);
         }
