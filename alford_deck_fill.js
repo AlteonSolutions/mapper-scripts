@@ -376,8 +376,17 @@
                 series: years.map(function (label, i) {
                     return { name: label, values: rows.map(function (r) { return r.values[i]; }) };
                 }),
-                aoa: aoa,
-                reversePlotOrder: true
+                aoa: aoa
+                // No reversal. This used to pass reversePlotOrder, because both
+                // decks delivered for the October client plot their years newest
+                // first and reversing made slide 15 match them pixel for pixel.
+                // A deck the same flow produced in December plots them oldest
+                // first - FY23, FY24, FY25 - which is also the order the macro's
+                // own source range runs in, E to G being EndYear-2 to EndYear,
+                // and the order the template's own FY1/FY2/FY3 series sit in.
+                // The October file was saved three hours after its run, so it
+                // had been opened by hand and a legend is an easy thing to drag.
+                // Following the untouched December file and the source range.
             });
         })();
         // No series names: the macro fills from column B rightwards and leaves
