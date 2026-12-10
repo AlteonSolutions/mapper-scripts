@@ -650,8 +650,19 @@
         log.moved = reflow(deck, partFor(4), partFor(14), hidden);
 
         if (opts.images !== false) {
-            if (opts.logo && opts.logo.bytes
-                && deck.replaceImage(partFor(1), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) log.images++;
+            // No logo means the shape goes, not that it is left alone. The
+            // macro's ReplaceImage deletes a picture outright when it cannot
+            // find a file for it, so a client who sends no logo gets a title
+            // slide with nothing there. Leaving it untouched instead keeps the
+            // template's own placeholder - an Alford svg - which then goes out
+            // on the client's deck looking like their logo failed to load.
+            // Confirmed against a deck the flow produced for a client with no
+            // logo: slide 1 has four shapes where the template has five.
+            if (opts.logo && opts.logo.bytes) {
+                if (deck.replaceImage(partFor(1), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) log.images++;
+            } else if (deck.removeShape(partFor(1), 'ClientLogo')) {
+                log.logoRemoved = true;
+            }
             var maps = opts.maps || {};
             [[22, 'AllDonors', maps.all], [23, 'MajorDonors', maps.major],
              [24, 'RegionalDonors', maps.regional], [25, 'LocalDonors', maps.local]]
