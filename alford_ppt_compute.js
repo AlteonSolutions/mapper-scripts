@@ -487,7 +487,7 @@
         out.DistributionByLevelYear3 = endYear;
 
         var dj = C.col('Donor Journey Donor') || [];
-        for (var y = 0; y <= 1; y++) {
+        for (var y = 0; y <= 5; y++) {
             (function (y) {
                 var yr = djYears[y];
                 var giving = C.col(String(yr)) || [];
@@ -496,35 +496,69 @@
                 out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes'), gt(giving, 0)]));
             })(y);
         }
-        // Year 1 movement, measured against the Year 0 cohort.
-        (function () {
-            var yr = djYears[1];
-            var giving = C.col(String(yr)) || [];
-            var ret = C.col(String(yr) + ' Retention') || [];
-            var ll = C.col(String(yr) + ' Lift/Loss') || [];
-            var base = out.DJYear0Donors || 0;
-            out.DJYear1Retained = safe(function () {
-                if (!base) throw 0;
-                return countifs(dj, 'Yes', ret, 'Retained*') / base;
-            });
-            out.DJYear1Increased  = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, '*Increase') / base; });
-            out.DJYear1Decreased  = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, '*Decrease') / base; });
-            out.DJYear1StayedSame = safe(function () { if (!base) throw 0; return countifs(dj, 'Yes', ret, 'Retained - Same') / base; });
-            function djMedian(label) {
-                var v = median(filterValues(giving, [eq(dj, 'Yes'), eq(ret, label)]));
-                return v === '' ? 0 : v;
-            }
-            out.DJYear1IncreasedMedian  = djMedian('Retained - Increase');
-            out.DJYear1DecreasedMedian  = djMedian('Retained - Decrease');
-            out.DJYear1StayedSameMedian = djMedian('Retained - Same');
-            out.DJYear1IncreasedTotal = sumifs(ll, ret, '*Increase', dj, 'Yes');
-            out.DJYear1DecreasedTotal = sumifs(ll, ret, '*Decrease', dj, 'Yes');
-            out.DJYear1Lost = safe(function () {
-                if (out.DJYear1Retained === '') throw 0;
-                return (1 - out.DJYear1Retained) - (num(out.DJYear1Recovered) || 0);
-            });
-            out.DJYear1LostTotal = -sumifs(C.col(String(djYears[0])) || [], dj, 'Yes', ret, 'Lapsed*');
-        })();
+        // Years 1 to 5 of the journey, every one of them measured against the
+        // Year 0 cohort.
+        //
+        // The macro lays this out as a grid on 'For PPT' rows 167-180, columns
+        // F to J, and every cell in it divides by $E$153 - the Year 0 donor
+        // count - rather than by the preceding year. So these are shares of the
+        // original cohort throughout, which is why a later year can read over
+        // 100%: more of the cohort can be giving in year four than the year
+        // zero count caught. That looks wrong and is what the sheet does.
+        //
+        // Two of these do not say what they appear to. "Stayed the same" is the
+        // retention value "Retained" exactly - not "Retained - Same", which no
+        // row ever holds - and "Lost" is the value "Lost", not a Lapsed prefix.
+        // Year 1 had both wrong, which is why its stayed-the-same read 0% and
+        // $0 against the macro's 29% and $250.
+        for (var djy = 1; djy <= 5; djy++) {
+            (function (y) {
+                var yr = djYears[y];
+                var giving = C.col(String(yr)) || [];
+                var ret = C.col(String(yr) + ' Retention') || [];
+                var ll = C.col(String(yr) + ' Lift/Loss') || [];
+                var prev = C.col(String(djYears[y - 1])) || [];
+                var base = out.DJYear0Donors || 0;
+                var P = 'DJYear' + y;
+                function share(crit) {
+                    return safe(function () {
+                        if (!base) throw 0;
+                        return countifs(dj, 'Yes', ret, crit) / base;
+                    });
+                }
+                function djMedian(label) {
+                    var v = median(filterValues(giving, [eq(dj, 'Yes'), eq(ret, label)]));
+                    return v === '' ? 0 : v;
+                }
+                out[P + 'Retained']   = share('Retained*');
+                out[P + 'Increased']  = share('Retained - Increase');
+                out[P + 'StayedSame'] = share('Retained');
+                out[P + 'Decreased']  = share('Retained - Decrease');
+                out[P + 'IncreasedMedian']  = djMedian('Retained - Increase');
+                out[P + 'StayedSameMedian'] = djMedian('Retained');
+                out[P + 'DecreasedMedian']  = djMedian('Retained - Decrease');
+                out[P + 'IncreasedTotal'] = sumifs(ll, ret, '*Increase', dj, 'Yes');
+                out[P + 'DecreasedTotal'] = sumifs(ll, ret, '*Decrease', dj, 'Yes');
+                // Recovered starts at Year 2. Year 1 has no such named range in
+                // the macro and no series on its chart: one year into the
+                // window there is no earlier lapse for anyone to have come back
+                // from. It matters beyond the missing segment, because Lost
+                // subtracts Recovered - treat Year 1 as having an empty one and
+                // its Lost comes out 4.5% against the macro's 35.3%.
+                if (y >= 2) {
+                    out[P + 'Recovered'] = share('Recovered');
+                    out[P + 'RecoveredMedian'] = djMedian('Recovered');
+                    out[P + 'RecoveredTotal'] = sumifs(ll, ret, 'Recovered', dj, 'Yes');
+                }
+                out[P + 'Lost'] = safe(function () {
+                    if (out[P + 'Retained'] === '') throw 0;
+                    return (1 - out[P + 'Retained']) - (num(out[P + 'Recovered']) || 0);
+                });
+                // Against the previous year's giving: what was lost is what
+                // they last gave, not what they did not give this year.
+                out[P + 'LostTotal'] = -sumifs(prev, dj, 'Yes', ret, 'Lost');
+            })(djy);
+        }
 
         // ---- Board ----------------------------------------------------------
         var board = C.col('Board Member?') || [];
@@ -846,6 +880,26 @@
                 all.push(a + b + c === 0 ? '' : a + b + c);
             }
             ch.slide16 = { categories: labels, newDonors: fresh, retained: kept, recovered: back, total: all };
+        })();
+
+        // Slides 11-13 - the donor journey mix, one doughnut per year: Year 1 on
+        // slide 11, Years 2 and 3 on slide 12, Years 4 and 5 on slide 13.
+        //
+        // Each is the same numbers the text beside it quotes, as shares of the
+        // Year 0 cohort. Year 1's has four segments and the rest have five, the
+        // extra one being Recovered, which Year 1 does not have. Series order is
+        // the template's and is not negotiable: the colours live on the series,
+        // so a value in the wrong slot repaints the chart rather than just
+        // misreporting it.
+        (function () {
+            ch.journey = [];
+            for (var y = 1; y <= 5; y++) {
+                var P = 'DJYear' + y;
+                var seg = [v[P + 'Increased'], v[P + 'StayedSame'], v[P + 'Decreased']];
+                if (y >= 2) seg.push(v[P + 'Recovered']);
+                seg.push(v[P + 'Lost']);
+                ch.journey.push(seg);
+            }
         })();
 
         // Slide 17 - board giving over three years. Participation needs the board's
