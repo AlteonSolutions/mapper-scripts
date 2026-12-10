@@ -1599,7 +1599,15 @@
                                         setTimeout(once, 45000);
                                         originalSent.then(once, once);
                                     };
-                                    var held = MapperDiag.hasWarnings();
+                                    // A pilot run always waits, warning or not. Its
+                                    // whole point is being read and compared against
+                                    // what the flow produced, and a clean run would
+                                    // otherwise redirect in 2.5 seconds and take the
+                                    // timings, the map centre and the file sizes with
+                                    // it. The report is in sessionStorage either way,
+                                    // but needing the console to read your own test is
+                                    // a poor way to run one.
+                                    var held = MapperDiag.hasWarnings() || CLOUD_DECK;
                                     MapperDiag.ok('Submitted successfully', held ? 'with notes - see below' : 'redirecting');
                                     MapperDiag.persist();
                                     MapperStatus.done('Submitted');
