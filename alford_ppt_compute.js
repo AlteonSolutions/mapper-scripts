@@ -470,6 +470,16 @@
                 // Spotlight 2's name, for everything except the one denominator.
                 // Reproduced deliberately, and flagged as a bug: the deck has
                 // shipped this way for as long as the sheet has.
+                //
+                // TO BE FIXED. This is reproduced only so the new pipeline can
+                // be compared against the old one without this in the way, and
+                // the decision has been taken to correct it once that
+                // comparison is done. Correcting it means reading
+                // 'Spotlight 2 ...' here for n === 2, which is three words, and
+                // then Spotlight 2's slide stops carrying Spotlight 1's average
+                // gift, retention rate, multiple-gift rate and revenue share
+                // under the wrong name. Expect those four to move on every deck
+                // with a second spotlight when it happens.
                 var sp1This = spCol('Spotlight 1 This FY');
                 var sp1Ret = spCol('Spotlight 1 Retention');
                 var sp1Last = spCol('Spotlight 1 LastFY');
