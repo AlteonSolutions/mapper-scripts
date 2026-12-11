@@ -553,7 +553,12 @@
                 categories: b.categories,
                 byName: true,
                 series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
-                fitLabels: true
+                fitLabels: true,
+                // Sponsorship beside gift revenue is often a sliver - a few
+                // hundred against tens of thousands - and its label was being
+                // drawn across the top edge of the bar, cut in half. Lifted
+                // clear, the same as the constituency stacks.
+                liftLabels: true
             });
         });
         (function () {
@@ -1171,8 +1176,10 @@
                 if (sized) log.sized = (log.sized || 0) + 1;
             }
             if (o.data.liftLabels) {
+                // No values passed: it reads them back out of the chart,
+                // which is the only place that knows what order the series
+                // ended up in once they were matched by name.
                 var up = deck.liftSmallBarLabels(cp, deck.shapeBox(part, o.shape),
-                    live.map(function (s) { return s.values; }),
                     { fontSize: sized || undefined });
                 if (up) log.lifted = (log.lifted || 0) + up;
             }

@@ -316,6 +316,36 @@ tokenizeRun(4, 'Net Donor Loss', 2, '98', 'AAA');
                 + (s[0] === 2 ? ' ' : ''));
     });
 
+// ------------------------------------------- hand-placed chart data labels
+// On the stacked charts the designer nudged individual labels into place by
+// hand - Government has a manual offset on four of its five years on the
+// institutional slide. Those offsets were measured against the sample
+// client's numbers. A real client's bars are different heights, so the nudge
+// that cleared a sliver there drops a label into the middle of a tall band
+// here, and the slide reads as though the labels were scattered.
+//
+// Cleared, so every label starts where the chart puts it and only the
+// automation moves one - which it does for exactly the segments too short to
+// hold their own label, and for no others.
+//
+// Only the charts whose labels the fill manages. Everything else keeps the
+// placement it was drawn with.
+console.log('\nhand-placed data labels');
+[[7, 'RevenuebyConstituency'], [8, 'RevenuebyConstituency'], [9, 'RevenuebyConstituency'],
+ [27, 'S18_Chart'], [28, 'S19_Chart'], [29, 'S20_Chart']].forEach(function (pair) {
+    const cp = deck.chartPartFor(part(pair[0]), pair[1]);
+    if (!cp) return fail(`slide ${pair[0]}: ${pair[1]} has no chart`);
+    const xml = deck.xml(cp);
+    let cleared = 0;
+    const cut = xml.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, function (lbl) {
+        const out = lbl.replace(/<c:layout>[\s\S]*?<\/c:layout>/, '<c:layout/>');
+        if (out !== lbl) cleared++;
+        return out;
+    });
+    if (cleared) deck.setXml(cp, cut);
+    did(`slide ${pair[0]}: ${cleared} hand-placed label${cleared === 1 ? '' : 's'} reset on ${pair[1]}`);
+});
+
 // ----------------------------------------------------- notes and comments
 // The designed deck carries the conversation that produced it: twenty-five
 // speaker-notes pages and two comments, among them "Duplicative slide with no
