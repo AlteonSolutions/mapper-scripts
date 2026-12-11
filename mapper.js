@@ -3368,10 +3368,23 @@
                 downloadBytes(out.interactive, 'Interactive Donor Map.html');
                 files++;
             }
+            // The slides that are drawn rather than filled report separately,
+            // because a wrong count there is not visible in the deck without
+            // counting figures by eye: a journey slide is a hundred of them
+            // and a board slide is one per member.
+            var _plBits = [out.log.text + ' values placed',
+                           out.log.charts + ' charts filled',
+                           out.log.images + ' image' + (out.log.images === 1 ? '' : 's') + ' placed'];
+            if (out.log.journeyFigures) {
+                _plBits.push(out.log.journeyFigures + ' journey figures over '
+                    + (out.log.journeyFigures / 100) + ' slides'
+                    + (out.log.journeyTrimmed ? ', ' + out.log.journeyTrimmed + ' unused timeline stops removed' : ''));
+            }
+            if (out.log.boardFigures) _plBits.push(out.log.boardFigures + ' board members drawn');
+            if (out.log.tables) _plBits.push(out.log.tables + ' table' + (out.log.tables === 1 ? '' : 's') + ' written');
+            _plBits.push(out.log.deleted + ' slide' + (out.log.deleted === 1 ? '' : 's') + ' removed');
             MapperDiag.step('Pilot build finished',
-                (out.log.text + ' values placed, ' + out.log.charts + ' charts filled, '
-                 + out.log.images + ' images placed, ' + out.log.deleted + ' slides removed - '
-                 + files + ' files downloaded'));
+                _plBits.join(', ') + ' - ' + files + ' files downloaded');
             // Reported separately: a build that lost only its maps is a success
             // with a gap in it, and the gap is worth saying out loud.
             if (out.mapError) MapperDiag.warn('No donor maps', out.mapError);
