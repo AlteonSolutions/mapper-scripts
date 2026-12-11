@@ -697,6 +697,53 @@
     var LIFT_STEP = 1.5456;
     var LIFT_BASE = -0.5499;
 
+    // How much of the chart's height the bars are actually drawn in.
+    //
+    // A lifted label's offset is a fraction of the CHART's height, but what it
+    // has to express is a distance in the PLOT - so the two have to be related,
+    // and getting the ratio wrong scales every lift. The constituency charts
+    // carry an explicit plot-area layout and are exact. The event charts do
+    // not: PowerPoint sizes their plot area itself, and assuming nine tenths
+    // of the frame overstated it by about a sixth, which put each label that
+    // much further above its bar than intended.
+    //
+    // What is left for the plot is the frame less whatever sits above and
+    // below it - a legend at the top or bottom, a title, the category labels -
+    // each about one and three quarter lines of its own type, plus the chart's
+    // own padding. Checked against a rendered event chart: 0.767 estimated,
+    // 0.766 measured.
+    var TEXT_ROW = 1.7;
+    function plotHeightFraction(xml, frameCyPt) {
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var hm = lay && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
+        if (hm) return Number(hm[1]);
+
+        var sizeIn = function (block, fallback) {
+            var big = 0, m, re = /\bsz="(\d+)"/g;
+            while ((m = re.exec(block))) big = Math.max(big, Number(m[1]) / 100);
+            return big || fallback;
+        };
+        var used = 0.04;                                   // the chart's own padding
+        if (frameCyPt > 0) {
+            var legend = /<c:legend>[\s\S]*?<\/c:legend>/.exec(xml);
+            if (legend && !/<c:overlay val="1"\/>/.test(legend[0])
+                && /<c:legendPos val="[tb]"\/>/.test(legend[0])
+                && !/manualLayout/.test(legend[0])) {
+                used += TEXT_ROW * sizeIn(legend[0], 10) / frameCyPt;
+            }
+            // The chart's own title, not an axis's: it sits before the plot.
+            var head = xml.slice(0, xml.indexOf('<c:plotArea>'));
+            if (/<c:title>/.test(head) && !/<c:autoTitleDeleted val="1"\/>/.test(head)) {
+                used += TEXT_ROW * sizeIn(head, 14) / frameCyPt;
+            }
+            var cat = /<c:catAx>[\s\S]*?<\/c:catAx>/.exec(xml);
+            if (cat && !/<c:delete val="1"\/>/.test(cat[0])) {
+                used += TEXT_ROW * sizeIn(cat[0], 10) / frameCyPt;
+            }
+        }
+        return Math.max(0.35, Math.min(0.92, 1 - used));
+    }
+
     // Excel's automatic maximum for an axis starting at zero: five percent of
     // headroom over the tallest bar, rounded up to a round major unit.
     function niceAxisMax(dataMax) {
@@ -802,13 +849,10 @@
         bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
         if (!bar) return 0;
 
-        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
-        var hm = lay && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
-        var plotH = frame.cy * (hm ? Number(hm[1]) : 0.9);
+        var plotHPt = frame.cy / 12700 * plotHeightFraction(xml, frame.cy / 12700);
         var fontPt = opts.fontSize || 9;
         var liftedPt = opts.liftedSize || 7;
         var lblH = fontPt * LABEL_HEIGHT;                         // points
-        var plotHPt = plotH / 12700;
 
         var num = function (v) {
             if (v === null || v === undefined || v === '') return null;

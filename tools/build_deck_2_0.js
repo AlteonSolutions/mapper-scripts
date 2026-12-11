@@ -346,6 +346,30 @@ console.log('\nhand-placed data labels');
     did(`slide ${pair[0]}: ${cleared} hand-placed label${cleared === 1 ? '' : 's'} reset on ${pair[1]}`);
 });
 
+// ------------------------------------------------- cents on one series
+// Every figure in the deck is whole dollars, except the Gift Revenue series
+// on the three event spotlights, which carries a two-decimal currency format.
+// Against a sponsorship band of $138,017 it reads "$250.00", and the two
+// numbers sitting on one bar disagree about what a dollar looks like.
+//
+// A format the fill does not write and cannot see, so it is corrected here.
+console.log('\ncurrency formats');
+(function () {
+    let fixed = 0, charts = 0;
+    [[27, 'S18_Chart'], [28, 'S19_Chart'], [29, 'S20_Chart']].forEach(function (pair) {
+        const cp = deck.chartPartFor(part(pair[0]), pair[1]);
+        if (!cp) return fail(`slide ${pair[0]}: ${pair[1]} has no chart`);
+        const xml = deck.xml(cp);
+        const out = xml.replace(/<c:formatCode>[^<]*<\/c:formatCode>/g, function (fc) {
+            if (!/0\.00/.test(fc)) return fc;
+            fixed++;
+            return '<c:formatCode>"$"#,##0</c:formatCode>';
+        });
+        if (out !== xml) { deck.setXml(cp, out); charts++; }
+    });
+    did(`${fixed} two-decimal currency format${fixed === 1 ? '' : 's'} squared off on ${charts} chart${charts === 1 ? '' : 's'}`);
+})();
+
 // ----------------------------------------------------- notes and comments
 // The designed deck carries the conversation that produced it: twenty-five
 // speaker-notes pages and two comments, among them "Duplicative slide with no
