@@ -12,7 +12,7 @@ const fs = require('fs');
 const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
 const C = require('/home/user/mapper-scripts/alford_ppt_compute');
 const { Deck } = require('/home/user/mapper-scripts/alford_deck');
-const { fill } = require('/home/user/mapper-scripts/alford_deck_fill');
+const Fill = require('/home/user/mapper-scripts/alford_deck_fill');
 
 const DATA = process.argv[2];
 if (!DATA) { console.error('usage: eventcharts.js <processed data file.xlsx>'); process.exit(2); }
@@ -48,27 +48,23 @@ const values = C.compute(
   { threshold: 10000, clientName: 'x', returnContact: 'x',
     returnEmail: 'x', boardMemberNumber: 0 });
 
-const deck = new Deck(new Uint8Array(fs.readFileSync(
-  '/home/user/mapper-scripts/templates/alford/Alford_Analytics_Deck.pptx')));
-fill(deck, values, { XLSX: XLSX, now: new Date(2026, 9, 1), logo: null, maps: false });
-
+// Read straight off the chart ops rather than through a filled deck.
+//
+// This used to build a deck and read the numbers back out of the chart XML,
+// which meant the test depended on the template's slide numbering and on the
+// slide being one the fill actually writes. Both moved under it in Analytics
+// 2.0. What the test is for is the values, and chartOps is where they are
+// decided, so it asks there.
+const ops = Fill.chartOps(values);
 function series(shape) {
-  const p = deck.slideParts().find(p => deck.shapeNames(p).indexOf(shape) >= 0);
-  if (!p) return null;
-  const cp = deck.chartPartFor(p, shape);
-  if (!cp) return null;
-  const xml = deck.xml(cp) || '';
-  const cats = ((xml.match(/<c:cat>[\s\S]*?<\/c:cat>/) || [''])[0]
-    .match(/<c:v>([^<]*)<\/c:v>/g) || []).map(v => v.slice(5, -6));
-  return (xml.match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(s => {
-    const v = (s.match(/<c:val>[\s\S]*?<\/c:val>/) || [''])[0];
-    const out = {};
-    (v.match(/<c:pt idx="(\d+)"><c:v>([^<]*)<\/c:v>/g) || []).forEach(x => {
-      const m = /idx="(\d+)"><c:v>([^<]*)/.exec(x);
-      out[cats[Number(m[1])]] = Number(m[2]);
-    });
-    return out;
-  });
+  const op = ops.find(o => o.shape === shape);
+  if (!op) return null;
+  const cats = op.data.categories || [];
+  return (op.data.series || []).filter(Boolean).map(s =>
+    (s.values || []).reduce((out, v, i) => {
+      if (v !== '' && v !== null && v !== undefined) out[cats[i]] = Number(v);
+      return out;
+    }, {}));
 }
 
 const targets = [

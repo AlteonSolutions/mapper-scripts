@@ -27,6 +27,99 @@
     // 15pt one. Eleven matches the legend and axis text on these slides.
     var MAX_LABEL_SIZE = 11;
 
+    // ---- where each thing lives in the template -----------------------------
+    // Slide numbers were written into every op, which was fine while the deck
+    // held still. Analytics 2.0 moved almost all of them - the giving
+    // landscape went from 7 to 5, the gift levels from 8-10 to 14-16, what was
+    // one slide of revenue and average gift became 11 and 12 - so they are
+    // named here once and the ops read the name. A future deck revision is
+    // then this block, not a hunt through 137 call sites.
+    //
+    // test/alford/shapenames.js checks every one of them against the template.
+    var S = {
+        title:            1,   // 1.0 slide 1
+        about:            3,   // was 2
+        takeaways:        4,   // was 3
+        landscape:        5,   // was 7
+        constituency:     7,   // was 6
+        constituencyIndFF:   8,   // new in 2.0
+        constituencyInst:    9,   // new in 2.0
+        constituencyTable:  10,   // new in 2.0
+        revenueByFY:     11,   // was 4, together with avgMedianGift
+        avgMedianGift:   12,   // was 4
+        transactions:    13,   // was 5
+        giftLevelAll:    14,   // was 8
+        giftLevelMajor:  15,   // was 9
+        giftLevelBelow:  16,   // was 10
+        journey:        [17, 18, 19, 20, 21, 22],   // was 11-13, redesigned
+        retention:       23,   // was 14
+        retentionByLevel: 24,  // was 15
+        analysisOfDonors: 25,  // was 16
+        board:           26,   // was 17, redesigned
+        events:         [27, 28, 29],   // was 18-20; 29 is new
+        spotlights:      30,   // was 21
+        maps: { all: 31, major: 32, regional: 33, local: 34 }   // was 22-25
+    };
+
+    // ---- what 2.0 does not fill yet -----------------------------------------
+    // These slides are new or redesigned and their numbers are not computed
+    // yet. A slide left unfilled keeps the template's sample data - another
+    // organisation's 1,284 donors and $3.8M - so they come out of the deck
+    // rather than going to a client reading as fact. Every op aimed at one is
+    // skipped, and the slide is deleted at the end with the rest.
+    //
+    // Each comes off this list as it is built:
+    //
+    //   8, 9    revenue from Individuals/FF/Estate and from institutions:
+    //           the same chart as 7 filtered two ways, series matched by name
+    //   10      the same five years as a table, which the deck layer cannot
+    //           write yet
+    //   12      average and median gift over the entire dataset rather than
+    //           last year, with an Overall row above the seven types
+    //   14-16   gift levels, now Individual, Family Foundation and Estate
+    //           only, still split at the major gift threshold
+    //   17-22   the donor journey, a hundred figures per year against a
+    //           cohort, replacing three doughnut slides
+    //   26      board giving, cards with deltas and sparklines and one figure
+    //           per board member
+    //   27-29   event spotlights, each year now split into gift revenue and
+    //           sponsorship
+    // The order the 2.0 deck lists constituent types in, top to bottom on the
+    // table and left to right through the chart series. It is not the order
+    // the workbook holds them in, and the two splits either side of slide 10's
+    // rule are the first three and the last four of it.
+    var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
+                              'Foundation', 'Corporation', 'Organization', 'Government'];
+
+    // Nothing left: every slide 2.0 redesigned is built. The list stays
+    // because the next deck revision will want it again.
+    var PENDING = [];
+    function pending(slide) { return PENDING.indexOf(slide) >= 0; }
+
+    // The same rule one level down, for a panel on a slide that is otherwise
+    // filled. "Beyond the Totals" is five metrics the upload does not carry
+    // yet - cost to raise a dollar needs fundraising expense, recurring giving
+    // needs a flag on the gift, portfolio counts need a flag on the donor -
+    // and the template holds a worked example for each. Left alone they would
+    // go out reading as this client's numbers, so the panel comes off until
+    // the inputs exist.
+    //
+    // The headings and labels go with the values; a column of labels over
+    // nothing reads as a fault rather than an omission.
+    //
+    // The designer's own note on this slide, removed during the template
+    // build, adds a rule for later: a client who tracks neither portfolios nor
+    // moves management loses the last two of these five.
+    var PENDING_SHAPES = [
+        { slide: 4, shape: 'TextBox 102' },              // "Beyond the Totals"
+        { slide: 4, shape: 'BTT_CostToRaiseDollar' },    { slide: 4, shape: 'TextBox 16' },
+        { slide: 4, shape: 'BTT_MedianLifetimeValue' },  { slide: 4, shape: 'TextBox 24' },
+        { slide: 4, shape: 'BTT_RecurringGiftPct' },     { slide: 4, shape: 'TextBox 54' },
+        { slide: 4, shape: 'BTT_RelationshipManagers' }, { slide: 4, shape: 'TextBox 67' },
+        { slide: 4, shape: 'BTT_DonorsInPortfolio' },    { slide: 4, shape: 'TextBox 61' },
+        { slide: 4, shape: 'Straight Connector 119' }    // the divider beside it
+    ];
+
     function num(v) {
         if (v === null || v === undefined || v === '') return null;
         if (typeof v === 'number') return isFinite(v) ? v : null;
@@ -86,6 +179,30 @@
     }
     function fy(y) { return 'FY' + String(y).slice(-2); }
 
+    // ---- constituency revenue, shared by slides 7 to 10 ---------------------
+    // One year's revenue across a set of constituent types, and the change
+    // against the year before it. Slides 7, 8 and 9 each total the types they
+    // chart, and slide 10's table totals all of them, so all four come through
+    // here and cannot drift apart.
+    function constituencyRows(v) {
+        var c = v.charts;
+        return (c && c.slide6 && c.slide6.rows) || [];
+    }
+    function constituencyTotal(v, types, yearIdx) {
+        var t = 0;
+        constituencyRows(v).forEach(function (r) {
+            if (types.indexOf(r.type) < 0) return;
+            t += num(r.values[yearIdx]) || 0;
+        });
+        return t;
+    }
+    function constituencyChange(v, types, yearIdx) {
+        if (yearIdx < 1) return '';
+        var prior = constituencyTotal(v, types, yearIdx - 1);
+        if (!prior) return '';
+        return (constituencyTotal(v, types, yearIdx) - prior) / prior;
+    }
+
     // ---- the shape map ------------------------------------------------------
     // One entry per write GeneratePPT makes. Kept as data so the whole deck can
     // be listed, diffed and tested without running any of it.
@@ -101,184 +218,155 @@
             ops.push({ slide: slide, shape: shape, text: text, token: token || null, color: color || null });
         }
 
-        // Slide 1 - title
-        op(1, 'Month & Year', function (v, o) {
+        // Title slide
+        op(S.title, 'Month & Year', function (v, o) {
             var d = o.now || new Date();
             return MONTHS[d.getMonth()] + ' ' + d.getFullYear();
         });
-        op(1, 'ContactInfo', function (v) { return v.ReturnContact; }, 'xxx');
-        op(1, 'ContactInfo', function (v) { return v.ReturnEmail; }, 'yyy');
+        op(S.title, 'ContactInfo', function (v) { return v.ReturnContact; }, 'xxx');
+        op(S.title, 'ContactInfo', function (v) { return v.ReturnEmail; }, 'yyy');
 
-        // Slide 2 - about your analytics
-        op(2, 'Fiscal Years Title', function (v) { return v.FYAnalyzed + ' Years'; });
-        op(2, 'Constituents Title', function (v) { return n0(v.TotalUniqueDonors); });
-        op(2, 'Fiscal Months Title', function (v) { return v.FYMonthRange; });
+        // About your analytics
+        op(S.about, 'Fiscal Years Title', function (v) { return v.FYAnalyzed + ' Years'; });
+        op(S.about, 'Constituents Title', function (v) { return n0(v.TotalUniqueDonors); });
+        op(S.about, 'Fiscal Months Title', function (v) { return v.FYMonthRange; });
 
-        // Slide 3 - takeaways
-        op(3, 'Client Name', function (v) { return v.ClientName; });
-        op(3, 'Takeaways Title', function (v) { return 'Takeaways from ' + fy(v.LastFY); });
-        op(3, 'Retained Donors Title', function (v) {
+        // Takeaways. The right-hand "Beyond the Totals" panel is new in 2.0 and
+        // needs inputs the upload does not carry yet, so its five BTT_ shapes
+        // are deliberately not written here.
+        op(S.takeaways, 'Client Name', function (v) { return v.ClientName; });
+        op(S.takeaways, 'Takeaways Title', function (v) { return 'Takeaways from ' + fy(v.LastFY); });
+        op(S.takeaways, 'Retained Donors Title', function (v) {
             return 'Comparison of Retained Donors ' + fy(v.LastFY - 1) + ' to ' + fy(v.LastFY);
         });
-        op(3, 'Unique Donors', function (v) { return n0(v.LYUniqueDonors); });
-        op(3, 'Total Raised', function (v) { return cur(v.LYTotalRaised); });
-        op(3, 'Retention Rate', function (v) { return pct(v.LYRetentionRate, 0); });
-        op(3, 'Top 1% Donor Revenue', function (v) { return cur(v.LYTop1PercentDonorRevenue) + ' in Revenue'; });
-        op(3, 'Small Gift Percentage', function (v) { return pct(v.LYSmallGiftPercentage, 0); });
-        op(3, '5 Year Donors', function (v) { return n0(v.Donors5Years) + ' Donors'; });
-        op(3, 'Net Donor Gain', function (v) { return n0(v.DonorsIncreased); }, 'AAA');
-        op(3, 'Donor Increase Giving', function (v) { return cur(v.IncreasedGiving); });
-        op(3, 'Net Donor Loss', function (v) { return n0(v.DonorsDecreased); }, 'AAA');
-        op(3, 'Donor Decrease Giving', function (v) { return cur(v.DecreasedGiving); });
-        op(3, 'Total Median Gift', function (v) { return cur(v.TotalMedianGift); });
+        op(S.takeaways, 'Unique Donors', function (v) { return n0(v.LYUniqueDonors); });
+        op(S.takeaways, 'Total Raised', function (v) { return cur(v.LYTotalRaised); });
+        op(S.takeaways, 'Retention Rate', function (v) { return pct(v.LYRetentionRate, 0); });
+        op(S.takeaways, 'Top 1% Donor Revenue', function (v) { return cur(v.LYTop1PercentDonorRevenue) + ' in Revenue'; });
+        op(S.takeaways, 'Small Gift Percentage', function (v) { return pct(v.LYSmallGiftPercentage, 0); });
+        op(S.takeaways, '5 Year Donors', function (v) { return n0(v.Donors5Years) + ' Donors'; });
+        op(S.takeaways, 'Net Donor Gain', function (v) { return n0(v.DonorsIncreased); }, 'AAA');
+        op(S.takeaways, 'Donor Increase Giving', function (v) { return cur(v.IncreasedGiving); });
+        op(S.takeaways, 'Net Donor Loss', function (v) { return n0(v.DonorsDecreased); }, 'AAA');
+        op(S.takeaways, 'Donor Decrease Giving', function (v) { return cur(v.DecreasedGiving); });
+        // 1.0 showed the overall median gift here. The 2.0 slide has six boxes
+        // on the left and no median among them, so it is not written. The
+        // value is still computed - TotalMedianGift - and nothing else reads
+        // it, so this is the line to restore if the box comes back.
 
-        // Slide 6 - totals above the bars, each change coloured by its sign
-        for (var i = 1; i <= 5; i++) {
-            (function (i) {
-                op(6, 'TPRYear' + i + 'Total', function (v) { return cur(v['TPRYear' + i + 'Total']); });
-                if (i === 1) return;
-                op(6, 'TPRYear' + i + 'Change', function (v) {
-                    var s = pct(v['TPRYear' + i + 'Change'], 1);
-                    // No change to report - the year before it raised nothing,
-                    // so the sheet's (this-last)/last is #DIV/0!. Leave the
-                    // shape as the template has it rather than write a lone
-                    // "+". The macro got a VBA type mismatch off the error cell
-                    // and produced no deck at all, so there is nothing to match.
-                    if (s === '') return null;
-                    return s.charAt(0) === '-' ? s : '+' + s;
-                }, null, function (v) {
-                    var s = pct(v['TPRYear' + i + 'Change'], 1);
-                    return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
-                });
-            })(i);
-        }
+        // Constituency totals above the bars, each change coloured by its sign.
+        //
+        // All three constituency slides carry the same ten shapes, and each
+        // totals only the types it charts: slide 7 all seven, slide 8 the
+        // first three of the deck's order, slide 9 the last four. So the
+        // figures are summed from the rows rather than read from one set of
+        // named values, which is also how the totals row of slide 10's table
+        // is built - the three have to agree.
+        [[S.constituency, CONSTITUENCY_ORDER],
+         [S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
+         [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            var slide = p[0], types = p[1];
+            for (var i = 1; i <= 5; i++) {
+                (function (i) {
+                    op(slide, 'TPRYear' + i + 'Total', function (v) {
+                        return cur(constituencyTotal(v, types, i - 1));
+                    });
+                    if (i === 1) return;
+                    op(slide, 'TPRYear' + i + 'Change', function (v) {
+                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        // No change to report - the year before it raised
+                        // nothing, so the sheet's (this-last)/last is #DIV/0!.
+                        // Leave the shape as the template has it rather than
+                        // write a lone "+". The macro got a VBA type mismatch
+                        // off the error cell and produced no deck at all, so
+                        // there is nothing to match.
+                        if (s === '') return null;
+                        return s.charAt(0) === '-' ? s : '+' + s;
+                    }, null, function (v) {
+                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
+                    });
+                })(i);
+            }
+        });
 
-        // Slide 7 - giving landscape
-        op(7, 'Title', function (v) { return fy(v.LastFY) + ' Giving Compared to 2024 National Landscape'; });
-        op(7, 'Client Name', function (v) { return v.ClientName; });
-        op(7, 'Client Total Giving', function (v) {
+        // Giving landscape. The national figures come out once a year and are
+        // typed into the template, so the year they describe is fixed there;
+        // only the client's own fiscal year moves.
+        op(S.landscape, 'Title', function (v) {
+            return fy(v.LastFY) + ' Giving Compared to ' + fy(v.LandscapeFY || v.LastFY) + ' National Landscape';
+        });
+        op(S.landscape, 'Client Name', function (v) { return v.ClientName; });
+        op(S.landscape, 'Client Total Giving', function (v) {
             return money2((num(v.LYTotalRaised) || 0) / 1000000) + ' Million by source of contributions';
         });
 
-        // Slide 8 - the three years in the shared legend
-        op(8, 'Year1', function (v) { return String(v.DistributionByLevelYear1); });
-        op(8, 'Year2', function (v) { return String(v.DistributionByLevelYear2); });
-        op(8, 'Year3', function (v) { return String(v.DistributionByLevelYear3); });
+        // The three years in the gift-level legend, which is copied from this
+        // slide onto the two beneath it after it has been filled.
+        op(S.giftLevelAll, 'Year1', function (v) { return String(v.DistributionByLevelYear1); });
+        op(S.giftLevelAll, 'Year2', function (v) { return String(v.DistributionByLevelYear2); });
+        op(S.giftLevelAll, 'Year3', function (v) { return String(v.DistributionByLevelYear3); });
 
-        // Slides 11-13 - donor journey. Only reached when there are six years.
-        op(11, 'Donor Journey Title', function (v) {
-            return 'Donor Journey ' + v.DonorJourneyYear0 + ' through ' + v.DonorJourneyYear5;
-        });
-        [[11, [0, 1]], [12, [2, 3]], [13, [4, 5]]].forEach(function (pair) {
-            var slide = pair[0];
-            pair[1].forEach(function (y) {
-                op(slide, 'Year' + y, function (v) { return String(v['DonorJourneyYear' + y]); });
-                op(slide, 'Year' + y + 'Totals', function (v) {
-                    return n0(v['DJYear' + y + 'Donors']) + ' Donors  |  '
-                         + cur(v['DJYear' + y + 'Median']) + ' Median Gift  |  '
-                         + n0(v['DJYear' + y + 'MG']) + ' Major Gift Donors';
-                });
-                if (y === 0) return;
-                // Year 1 has no Recovered bucket, so its tokens run one letter
-                // short of the years after it.
-                var map = y === 1
-                    ? [['AAA', 'Retained', pct], ['BBB', 'Increased', pct], ['CCC', 'StayedSame', pct],
-                       ['DDD', 'Decreased', pct], ['EEE', 'Lost', pct],
-                       ['FFF', 'IncreasedMedian', cur], ['GGG', 'StayedSameMedian', cur],
-                       ['HHH', 'DecreasedMedian', cur],
-                       ['III', 'IncreasedTotal', cur], ['JJJ', 'DecreasedTotal', 'neg'],
-                       ['KKK', 'LostTotal', 'neg']]
-                    : [['AAA', 'Retained', pct], ['BBB', 'Increased', pct], ['CCC', 'StayedSame', pct],
-                       ['DDD', 'Decreased', pct], ['EEE', 'Recovered', pct], ['FFF', 'Lost', pct],
-                       ['GGG', 'IncreasedMedian', cur], ['HHH', 'StayedSameMedian', cur],
-                       ['III', 'DecreasedMedian', cur], ['JJJ', 'RecoveredMedian', cur],
-                       ['KKK', 'IncreasedTotal', cur], ['LLL', 'DecreasedTotal', 'neg'],
-                       ['MMM', 'RecoveredTotal', cur], ['NNN', 'LostTotal', 'neg']];
-                map.forEach(function (m) {
-                    op(slide, 'Year' + y + 'Details', function (v) {
-                        var key = 'DJYear' + y + m[1], raw = v[key];
-                        if (m[2] === 'neg') {
-                            var amount = cur(-(num(raw) || 0));
-                            // The decreased-giving total is written in brackets
-                            // on Years 4 and 5 and with a minus sign on Years 1
-                            // to 3 - the same quantity, formatted two ways,
-                            // because the cells it came from on the two slides
-                            // carry different number formats. Reproduced so the
-                            // deck matches; it is the sheet that is of two minds
-                            // here, not this. Normalising it is one line, and a
-                            // decision rather than a fix.
-                            return (m[1] === 'DecreasedTotal' && y >= 4)
-                                ? '(' + amount + ')'
-                                : '-' + amount;
-                        }
-                        return m[2] === pct ? pct(raw, 0) : cur(raw);
-                    }, m[0]);
-                });
-            });
-        });
+        // The donor journey, slides 17-22, is written by journeyOps below. It
+        // shares nothing with the three slides it replaces - not the shapes,
+        // not the measure - so it is kept apart rather than folded in here.
 
-        // Slide 14 - retention, overall and by constituent type
-        op(14, 'FYBox', function (v) { return fy(v.LastFY); });
+        // Retention, overall and by constituent type
+        op(S.retention, 'FYBox', function (v) { return fy(v.LastFY); });
         [['Individual', 'Individuals', 'IndividualsChange'],
          ['FamilyFoundation', 'FamilyFoundations', 'FamilyFoundationChange'],
          ['Foundation', 'Foundations', 'FoundationsChange'],
          ['Corporation', 'Corporations', 'CorporationsChange'],
          ['Organization', 'Organizations', 'OrganizationsChange']].forEach(function (t) {
             var key = t[0], base = t[1], changeShape = t[2];
-            op(14, base + 'Label', function (v) {
+            op(S.retention, base + 'Label', function (v) {
                 return v[key + 'Retention'] === '' ? null : pct(v[key + 'Retention'], 0);
             });
-            op(14, changeShape, function (v) {
+            op(S.retention, changeShape, function (v) {
                 if (v[key + 'Retention'] === '') return null;
                 var s = pct(v[key + 'RetentionChange'], 0);
                 return s.charAt(0) === '-' ? s : '+' + s;
             });
         });
 
-        // Slide 17 - board giving. Four lines in one shape, each its own paragraph
-        // with its own emphasis, so they are written paragraph by paragraph.
-        op(17, 'FYBox', function (v) { return fy(v.LastFY); });
-        ops.push({
-            slide: 17, shape: 'Board Giving', token: null, color: null,
-            paragraphs: function (v) {
-                if (!(num(v.CurrentBoardMembers) > 0)) return null;
-                return [pct(v.ThisFYBoardPercentageofTotalGiving, 1) + ' of Total Giving',
-                        pct(v.ThisFYBoardParticipation, 0) + ' Board Participation',
-                        cur(v.ThisFYBoardGiving) + ' Total Board Giving',
-                        cur(v.ThisFYBoardMedianGift) + ' Median Board Gift'];
-            }
-        });
+        // Board giving, slide 26, is a different slide in 2.0 - cards with
+        // their own deltas and sparklines, and one figure per board member
+        // rather than a paragraph of text. Written by boardOps below.
 
-        // Slides 18-20 - event spotlights
-        [18, 19, 20].forEach(function (s) {
-            var S = 'S' + s + '_';
-            op(s, S + 'EventName', function (v) {
-                return v[S + 'EventName'] ? 'Event Spotlight | ' + v[S + 'EventName'] : null;
+        // Event spotlights
+        S.events.forEach(function (slide, i) {
+            var P = 'S' + (18 + i) + '_';
+            op(slide, P + 'EventName', function (v) {
+                return v[P + 'EventName'] ? 'Event Spotlight | ' + v[P + 'EventName'] : null;
             });
-            op(s, S + 'FYBox', function (v) { return fy(v.EndYear) + ' Findings'; });
-            op(s, S + 'AverageGift', function (v) { return cur(v[S + 'AverageGift']); });
-            op(s, S + 'RetentionRate', function (v) { return pct(v[S + 'RetentionRate'], 0); });
-            op(s, S + 'GivingOutsideEvent', function (v) { return pct(v[S + 'GivingOutsideEvent'], 0); });
-            op(s, S + 'PercentTotalGiving', function (v) { return pct(v[S + 'PercentTotalGiving'], 0); });
+            op(slide, P + 'FYBox', function (v) { return fy(v.EndYear) + ' Findings'; });
+            op(slide, P + 'AverageGift', function (v) { return cur(v[P + 'AverageGift']); });
+            op(slide, P + 'RetentionRate', function (v) { return pct(v[P + 'RetentionRate'], 0); });
+            op(slide, P + 'GivingOutsideEvent', function (v) { return pct(v[P + 'GivingOutsideEvent'], 0); });
+            op(slide, P + 'PercentTotalGiving', function (v) { return pct(v[P + 'PercentTotalGiving'], 0); });
         });
 
-        // Slide 21 - two donor spotlights in one findings box
-        op(21, 'S21_FYBox', function (v) { return fy(v.EndYear) + ' Findings'; });
+        // Two donor spotlights in one findings box
+        op(S.spotlights, 'S21_FYBox', function (v) { return fy(v.EndYear) + ' Findings'; });
         [[1, ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']], [2, ['FFF', 'GGG', 'HHH', 'III', 'JJJ']]]
             .forEach(function (pair) {
                 var n = pair[0], t = pair[1];
-                op(21, 'S21_FindingsBox', function (v) { return money0(v['S21_AverageGift' + n]); }, t[0]);
-                op(21, 'S21_FindingsBox', function (v) { return pct(v['S21_Retention' + n], 0); }, t[1]);
-                op(21, 'S21_FindingsBox', function (v) { return pct(v['S21_MultipleGifts' + n], 0); }, t[2]);
-                op(21, 'S21_FindingsBox', function (v) { return fy(v.EndYear) + ' Findings'; }, t[3]);
-                op(21, 'S21_FindingsBox', function (v) { return pct(v['S21_TotalRevenue' + n], 0); }, t[4]);
+                op(S.spotlights, 'S21_FindingsBox', function (v) { return money0(v['S21_AverageGift' + n]); }, t[0]);
+                op(S.spotlights, 'S21_FindingsBox', function (v) { return pct(v['S21_Retention' + n], 0); }, t[1]);
+                op(S.spotlights, 'S21_FindingsBox', function (v) { return pct(v['S21_MultipleGifts' + n], 0); }, t[2]);
+                // In 1.0 this token sat where a sentence wanted a fiscal year
+                // and was given "FY25 Findings", so the deck read "...gave
+                // multiple gifts in FY25 Findings." The 2.0 sentence ends at
+                // the year, which is what it always wanted.
+                op(S.spotlights, 'S21_FindingsBox', function (v) { return fy(v.EndYear); }, t[3]);
+                op(S.spotlights, 'S21_FindingsBox', function (v) { return pct(v['S21_TotalRevenue' + n], 0); }, t[4]);
             });
 
-        // Slides 22-25 - the four donor maps
-        op(22, 'Title', function (v) { return 'National Footprint of ' + fy(v.EndYear) + ' Donors'; });
-        op(23, 'Title', function (v) { return 'National Footprint of ' + fy(v.EndYear) + ' Major Gift Donors'; });
-        op(24, 'Title', function (v) { return 'Regional Footprint of ' + fy(v.EndYear) + ' Donors'; });
-        op(25, 'Title', function (v) { return 'Local Footprint of ' + fy(v.EndYear) + ' Donors'; });
+        // The four donor maps
+        op(S.maps.all, 'Title', function (v) { return 'National Footprint of ' + fy(v.EndYear) + ' Donors'; });
+        op(S.maps.major, 'Title', function (v) { return 'National Footprint of ' + fy(v.EndYear) + ' Major Gift Donors'; });
+        op(S.maps.regional, 'Title', function (v) { return 'Regional Footprint of ' + fy(v.EndYear) + ' Donors'; });
+        op(S.maps.local, 'Title', function (v) { return 'Local Footprint of ' + fy(v.EndYear) + ' Donors'; });
 
         return ops;
     }
@@ -290,7 +378,7 @@
         var c = v.charts, out = [];
         function chart(slide, shape, data) { out.push({ slide: slide, shape: shape, data: data }); }
 
-        chart(4, 'TotalRevenueandDonorChart', {
+        chart(S.revenueByFY, 'TotalRevenueandDonorChart', {
             categories: c.slide4.categories,
             series: [{ values: c.slide4.rest }, { values: c.slide4.large }, { values: c.slide4.donors }],
             fitLabels: true
@@ -302,13 +390,13 @@
             return num(c.slide4b.average[i]) || num(c.slide4b.median[i]);
         });
         var pick = function (arr) { return arr.filter(function (_, i) { return keep[i]; }); };
-        chart(4, 'AverageGiftChart', {
+        chart(S.avgMedianGift, 'AverageGiftChart', {
             categories: pick(c.slide4b.categories), series: [{ values: pick(c.slide4b.average) }]
         });
-        chart(4, 'MedianGiftChart', {
+        chart(S.avgMedianGift, 'MedianGiftChart', {
             categories: pick(c.slide4b.categories), series: [{ values: pick(c.slide4b.median) }]
         });
-        chart(5, 'TransactionsPerMonth', {
+        chart(S.transactions, 'TransactionsPerMonth', {
             categories: c.slide5.categories,
             series: c.slide5.series.map(function (s, i) {
                 return { name: String(c.slide5.years[i]), values: s };
@@ -318,18 +406,33 @@
         // out of the stack entirely. It is dropped in place, not closed up: each
         // series carries its own colour in the template, so moving the rest along
         // would repaint every constituent type below it.
-        chart(6, 'RevenuebyConstituency', {
-            categories: c.slide6.categories,
-            fitLabels: true,
-            // The small constituencies are slivers of bar; their labels come out
-            // and sit above the stack rather than across their neighbours.
-            liftLabels: true,
-            series: c.slide6.rows.map(function (r) {
-                var any = r.values.some(function (x) { return x !== '' && x !== null; });
-                return any ? { name: r.type, values: r.values } : null;
-            })
+        // The same stack three ways: every constituent type, then the three
+        // the deck calls individual giving, then the four it calls
+        // institutional. Series are matched by name, because each of the
+        // three slides orders its seven differently and a series carries its
+        // own colour - writing by position would hand Estate's revenue to
+        // Government. A type not named is dropped, which is what makes slides
+        // 8 and 9 show three and four of the seven.
+        [[S.constituency, CONSTITUENCY_ORDER],
+         [S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
+         [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            chart(p[0], 'RevenuebyConstituency', {
+                categories: c.slide6.categories,
+                byName: true,
+                fitLabels: true,
+                // The small constituencies are slivers of bar; their labels
+                // come out and sit above the stack rather than across their
+                // neighbours.
+                liftLabels: true,
+                series: c.slide6.rows.filter(function (r) {
+                    if (p[1].indexOf(r.type) < 0) return false;
+                    // A type that gave nothing in any of the five years is left
+                    // out of the stack entirely rather than plotted as zeros.
+                    return r.values.some(function (x) { return x !== '' && x !== null; });
+                }).map(function (r) { return { name: r.type, values: r.values }; })
+            });
         });
-        chart(7, 'GivingbyConstituentcy', {
+        chart(S.landscape, 'GivingbyConstituentcy', {
             categories: c.slide7.categories, series: [{ values: c.slide7.values }],
             // the ring is thin and the labels do not fit inside it
             pieLabels: 1.3
@@ -338,7 +441,7 @@
         // Slides 8-10 share one chart: every level, then the levels from the major
         // gift threshold up, then the levels below it.
         var all = c.slide8.levels, cut = c.slide8.thresholdIndex;
-        [[8, all], [9, all.slice(cut)], [10, all.slice(0, cut)]].forEach(function (p) {
+        [[S.giftLevelAll, all], [S.giftLevelMajor, all.slice(cut)], [S.giftLevelBelow, all.slice(0, cut)]].forEach(function (p) {
             if (!p[1].length) return;
             chart(p[0], 'Distribution by Gift Level', giftLevelBlock(p[1], c.slide8.years));
         });
@@ -347,7 +450,7 @@
         // filled area and a line. SetSourceData narrowed the chart to the line
         // alone, so the area series is dropped here rather than left showing the
         // template's placeholder values behind the real ones.
-        chart(14, 'RetentionRateTrend', {
+        chart(S.retention, 'RetentionRateTrend', {
             categories: c.slide14.categories,
             series: [null, { values: c.slide14.values }]
         });
@@ -368,7 +471,7 @@
             r = round(r * 100, 0) / 100;
             // No categories: the macro only wrote the value, and the two the
             // template names - Retention and Fill - are what the ring means.
-            chart(14, d[0], { series: [{ values: [r, 1 - r] }] });
+            chart(S.retention, d[0], { series: [{ values: [r, 1 - r] }] });
         });
 
         // Retention by gift level is plotted the other way round: the gift bands
@@ -386,7 +489,7 @@
             var years = c.slide15.categories, rows = c.slide15.rows;
             var aoa = [[''].concat(years)];
             rows.forEach(function (r) { aoa.push([r.label].concat(r.values)); });
-            chart(15, 'RetentionByAmount', {
+            chart(S.retentionByLevel, 'RetentionByAmount', {
                 categories: rows.map(function (r) { return r.label; }),
                 series: years.map(function (label, i) {
                     return { name: label, values: rows.map(function (r) { return r.values[i]; }) };
@@ -404,52 +507,51 @@
                 // Following the untouched December file and the source range.
             });
         })();
-        // No series names: the macro fills from column B rightwards and leaves
-        // column A alone, so the legend keeps the wording the template carries.
-        // The donor journey doughnuts. Year 1 is alone on slide 11; slide 12
-        // carries Years 2 and 3, slide 13 Years 4 and 5. Each segment is its own
-        // single-value series, in the template's order, and the whole chart was
-        // going out untouched - every segment still showing the template's even
-        // quarters and fifths.
-        if (c.journey) {
-            [[11, 1], [12, 2], [12, 3], [13, 4], [13, 5]].forEach(function (pair) {
-                var seg = c.journey[pair[1] - 1];
-                if (!seg) return;
-                chart(pair[0], 'Year' + pair[1] + 'Chart', {
-                    series: seg.map(function (value) { return { values: [value] }; })
-                });
-            });
-        }
-        chart(16, 'AnalysisofDonors', {
+        // The donor journey has no charts in 2.0 - the doughnuts became a grid
+        // of a hundred figures, which journeyOps recolours shape by shape.
+
+        chart(S.analysisOfDonors, 'AnalysisofDonors', {
             categories: c.slide16.categories,
             series: [{ values: c.slide16.newDonors }, { values: c.slide16.retained },
                      { values: c.slide16.recovered }, { values: c.slide16.total }]
         });
-        // One series, called Revenue, holding board giving in dollars - the
-        // template seeds it with 10000/25000/50000. Three were being handed
-        // over, share first, so the only one written was the share: a chart
-        // scaled in hundreds of thousands got 0.08, 0.11, 0.14 and drew three
-        // bars of nothing. The share and the participation rate are reported on
-        // this slide as text, from their own named values, not from here.
-        chart(17, 'BoardGivingChart', {
-            categories: c.slide17.categories,
-            series: [{ values: c.slide17.total }]
-        });
 
-        // The event charts start at the first year with data, not at the first
-        // column, so an event that began midway does not drag a flat line behind it.
-        [18, 19, 20].forEach(function (s) {
-            var b = c['slide' + s], from = firstFilled(b.values);
-            if (from < 0) return;
-            chart(s, 'S' + s + '_Chart', {
-                categories: b.categories.slice(from), series: [{ values: b.values.slice(from) }],
+        // Board giving's three cards each carry a sparkline behind the figure:
+        // six years, or the whole dataset where that is shorter. The figures,
+        // the change against last year and the row of people are boardOps.
+        if (c.board) {
+            [['chtTotal', c.board.total], ['chtMedian', c.board.median],
+             ['chtPctTotal', c.board.share]].forEach(function (p) {
+                chart(S.board, p[0], { categories: c.board.years, series: [{ values: p[1] }],
+                    highlightLast: true });
+            });
+        }
+
+        // Each event's five years, stacked into gift revenue and sponsorship.
+        //
+        // Matched by name, so an event with only one of the two keeps that
+        // one's colour and place in the stack rather than taking the first
+        // series' - the unmatched band is dropped, which is what the slide
+        // should show for an event that is all sponsorship or all gift.
+        //
+        // 1.0 trimmed leading empty years so a young event did not drag a flat
+        // line behind it. 2.0 shows the same five years as the rest of the
+        // deck instead, so two events can be read against each other.
+        var BAND = { gift: 'Gift Revenue', sponsorship: 'Sponsorships' };
+        S.events.forEach(function (slide, i) {
+            var b = c['slide' + (18 + i)];
+            if (!b || !b.bands || !b.bands.length) return;
+            chart(slide, 'S' + (18 + i) + '_Chart', {
+                categories: b.categories,
+                byName: true,
+                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
                 fitLabels: true
             });
         });
         (function () {
             var b = c.slide21, from = firstFilled(b.series[0].values);
             if (from < 0) return;
-            chart(21, 'S21_Chart', {
+            chart(S.spotlights, 'S21_Chart', {
                 categories: b.categories.slice(from),
                 series: b.series.map(function (s) { return { values: s.values.slice(from) }; }),
                 fitLabels: true
@@ -513,15 +615,21 @@
     function hiddenShapes(v) {
         var out = [];
         var c = v.charts;
-        c.slide4b.categories.forEach(function (_, i) {
-            if (!(num(c.slide4b.average[i]) || num(c.slide4b.median[i]))) {
-                out.push({ slide: 4, shape: 'GiftType' + (i + 1) });
-            }
+        // The labels down the side of the average and median gift bars.
+        // GiftType0 is Overall at the top, then the seven constituent types in
+        // the deck's order; the chart's own categories run the other way,
+        // bottom to top, so a category is matched to its label by name rather
+        // than by index. A type with neither an average nor a median has no
+        // bar, so its label goes.
+        c.slide4b.categories.forEach(function (name, i) {
+            if (num(c.slide4b.average[i]) || num(c.slide4b.median[i])) return;
+            var at = name === 'Overall' ? 0 : CONSTITUENCY_ORDER.indexOf(name) + 1;
+            if (at > 0 || name === 'Overall') out.push({ slide: S.avgMedianGift, shape: 'GiftType' + at });
         });
         [['Individual', 'Individuals'], ['FamilyFoundation', 'Family Foundations'],
          ['Foundation', 'Foundations'], ['Corporation', 'Corporations'],
          ['Organization', 'Organizations']].forEach(function (t) {
-            if (v[t[0] + 'Retention'] === '') out.push({ slide: 14, shape: t[1] });
+            if (v[t[0] + 'Retention'] === '') out.push({ slide: S.retention, shape: t[1] });
         });
         return out;
     }
@@ -531,8 +639,10 @@
     // one leaves the rest lined up against bars and dials that have moved. The
     // macro re-placed them from the rendered chart; here the same positions come
     // out of the template's own geometry, which needs no PowerPoint to read.
-    var GIFT_TYPE_SHAPES = ['GiftType1', 'GiftType2', 'GiftType3', 'GiftType4',
-                            'GiftType5', 'GiftType6', 'GiftType7'];
+    // Overall at the top, then the seven types: eight rows in 2.0 where 1.0
+    // had seven.
+    var GIFT_TYPE_SHAPES = ['GiftType0', 'GiftType1', 'GiftType2', 'GiftType3',
+                            'GiftType4', 'GiftType5', 'GiftType6', 'GiftType7'];
     var RETENTION_SHAPES = ['Individuals', 'Family Foundations', 'Foundations',
                             'Corporations', 'Organizations'];
 
@@ -546,7 +656,7 @@
             if (boxes[0] && boxes[1]) {
                 var step = boxes[0].y - boxes[1].y;
                 var bottom = boxes[0].y + boxes[0].cy / 2 + step / 2;
-                var shown = GIFT_TYPE_SHAPES.filter(function (n) { return !hidden['4:' + n]; });
+                var shown = GIFT_TYPE_SHAPES.filter(function (n) { return !hidden[S.avgMedianGift + ':' + n]; });
                 var band = step * GIFT_TYPE_SHAPES.length / Math.max(shown.length, 1);
                 shown.forEach(function (n, i) {
                     var b = deck.shapeBox(slide4, n);
@@ -559,7 +669,7 @@
             // them, exactly as the macro spaced them.
             var frame = deck.shapeBox(slide14, 'ChartFrame');
             var first = deck.shapeBox(slide14, RETENTION_SHAPES[0]);
-            var visible = RETENTION_SHAPES.filter(function (n) { return !hidden['14:' + n]; });
+            var visible = RETENTION_SHAPES.filter(function (n) { return !hidden[S.retention + ':' + n]; });
             if (frame && first && visible.length && visible.length < RETENTION_SHAPES.length) {
                 var spacing = frame.cx / visible.length;
                 var adj = -(first.cx / 2) - (spacing / 2);
@@ -573,17 +683,33 @@
 
     // ---- which slides come out ---------------------------------------------
     // FinishUp's rules, read off the same values rather than off the filled deck.
-    function slidesToDelete(v, opts) {
+    // The macro's own rules, and only those: a slide comes out because this
+    // client has nothing to put on it. Kept apart from the pending list so
+    // each can be read and tested on its own.
+    function slideGates(v, opts) {
         var out = [];
-        if (!v.S21_Spotlight1Name || !v.S21_Spotlight2Name) out.push(21);
-        if (!v.S20_EventName) out.push(20);
-        if (!v.S19_EventName) out.push(19);
-        if (!v.S18_EventName) out.push(18);
-        if (v.BoDCheck === 'Skip') out.push(17);
-        // The Donor Journey needs six fiscal years. With fewer, its formulas go to
-        // #REF! in the workbook, which is why these three go together.
-        if ((num(v.DataYears) || 0) < 6) out.push(13, 12, 11);
-        if (opts && opts.maps === false) out.push(25, 24, 23, 22);
+        if (!v.S21_Spotlight1Name || !v.S21_Spotlight2Name) out.push(S.spotlights);
+        if (!v.S20_EventName) out.push(S.events[2]);
+        if (!v.S19_EventName) out.push(S.events[1]);
+        if (!v.S18_EventName) out.push(S.events[0]);
+        if (v.BoDCheck === 'Skip') out.push(S.board);
+        // The journey runs a base year plus as many follow-up years as there
+        // are, up to five. A client with four years of data gets four slides
+        // and a four-stop timeline, not a deck of empty grids; with fewer than
+        // two there is no journey to show at all.
+        var years = Math.min(num(v.DataYears) || 0, S.journey.length);
+        out.push.apply(out, S.journey.slice(years < 2 ? 0 : years));
+        if (opts && opts.maps === false) out.push(S.maps.all, S.maps.major, S.maps.regional, S.maps.local);
+        return out;
+    }
+
+    // Everything that comes out of the deck: the gates above, plus anything
+    // 2.0 cannot fill yet, which goes rather than shipping the template's
+    // sample numbers. Deduplicated, since several pending slides are already
+    // on the list for their own reasons.
+    function slidesToDelete(v, opts) {
+        var out = slideGates(v, opts);
+        PENDING.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
         return out;
     }
 
@@ -602,22 +728,362 @@
     // address, say - keeps its slide, and that placeholder has to come off.
     //
     // Separate from fill() so the no-file arms can be tested without a client.
+    // ---- the donor journey --------------------------------------------------
+    // Six slides following one cohort, a hundred figures each, one figure for
+    // one per cent of it. The base year's figures are all one colour; every
+    // year after it paints them in the order of the statuses below, so the
+    // bands of colour grow and shrink as the cohort does. Advancing the slides
+    // morphs them, which is why every shape carries the same name on every
+    // slide and why none of them may be moved or renamed.
+    //
+    // Colours and wording are the deck's own build spec.
+    var JOURNEY = [
+        { name: 'Gave more',     fill: 'F99E33', count: 'E08A1E' },
+        { name: 'Gave the same', fill: '006D63', count: '006D63' },
+        { name: 'Gave less',     fill: '9FD3C8', count: '4E9C8C' },
+        { name: 'Came back',     fill: '2FB886', count: '24A374' },
+        { name: 'Lapsed',        fill: null,     count: '8C8C8C',
+          line: { color: 'C8C8C8', widthPt: 0.75 } }
+    ];
+    var JOURNEY_BASE_FILL = '006D63';
+
+    function words(n) {
+        return ['', '', 'two', 'three', 'four', 'five', 'six', 'seven',
+                'eight', 'nine', 'ten'][n] || String(n);
+    }
+    // "about one in three" and the rest, for the closing sentence.
+    function fraction(p) {
+        if (p >= 66) return 'about two in three';
+        if (p >= 50) return 'over half';
+        if (p >= 45) return 'nearly half';
+        if (p >= 30) return 'about one in three';
+        if (p >= 22) return 'about one in four';
+        if (p >= 18) return 'about one in five';
+        if (p >= 10) return 'about one in ' + words(Math.round(100 / p));
+        return 'fewer than one in ten';
+    }
+
+    // One sentence a slide, first matching rule wins. The rules are the build
+    // spec's; they read the shape of the year rather than restating the big
+    // number beside them.
+    function journeySentence(j, t) {
+        var n = j.counts.length - 1;
+        var still = function (k) { var c = j.counts[k]; return c ? c[0] + c[1] + c[2] + c[3] : 100; };
+        var S = still(t);
+
+        if (t === 0) {
+            return 'Each figure stands for 1 of every 100 of your ' + n0(j.cohort)
+                 + ' donors in ' + j.years[0] + '. Over the next ' + words(n)
+                 + ' years, watch who stays, who gives more and who comes back.';
+        }
+        var P = still(t - 1), c = j.counts[t], med = j.medians[t];
+        if (t === 1) {
+            var b = j.benchmark;
+            if (S - b >= 3) return S + ' of every 100 came back for a second year, above the national average of about ' + b + '.';
+            if (S - b <= -3) return 'Only ' + S + ' of every 100 came back for a second year, below the national average of about ' + b + '.';
+            return S + ' of every 100 came back for a second year, in line with the national average of about ' + b + '.';
+        }
+        if (t === n) {
+            var lead = 'After ' + words(n) + ' years, ' + fraction(S) + ' of the original donors are still giving';
+            var first = j.medians[1] && j.medians[1][0];
+            if (c[0] > 0 && med[0] !== null && first !== null && first !== undefined && med[0] >= 1.5 * first) {
+                return lead + (S >= 50 ? ', and ' : ', but ') + 'those who stepped up now give a '
+                     + cur(med[0]) + ' median gift, up from ' + cur(first) + ' in ' + j.years[1] + '.';
+            }
+            if (c[3] > 0) return lead + ', including ' + c[3] + ' who came back after time away.';
+            return lead + '.';
+        }
+        var maxBack = 0, maxDrop = 0;
+        for (var k = 2; k <= n; k++) {
+            if (j.counts[k][3] > maxBack) maxBack = j.counts[k][3];
+            var drop = still(k - 1) - still(k);
+            if (drop > maxDrop) maxDrop = drop;
+        }
+        if (j.lift[t] > j.loss[t]) {
+            return 'Upgrades and returning donors outweighed downgrades and lapses this year, a net gain of '
+                 + cur(j.lift[t] - j.loss[t]) + '.';
+        }
+        if (c[3] >= 3 && c[3] === maxBack) {
+            return c[3] + ' lapsed donors came back this year, the most of any year, '
+                 + (S >= P ? 'helping the group grow this year.' : 'though the group still shrank overall.');
+        }
+        if (S - P >= -2) return 'Retention is leveling off, with ' + S + ' of every 100 still giving.';
+        if (P - S === maxDrop) return 'The steepest drop since the first year: the group fell from ' + P + ' to ' + S + ' of every 100.';
+        if (c[2] - c[0] >= 3) return 'More donors scaled back (' + c[2] + ') than stepped up (' + c[0] + '), and ' + S + ' of every 100 are still giving.';
+        if (c[0] - c[2] >= 3) return 'More donors stepped up (' + c[0] + ') than scaled back (' + c[2] + '), with ' + S + ' of every 100 still giving.';
+        return 'Another ' + (P - S) + ' of every 100 stopped giving this year.';
+    }
+
+    // Split a built sentence into plain and emphasised runs.
+    //
+    // The journey's commentary and footnote are written at run time with the
+    // client's own figures in them, and the figures are what the sentence is
+    // about - how many of the hundred are still giving, what they give, which
+    // year it was. Bolding them lets the slide be read at a glance instead of
+    // word by word.
+    //
+    // Everything that is a number is emphasised: counts, money, percentages
+    // and fiscal years. Picking out one of them by hand would mean a rule per
+    // sentence, and there are a dozen sentences.
+    var FIGURE = /(\$[\d,]+(?:\.\d+)?|FY\d{2,4}|\b\d[\d,]*(?:\.\d+)?%?)/g;
+    // "1 of every 100" is the unit the whole sequence is counted in, not a
+    // finding. Bolding its digits puts weight on the one number that is the
+    // same on every slide of every deck, and drags it off the number beside
+    // it that actually moved.
+    function isUnit(sentence, m) {
+        if (m[0] === '100' && /\bevery $/.test(sentence.slice(0, m.index))) return true;
+        if (m[0] === '1' && /^ of every\b/.test(sentence.slice(m.index + 1))) return true;
+        return false;
+    }
+    function emphasise(sentence) {
+        var out = [], at = 0, m;
+        FIGURE.lastIndex = 0;
+        while ((m = FIGURE.exec(sentence)) !== null) {
+            if (isUnit(sentence, m)) continue;
+            if (m.index > at) out.push({ text: sentence.slice(at, m.index), bold: false });
+            out.push({ text: m[0], bold: true });
+            at = m.index + m[0].length;
+        }
+        if (at < sentence.length) out.push({ text: sentence.slice(at), bold: false });
+        return out.length ? out : [{ text: sentence, bold: false }];
+    }
+
+    function journeyOps(deck, parts, values) {
+        var j = values.charts && values.charts.journey;
+        var log = { text: 0, figures: 0, trimmed: 0, missing: [] };
+        if (!j) return log;
+        var n = j.counts.length - 1;
+
+        function partFor(i) { return parts[S.journey[i] - 1] || null; }
+        function write(part, name, text) {
+            if (deck.setText(part, name, text)) log.text++;
+            else log.missing.push(name);
+        }
+        function detail(part, name, text) {
+            // Two paragraphs: the status or stat name, then the line under it.
+            // Only the second is ours; the first is the template's wording.
+            if (deck.setParagraphs(part, name, [null, text])) log.text++;
+            else log.missing.push(name);
+        }
+
+        for (var t = 0; t <= n; t++) {
+            var part = partFor(t);
+            if (!part) continue;
+
+            write(part, '!!Title', 'Donor Behavior ' + j.years[0] + ' through ' + j.years[n]);
+            for (var i = 0; i < S.journey.length; i++) {
+                if (i <= n) write(part, '!!YearLbl' + i, j.years[i]);
+                // A client with four years gets a four-stop timeline rather
+                // than two stray dots past the end of their data.
+                else {
+                    if (deck.removeShape(part, '!!YearLbl' + i)) log.trimmed++;
+                    if (deck.removeShape(part, '!!YearDot' + i)) log.trimmed++;
+                }
+            }
+            if (deck.setRuns(part, '!!Commentary', emphasise(journeySentence(j, t)))) log.text++;
+            else log.missing.push('!!Commentary');
+
+            if (t === 0) {
+                write(part, '!!StatVal0', n0(j.cohort));
+                detail(part, '!!StatLbl0', 'In ' + j.years[0]);
+                write(part, '!!StatVal1', cur(j.baseTotal));
+                detail(part, '!!StatLbl1', cur(j.cohort ? j.baseTotal / j.cohort : 0) + ' average gift');
+                write(part, '!!StatVal2', cur(j.baseMedian));
+                detail(part, '!!StatLbl2', 'Half gave ' + cur(j.baseMedian) + ' or more');
+                write(part, '!!StatVal3', n0(j.baseMajor));
+                detail(part, '!!StatLbl3', pct(j.cohort ? j.baseMajor / j.cohort : 0, 0) + ' of all donors');
+            } else {
+                var c = j.counts[t], med = j.medians[t];
+                var still = c[0] + c[1] + c[2] + c[3];
+                write(part, '!!BigNum', String(still));
+                write(part, '!!BigLbl', 'of every 100 still giving');
+                var foot = 'Each figure represents about 1% of the ' + n0(j.cohort)
+                    + ' donors who gave in ' + j.years[0] + '. ' + n0(j.donors[t])
+                    + ' gave in ' + j.years[t] + '.';
+                if (deck.setRuns(part, '!!Footnote', emphasise(foot))) log.text++;
+                else log.missing.push('!!Footnote');
+                for (var s = 0; s < JOURNEY.length; s++) {
+                    // The first follow-up year has no Came Back row - nobody
+                    // can return from a lapse that cannot have happened yet -
+                    // and the slide is built without it.
+                    if (t === 1 && s === 3) continue;
+                    write(part, '!!Cnt' + s, String(c[s]));
+                    detail(part, '!!Lbl' + s, s === 4 ? 'No gift this year'
+                        : (c[s] === 0 || med[s] === null ? 'None this year' : cur(med[s]) + ' median gift'));
+                }
+            }
+
+            // The grid. Figures are filled in status order and stand for a
+            // share of the cohort rather than for particular donors, so the
+            // first c[0] are the ones who gave more, the next c[1] gave the
+            // same, and so on. Morph recolours them in place between slides.
+            var edges = [], run = 0;
+            for (var e = 0; e < JOURNEY.length; e++) { run += t === 0 ? 0 : j.counts[t][e]; edges.push(run); }
+            for (var f = 1; f <= 100; f++) {
+                var status = 4;
+                if (t === 0) status = -1;
+                else for (var g = 0; g < 4; g++) { if (f <= edges[g]) { status = g; break; } }
+                var spec = status < 0 ? { fill: JOURNEY_BASE_FILL, line: null } : JOURNEY[status];
+                var nm = '!!Fig' + (f < 10 ? '00' : f < 100 ? '0' : '') + f;
+                if (deck.setShapeFill(part, nm + 'h', spec.fill, spec.line || null)
+                    && deck.setShapeFill(part, nm + 'b', spec.fill, spec.line || null)) log.figures++;
+                else log.missing.push(nm);
+            }
+        }
+        return log;
+    }
+
+    // ---- board giving -------------------------------------------------------
+    // Three cards with a figure, a change against last year and six years of
+    // sparkline, and a row of people - one per board member, the ones who gave
+    // filled in and the ones who did not drawn as an outline.
+    //
+    // The template is built for a board of eighteen, twelve to a row. A real
+    // board is whatever the client typed, so the figures are added, removed,
+    // moved and shrunk to match it. One per member rather than a percentage
+    // bar: "16 of 18" is a room, and a room is the point.
+    var BOARD_FILL = 'C5DC24';
+    var BOARD_TEMPLATE_FIGURES = 18;
+    var BOARD_PER_ROW = 12;
+
+    function boardDelta(now, prior) {
+        if (prior === null || prior === undefined || prior === '' || !num(prior)) return null;
+        var change = (num(now) - num(prior)) / Math.abs(num(prior));
+        var shown = round(change * 100, 0);
+        if (shown === 0) return { text: 'Flat', up: null };
+        return { text: (shown > 0 ? '▲ ' : '▼ ') + Math.abs(shown) + '%', up: shown > 0 };
+    }
+
+    function boardOps(deck, parts, values) {
+        var log = { text: 0, figures: 0, added: 0, removed: 0, missing: [] };
+        var part = parts[S.board - 1];
+        var b = values.charts && values.charts.board;
+        if (!part || !b) return log;
+
+        function write(name, text) {
+            if (text === null) return;
+            if (deck.setText(part, name, text)) log.text++;
+            else log.missing.push(name);
+        }
+        var last = b.years.length - 1;
+        write('Text Placeholder 4', fy(values.LastFY) + ' Board Giving');
+
+        [['Total', cur(b.total[last]), b.total],
+         ['Median', cur(b.median[last]), b.median],
+         ['PctTotal', pct(b.share[last], 1), b.share]].forEach(function (card) {
+            write('txt' + card[0], card[1]);
+            var d = boardDelta(card[2][last], card[2][last - 1]);
+            write('txt' + card[0] + 'Delta', d === null ? null
+                : d.text + ' vs. ' + b.years[last - 1]);
+        });
+
+        write('txtParticipation', pct(b.participation, 0));
+        write('txtParticipationDetail', n0(b.gave) + ' of ' + n0(b.size)
+            + ' board member' + (b.size === 1 ? '' : 's') + ' gave');
+
+        // One figure per board member. Twelve to a row while they fit the
+        // card at the size the template draws them; past two full rows they
+        // are packed tighter and drawn smaller, which is the only way a board
+        // of forty stays one-to-one inside the same panel.
+        var n = b.size;
+        if (n > 0) {
+            var first = deck.shapeBox(part, 'pplHead01');
+            var firstBody = deck.shapeBox(part, 'pplBody01');
+            var second = deck.shapeBox(part, 'pplHead02');
+            var row2 = deck.shapeBox(part, 'pplHead13');
+            if (first && firstBody && second && row2) {
+                var step = second.x - first.x;
+                var rowStep = row2.y - first.y;
+                var rows = n <= BOARD_PER_ROW ? 1 : 2;
+                var cols = Math.ceil(n / rows);
+                var scale = cols <= BOARD_PER_ROW ? 1 : BOARD_PER_ROW / cols;
+                var dx = step * scale;
+
+                var name = function (kind, i) { return 'ppl' + kind + (i < 10 ? '0' : '') + i; };
+                // Grow the row by cloning the first figure, which carries the
+                // geometry and styling the rest are copies of anyway.
+                for (var add = BOARD_TEMPLATE_FIGURES + 1; add <= n; add++) {
+                    ['Head', 'Body'].forEach(function (kind) {
+                        if (!deck.copyShape(part, part, name(kind, 1))) return;
+                        if (deck.renameShapeAt(part, name(kind, 1), 1, name(kind, add))) log.added++;
+                    });
+                }
+                for (var cut = n + 1; cut <= BOARD_TEMPLATE_FIGURES; cut++) {
+                    ['Head', 'Body'].forEach(function (kind) {
+                        if (deck.removeShape(part, name(kind, cut))) log.removed++;
+                    });
+                }
+
+                for (var i = 1; i <= n; i++) {
+                    var r = Math.floor((i - 1) / cols), c = (i - 1) % cols;
+                    var x = first.x + c * dx, y = first.y + r * rowStep;
+                    deck.setShapeBox(part, name('Head', i),
+                        { x: x, y: y, cx: first.cx * scale, cy: first.cy * scale });
+                    deck.setShapeBox(part, name('Body', i), {
+                        x: x + (firstBody.x - first.x) * scale,
+                        y: y + (firstBody.y - first.y) * scale,
+                        cx: firstBody.cx * scale, cy: firstBody.cy * scale
+                    });
+                    var gave = i <= b.gave;
+                    ['Head', 'Body'].forEach(function (kind) {
+                        deck.setShapeFill(part, name(kind, i),
+                            gave ? BOARD_FILL : null,
+                            gave ? null : { color: BOARD_FILL, widthPt: 1 });
+                    });
+                    log.figures++;
+                }
+            }
+        }
+        return log;
+    }
+
+    // ---- tables -------------------------------------------------------------
+    // Slide 10 restates the constituency chart as a table: a header of fiscal
+    // years, one row per constituent type in the deck's own order, and a
+    // totals row. The rule across its middle separates the three types slide 8
+    // charts from the four on slide 9, so the order is not decorative.
+    //
+    // The first column is left alone - the type names and "Totals" are the
+    // template's, and a type with nothing to show keeps its row rather than
+    // closing the gap, the same reasoning as the empty gift levels.
+    function tableOps(v) {
+        var c = v.charts;
+        if (!c || !c.slide6) return [];
+        var years = c.slide6.categories;
+        var byType = Object.create(null);
+        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values; });
+
+        var rows = [[undefined].concat(years)];
+        CONSTITUENCY_ORDER.forEach(function (type) {
+            var vals = byType[type] || [];
+            rows.push([undefined].concat(years.map(function (_, i) {
+                return vals[i] === '' || vals[i] === null || vals[i] === undefined
+                    ? '' : cur(vals[i]);
+            })));
+        });
+        rows.push([undefined].concat(years.map(function (_, i) {
+            return cur(v['TPRYear' + (i + 1) + 'Total']);
+        })));
+
+        return [{ slide: S.constituencyTable, shape: 'Table 17', rows: rows }];
+    }
+
     function imageOps(deck, parts, opts) {
         opts = opts || {};
         var out = { images: 0, logoRemoved: false, mapsRemoved: 0 };
         function partFor(n) { return parts[n - 1] || null; }
 
-        if (partFor(1)) {
+        if (partFor(S.title)) {
             if (opts.logo && opts.logo.bytes) {
-                if (deck.replaceImage(partFor(1), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) out.images++;
-            } else if (deck.removeShape(partFor(1), 'ClientLogo')) {
+                if (deck.replaceImage(partFor(S.title), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) out.images++;
+            } else if (deck.removeShape(partFor(S.title), 'ClientLogo')) {
                 out.logoRemoved = true;
             }
         }
 
         var maps = opts.maps || {};
-        [[22, 'AllDonors', maps.all], [23, 'MajorDonors', maps.major],
-         [24, 'RegionalDonors', maps.regional], [25, 'LocalDonors', maps.local]]
+        [[S.maps.all, 'AllDonors', maps.all], [S.maps.major, 'MajorDonors', maps.major],
+         [S.maps.regional, 'RegionalDonors', maps.regional], [S.maps.local, 'LocalDonors', maps.local]]
             .forEach(function (m) {
                 if (!partFor(m[0])) return;
                 if (m[2]) {
@@ -642,7 +1108,7 @@
 
         textOps().forEach(function (o) {
             var part = partFor(o.slide);
-            if (!part) return;
+            if (!part || pending(o.slide)) return;
             var s = (o.paragraphs || o.text)(values, opts);
             if (s === null || s === undefined) { log.skipped++; return; }
             var ok = o.paragraphs ? deck.setParagraphs(part, o.shape, s)
@@ -656,20 +1122,24 @@
             }
         });
 
-        // Slides 9 and 10 carry nothing but a title: the gift-level chart and its
-        // legend are copied over from slide 8, as the macro did with a clipboard
-        // paste, before each copy is given its own slice of the data.
-        ['Distribution by Gift Level', 'Legend'].forEach(function (name) {
-            [9, 10].forEach(function (n) {
-                if (!partFor(n)) return;
-                if (deck.copyShape(partFor(8), partFor(n), name)) log.copied = (log.copied || 0) + 1;
-                else log.missing.push(n + ':' + name + ' (copy)');
+        // The two gift-level slides beneath the first carry nothing but a
+        // title: the chart and its legend are copied over from the first, as
+        // the macro did with a clipboard paste, before each copy is given its
+        // own slice of the data. The legend carries the three year labels with
+        // it, which is why they are written on the first slide before this.
+        if (!pending(S.giftLevelAll)) {
+            ['Distribution by Gift Level', 'Legend'].forEach(function (name) {
+                [S.giftLevelMajor, S.giftLevelBelow].forEach(function (n) {
+                    if (!partFor(n) || pending(n)) return;
+                    if (deck.copyShape(partFor(S.giftLevelAll), partFor(n), name)) log.copied = (log.copied || 0) + 1;
+                    else log.missing.push(n + ':' + name + ' (copy)');
+                });
             });
-        });
+        }
 
         chartOps(values).forEach(function (o) {
             var part = partFor(o.slide);
-            if (!part) return;
+            if (!part || pending(o.slide)) return;
             var cp = deck.chartPartFor(part, o.shape);
             if (!cp) { log.missing.push(o.slide + ':' + o.shape + ' (chart)'); return; }
             if (deck.setChartData(cp, o.data)) log.charts++;
@@ -697,13 +1167,37 @@
             }
         });
 
+        if (!pending(S.journey[0])) {
+            var jl = journeyOps(deck, parts, values);
+            if (jl.text) log.journeyText = jl.text;
+            if (jl.figures) log.journeyFigures = jl.figures;
+            if (jl.trimmed) log.journeyTrimmed = jl.trimmed;
+            jl.missing.forEach(function (m) { log.missing.push(S.journey[0] + '+:' + m); });
+        }
+
+        if (!pending(S.board)) {
+            var bl = boardOps(deck, parts, values);
+            if (bl.text) log.boardText = bl.text;
+            if (bl.figures) log.boardFigures = bl.figures;
+            if (bl.added || bl.removed) log.boardResized = (bl.added || 0) + (bl.removed || 0);
+            bl.missing.forEach(function (m) { log.missing.push(S.board + ':' + m); });
+        }
+
+        tableOps(values).forEach(function (o) {
+            var part = partFor(o.slide);
+            if (!part || pending(o.slide)) return;
+            if (deck.setTableText(part, o.shape, o.rows)) log.tables = (log.tables || 0) + 1;
+            else log.missing.push(o.slide + ':' + o.shape + ' (table)');
+        });
+
         var hidden = {};
         hiddenShapes(values).forEach(function (h) {
+            if (pending(h.slide)) return;
             var part = partFor(h.slide);
             hidden[h.slide + ':' + h.shape] = true;
             if (part && deck.hideShape(part, h.shape)) log.hidden = (log.hidden || 0) + 1;
         });
-        log.moved = reflow(deck, partFor(4), partFor(14), hidden);
+        log.moved = reflow(deck, partFor(S.avgMedianGift), partFor(S.retention), hidden);
 
         if (opts.images !== false) {
             var img = imageOps(deck, parts, opts);
@@ -712,11 +1206,20 @@
             if (img.mapsRemoved) log.mapsRemoved = img.mapsRemoved;
         }
 
+        PENDING_SHAPES.forEach(function (s) {
+            if (pending(s.slide)) return;      // the whole slide is going anyway
+            var part = partFor(s.slide);
+            if (part && deck.removeShape(part, s.shape)) log.pendingRemoved = (log.pendingRemoved || 0) + 1;
+        });
+
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
         return log;
     }
 
     return { fill: fill, textOps: textOps, chartOps: chartOps, hiddenShapes: hiddenShapes,
-             slidesToDelete: slidesToDelete, imageOps: imageOps,
+             slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
+             tableOps: tableOps,
+             slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
+             journeyOps: journeyOps, journeySentence: journeySentence, emphasise: emphasise, boardOps: boardOps,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

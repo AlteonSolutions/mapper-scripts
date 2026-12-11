@@ -21,7 +21,7 @@ const { Deck } = DeckMod;
 const Fill = require(path.join(ROOT, 'alford_deck_fill'));
 const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
-const TEMPLATE = path.join(ROOT, 'templates/alford/Alford_Analytics_Deck.pptx');
+const TEMPLATE = path.join(ROOT, 'templates/alford/Alford_Analytics_Deck_2.0.pptx');
 
 let pass = 0, fail = 0;
 function check(name, got, want) {
@@ -33,54 +33,88 @@ function check(name, got, want) {
 // ---------------------------------------------------------------- slide gates
 // FinishUp lines 2851-2873. Each gate is checked alone, then all together.
 console.log('\nslide deletion (FinishUp)');
+const SL = Fill.slides;
 const base = {
   S21_Spotlight1Name: 'A', S21_Spotlight2Name: 'B',
   S18_EventName: 'E1', S19_EventName: 'E2', S20_EventName: 'E3',
   BoDCheck: '', DataYears: 10,
 };
+// slideGates is the macro's rules on their own. slidesToDelete adds every
+// slide 2.0 cannot fill yet, which would mask most of these - the event and
+// journey slides are on that list for now - so the gates are asked directly.
 const gate = (over, maps) =>
-  Fill.slidesToDelete(Object.assign({}, base, over), maps === undefined ? {} : { maps: maps })
+  Fill.slideGates(Object.assign({}, base, over), maps === undefined ? {} : { maps: maps })
     .slice().sort((a, b) => a - b);
 
 check('nothing missing',            gate({}), []);
-check('no maps -> 22,23,24,25',     gate({}, false), [22, 23, 24, 25]);
-check('spotlight 1 blank -> 21',    gate({ S21_Spotlight1Name: '' }), [21]);
-check('spotlight 2 blank -> 21',    gate({ S21_Spotlight2Name: '' }), [21]);
-check('event 3 blank -> 20',        gate({ S20_EventName: '' }), [20]);
-check('event 2 blank -> 19',        gate({ S19_EventName: '' }), [19]);
-check('event 1 blank -> 18',        gate({ S18_EventName: '' }), [18]);
-check('BoDCheck Skip -> 17',        gate({ BoDCheck: 'Skip' }), [17]);
-check('5 years -> 11,12,13',        gate({ DataYears: 5 }), [11, 12, 13]);
-check('6 years -> journey stays',   gate({ DataYears: 6 }), []);
+check('no maps -> the four map slides', gate({}, false),
+  [SL.maps.all, SL.maps.major, SL.maps.regional, SL.maps.local].sort((a, b) => a - b));
+check('spotlight 1 blank -> spotlights go', gate({ S21_Spotlight1Name: '' }), [SL.spotlights]);
+check('spotlight 2 blank -> spotlights go', gate({ S21_Spotlight2Name: '' }), [SL.spotlights]);
+check('event 3 blank -> third event goes', gate({ S20_EventName: '' }), [SL.events[2]]);
+check('event 2 blank -> second event goes', gate({ S19_EventName: '' }), [SL.events[1]]);
+check('event 1 blank -> first event goes', gate({ S18_EventName: '' }), [SL.events[0]]);
+check('BoDCheck Skip -> board goes', gate({ BoDCheck: 'Skip' }), [SL.board]);
+// The journey runs a base year plus as many follow-ups as there are.
+check('5 years -> the sixth journey slide goes', gate({ DataYears: 5 }), [SL.journey[5]]);
+check('3 years -> the last three go', gate({ DataYears: 3 }), SL.journey.slice(3));
+check('1 year -> no journey at all', gate({ DataYears: 1 }), SL.journey.slice());
+check('6 years -> journey stays', gate({ DataYears: 6 }), []);
 check('everything missing', gate({
   S21_Spotlight1Name: '', S21_Spotlight2Name: '', S18_EventName: '',
   S19_EventName: '', S20_EventName: '', BoDCheck: 'Skip', DataYears: 3,
-}, false), [11, 12, 13, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+}, false), [].concat(SL.journey.slice(3), [SL.board], SL.events, [SL.spotlights],
+  [SL.maps.all, SL.maps.major, SL.maps.regional, SL.maps.local]).sort((a, b) => a - b));
 
 // ------------------------------------------------------------- hidden shapes
 // GeneratePPT lines 1966-1971 (GiftType) and 2372-2479 (retention dials).
 console.log('\nhidden shapes (GeneratePPT)');
 const TYPES = ['Individual', 'FamilyFoundation', 'Foundation', 'Corporation', 'Organization'];
-function hiddenFor(avg, med, blankTypes) {
-  const v = { charts: { slide4b: { categories: new Array(7).fill(''), average: avg, median: med } } };
+
+// The average and median gift chart plots bottom to top, so its categories
+// run the reverse of the labels down the side of the slide, with Overall last
+// and GiftType0 at the top. Giving the rows their real names is the point:
+// a label is matched to a bar by name, not by position, because the two run
+// in opposite directions.
+const ROWS = Fill.constituencyOrder.slice().reverse().concat(['Overall']);
+const LABEL = { Overall: 'GiftType0' };
+Fill.constituencyOrder.forEach((t, i) => { LABEL[t] = 'GiftType' + (i + 1); });
+
+// silent: the rows with neither an average nor a median. blankTypes: the
+// constituent types with no retention rate.
+function hiddenFor(silent, blankTypes, opts) {
+  const o = opts || {};
+  const value = t => (silent || []).indexOf(t) < 0 ? 1 : (o.zero === 'blank' ? '' : 0);
+  const v = {
+    charts: {
+      slide4b: {
+        categories: ROWS.slice(),
+        average: ROWS.map(t => (o.averageOnly || []).indexOf(t) >= 0 ? 5 : value(t)),
+        median: ROWS.map(t => (o.averageOnly || []).indexOf(t) >= 0 ? 0 : value(t)),
+      },
+    },
+  };
   TYPES.forEach(t => { v[t + 'Retention'] = (blankTypes || []).indexOf(t) < 0 ? 0.4 : ''; });
   return Fill.hiddenShapes(v).map(h => h.slide + ':' + h.shape);
 }
-const seven = n => new Array(7).fill(n);
-check('all gift types give -> none hidden', hiddenFor(seven(100), seven(50)), []);
-check('type 3 silent -> GiftType3 hidden',
-  hiddenFor([1, 1, 0, 1, 1, 1, 1], [1, 1, 0, 1, 1, 1, 1]), ['4:GiftType3']);
-check('average alone keeps the label',
-  hiddenFor([0, 0, 5, 0, 0, 0, 0], seven(0)), ['4:GiftType1', '4:GiftType2',
-    '4:GiftType4', '4:GiftType5', '4:GiftType6', '4:GiftType7']);
-check('blank cells count as silent',
-  hiddenFor(['', 1, 1, 1, 1, 1, 1], ['', 1, 1, 1, 1, 1, 1]), ['4:GiftType1']);
+const labels = names => names.map(n => SL.avgMedianGift + ':' + LABEL[n]);
+
+check('every row gives -> none hidden', hiddenFor([]), []);
+check('one type silent -> its own label hidden, by name not position',
+  hiddenFor(['Corporation']), labels(['Corporation']));
+check('Overall silent -> GiftType0 hidden', hiddenFor(['Overall']), labels(['Overall']));
+check('an average with no median still keeps the label',
+  hiddenFor(ROWS, null, { averageOnly: ['Estate'] }),
+  labels(ROWS.filter(t => t !== 'Estate')));
+check('a blank cell counts as silent, same as a zero',
+  hiddenFor(['Government'], null, { zero: 'blank' }), labels(['Government']));
 check('no corporations -> dial hidden',
-  hiddenFor(seven(1), seven(1), ['Corporation']), ['14:Corporations']);
+  hiddenFor([], ['Corporation']), [SL.retention + ':Corporations']);
 check('only individuals -> four dials hidden',
-  hiddenFor(seven(1), seven(1), ['FamilyFoundation', 'Foundation', 'Corporation', 'Organization']),
-  ['14:Family Foundations', '14:Foundations', '14:Corporations', '14:Organizations']);
-check('a zero rate is not a blank one', hiddenFor(seven(1), seven(1), []), []);
+  hiddenFor([], ['FamilyFoundation', 'Foundation', 'Corporation', 'Organization']),
+  ['Family Foundations', 'Foundations', 'Corporations', 'Organizations']
+    .map(n => SL.retention + ':' + n));
+check('a zero rate is not a blank one', hiddenFor([], []), []);
 
 // ------------------------------------------------------- event name selection
 // LoadEventData lines 843-851: a Scripting.Dictionary with CompareMode = 1, so
@@ -118,6 +152,21 @@ check('spotlight casing folds too',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'legacy circle'])[1], ['Legacy Circle', '']);
 check('two distinct spotlights',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'Founders'])[1], ['Legacy Circle', 'Founders']);
+
+// ----------------------------------------------- the shared constituency order
+// The deck's own order of constituent types runs down slide 10's table, down
+// the labels beside the average and median gift bars, and splits slides 8 and
+// 9 at its third entry. Both modules name it - the compute to bucket by it,
+// the fill map to address shapes by it - and a deck where the two disagree
+// would put one type's money under another's label.
+console.log('\nconstituency order');
+{
+  const a = require(path.join(ROOT, 'alford_ppt_compute'))._internals.constituencyOrder;
+  const b = Fill.constituencyOrder;
+  check('compute and the fill map name the same order', b, a);
+  check('the private types are its first three',
+    require(path.join(ROOT, 'alford_ppt_compute'))._internals.privateTypes, a.slice(0, 3));
+}
 
 // ------------------------------------------------------- slot order and slots
 // presentInOrder decides which names fill slides 18 to 20 and which fill the
@@ -213,6 +262,55 @@ check('the four figures are not the same for both spotlights',
    spot.S21_MultipleGifts1 === spot.S21_MultipleGifts2,
    spot.S21_TotalRevenue1 === spot.S21_TotalRevenue2], [false, false, false, false]);
 
+// ------------------------------------------ event revenue, gift vs sponsorship
+// Each event spotlight stacks two bands. An event with only one of them shows
+// only that one, and keeps its own colour by being matched to the chart series
+// by name rather than by position.
+console.log('\nevent revenue bands');
+function eventBands(rows, opts) {
+  const gift = {
+    columns: ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift FY', 'Gift Month',
+              'Event', 'Spotlights', 'Gift Source', 'National Breakdown', 'Gift Type']
+      .concat((opts || {}).noKindColumn ? [] : ['Event Revenue Type']),
+    rows: rows.map((r, i) => ['C' + i, 45000, r[1], r[2], 7, r[0], '', 'Event', 'Individuals', 'Cash']
+      .concat((opts || {}).noKindColumn ? [] : [r[3]])),
+  };
+  const cons = {
+    columns: ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
+              'Board Member?', 'Deceased?', 'Street Address', 'City', 'State', 'Zip Code',
+              'First Gift Date FY', 'Total Giving', '2025', '2026'],
+    rows: rows.map((r, i) => ['C' + i, 'N' + i, 'Individual', '', '', '', '', '', '', '',
+                              2025, r[1], r[2] === 2025 ? r[1] : 0, r[2] === 2026 ? r[1] : 0]),
+  };
+  const v = compute(gift, cons, { fyStartMonth: 'July', threshold: 10000 });
+  return v.charts.slide18;
+}
+
+let b = eventBands([['Gala', 100, 2026, 'Gift'], ['Gala', 400, 2026, 'Sponsorship']]);
+check('both kinds -> both bands, in stack order', b.bands, ['gift', 'sponsorship']);
+check('each band holds its own money',
+  [b.gift[b.gift.length - 1], b.sponsorship[b.sponsorship.length - 1]], [100, 400]);
+
+b = eventBands([['Gala', 100, 2026, 'Gift']]);
+check('gift only -> one band', b.bands, ['gift']);
+
+b = eventBands([['Gala', 400, 2026, 'Sponsorship']]);
+check('sponsorship only -> the sponsorship band, not the first one', b.bands, ['sponsorship']);
+check('sponsorship only still carries its money', b.sponsorship[b.sponsorship.length - 1], 400);
+
+b = eventBands([['Gala', 100, 2026, '']], { noKindColumn: true });
+check('a file with no such column charts as gift revenue', b.bands, ['gift']);
+check('and keeps the money rather than losing it', b.gift[b.gift.length - 1], 100);
+
+// The column is written for every client now and only filled in on the runs
+// that asked, so an empty one has to fall back the same way a missing one does.
+b = eventBands([['Gala', 100, 2026, '']]);
+check('an empty column charts as gift revenue too', b.bands, ['gift']);
+check('and keeps its money as well', b.gift[b.gift.length - 1], 100);
+
+check('five years of categories, the same five as the rest of the deck',
+  eventBands([['Gala', 100, 2026, 'Gift']]).categories.length, 5);
+
 // --------------------------------------------------------- images on the deck
 // ReplaceImage lines 2913-2918: no file for a picture means the picture is
 // deleted, not left showing whatever the template put there.
@@ -226,7 +324,7 @@ if (!fs.existsSync(TEMPLATE)) {
     'base64');
   const values = Object.assign({}, base, {
     charts: {
-      slide4b: { categories: seven(''), average: seven(1), median: seven(1) },
+      slide4b: { categories: ROWS.slice(), average: ROWS.map(() => 1), median: ROWS.map(() => 1) },
       slide4: { categories: [], rest: [], large: [], donors: [] },
     },
   });
@@ -244,18 +342,18 @@ if (!fs.existsSync(TEMPLATE)) {
     const log = Fill.imageOps(deck, parts, opts);
     return {
       log: log,
-      logo: has(deck, parts, 1, 'ClientLogo'),
-      maps: [has(deck, parts, 22, 'AllDonors'), has(deck, parts, 23, 'MajorDonors'),
-             has(deck, parts, 24, 'RegionalDonors'), has(deck, parts, 25, 'LocalDonors')],
+      logo: has(deck, parts, SL.title, 'ClientLogo'),
+      maps: [has(deck, parts, SL.maps.all, 'AllDonors'), has(deck, parts, SL.maps.major, 'MajorDonors'),
+             has(deck, parts, SL.maps.regional, 'RegionalDonors'), has(deck, parts, SL.maps.local, 'LocalDonors')],
     };
   }
 
-  const all = { all: PNG, major: PNG, regional: PNG, local: PNG };
-  let r = imagePass({ logo: { bytes: PNG, ext: 'png' }, maps: all });
+  const every = { all: PNG, major: PNG, regional: PNG, local: PNG };
+  let r = imagePass({ logo: { bytes: PNG, ext: 'png' }, maps: every });
   check('logo supplied -> ClientLogo kept', r.logo, true);
   check('four maps supplied -> four kept', r.maps, [true, true, true, true]);
 
-  r = imagePass({ maps: all });
+  r = imagePass({ maps: every });
   check('no logo -> ClientLogo deleted', r.logo, false);
   check('no logo -> maps untouched', r.maps, [true, true, true, true]);
 

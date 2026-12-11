@@ -27,6 +27,27 @@
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
                   'July', 'August', 'September', 'October', 'November', 'December'];
 
+    // ---- the national figures, updated once a year --------------------------
+    // Both of these describe the sector rather than the client, come out once a
+    // year, and are read off a published source. They are kept together so the
+    // yearly update is one place rather than a hunt.
+    //
+    // When these change, the slides that carry the same figures as artwork
+    // change with them: the National Landscape image, and the line under the
+    // retention dials that reads "Retention Rate National Average: 45.3% per
+    // the Fundraising Effectiveness Project (AFP Global & GivingTuesday)".
+    // Those are typed into the template, so this and the deck have to be
+    // stepped together or the deck will quietly disagree with itself.
+    var NATIONAL = {
+        // The fiscal year the Giving USA breakdown on the landscape slides
+        // describes. The client's own year is whatever their data says; this
+        // one is fixed until the next report.
+        landscapeFY: 2025,
+        // Fundraising Effectiveness Project, AFP Global and GivingTuesday.
+        // The donor journey quotes it rounded, as "about 45".
+        retentionBenchmark: 45.3
+    };
+
     // ---- small helpers over a {columns, rows} table ------------------------
     function Table(columns, rows) {
         this.columns = columns || [];
@@ -177,6 +198,8 @@
         out.ReturnContact = params.returnContact || '';
         out.ReturnEmail = params.returnEmail || '';
         out.MajorContributionThreshold = params.threshold === undefined ? '' : params.threshold;
+        out.LandscapeFY = NATIONAL.landscapeFY;
+        out.RetentionBenchmark = NATIONAL.retentionBenchmark;
         out.CurrentBoardMembers = params.boardMemberNumber === undefined ? '' : params.boardMemberNumber;
 
         // TEXT(DATE(EndYear, FYStartMonthNumber, 1),"mmmm") & " - " & the month before.
@@ -545,6 +568,15 @@
                 out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes')]));
             })(y);
         }
+        // NOT CURRENTLY READ BY THE DECK. Analytics 2.0 replaced the three
+        // donor journey slides with six that measure something else: each year
+        // partitions the base cohort into five statuses summing to exactly
+        // 100, where these are shares of the Year 0 count that can and do
+        // exceed 100%. Kept because the new measure is built from the same
+        // retention column and the same cohort, and because the figures below
+        // are still the ones the old decks carry; it goes when the 2.0 journey
+        // lands.
+        //
         // Years 1 to 5 of the journey, every one of them measured against the
         // Year 0 cohort.
         //
@@ -653,11 +685,51 @@
     // fill sideways.
     var CONSTITUENT_TYPES = ['Individual', 'Organization', 'Government', 'Foundation',
                              'Estate', 'Family Foundation', 'Corporation'];
-    // Slide 4's second chart lists the same types in a different order; the shapes
-    // on the slide are labelled in this one, so it is not interchangeable.
-    var GIFT_TYPE_ORDER = ['Individual', 'Organization', 'Corporation', 'Foundation',
-                           'Family Foundation', 'Estate', 'Government'];
     var LANDSCAPE = ['Individuals', 'Foundations', 'Bequests', 'Corporations'];
+
+    // The order Analytics 2.0 lists constituent types in, which is not the
+    // order the workbook holds them. It runs down the constituency table, down
+    // the labels beside the average and median gift bars, and the first three
+    // against the last four are the two slides either side of the table's
+    // rule. alford_deck_fill names the same list for the shapes it addresses;
+    // test/alford/branches.js checks the two still agree.
+    var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
+                              'Foundation', 'Corporation', 'Organization', 'Government'];
+
+    // Giving by a person rather than an institution: the first three of the
+    // order above. The gift-level distributions are about how much people
+    // give, so a corporate cheque sitting in the same band as a major donor's
+    // legacy would read as the same behaviour when it is not.
+    var PRIVATE_TYPES = CONSTITUENCY_ORDER.slice(0, 3);
+
+    // Counts out of a hundred that total exactly a hundred.
+    //
+    // The donor journey paints one figure per cent of a cohort, so the five
+    // statuses have to fill the grid: round each down, then hand the spare
+    // figures to the largest remainders. Rounding each to nearest
+    // independently would leave 99 or 101 and a grid with a hole in it or a
+    // figure too many.
+    //
+    // Only the fractional parts compete for the spares, so a status can gain
+    // at most one, which is why it is safe to mark each as spent.
+    function per100(counts) {
+        var total = 0, i;
+        for (i = 0; i < counts.length; i++) total += counts[i];
+        if (!total) return counts.map(function () { return 0; });
+
+        var out = [], rem = [], used = 0;
+        for (i = 0; i < counts.length; i++) {
+            var exact = counts[i] / total * 100;
+            var down = Math.floor(exact);
+            out.push(down); rem.push(exact - down); used += down;
+        }
+        for (var k = used; k < 100; k++) {
+            var best = 0;
+            for (i = 1; i < rem.length; i++) if (rem[i] > rem[best]) best = i;
+            out[best]++; rem[best] = -1;
+        }
+        return out;
+    }
 
     // Gift levels for slides 8-10.
     //
@@ -776,17 +848,55 @@
             ch.slide4 = { categories: labels, rest: rest, large: large, donors: donors };
         })();
 
-        // Slide 4 - average and median gift by constituent type, last year only.
+        // Average and median giving by constituent type, with an Overall row
+        // above the seven types.
+        //
+        // One observation per donor per year, which is what 1.0 measured and
+        // what the deck keeps: a constituent who gave twelve monthly gifts
+        // counts once, at the sum of them. So these read the per-year columns
+        // of Constituent Data, each of which holds a constituent's total for
+        // that year, and count only the years they actually gave in.
+        //
+        // The change from 1.0 is the period. It read last year's column alone;
+        // this pools every year the analysis covers, which is what "Entire
+        // Dataset" on the slide means.
+        //
+        // Bounded to those years rather than to the file. A client whose
+        // current year is part way through uploads gifts for it, and that year
+        // is excluded everywhere else in the deck - the constituency table,
+        // the revenue chart and the gift levels all stop at EndYear. Reading
+        // the year columns bounds it for free, since Constituent Data only
+        // carries the reported years; the gift rows do not, and on one real
+        // file they held a sixth year worth $1,040,949 against $4,569,078 for
+        // the five reported.
         (function () {
-            var col = giving(endYear), avg = [], med = [];
-            for (var i = 0; i < GIFT_TYPE_ORDER.length; i++) {
-                var vals = filterValues(col, [eq(types, GIFT_TYPE_ORDER[i]), gt(col, 0)]);
-                var n = nums(vals);
-                avg.push(n.length ? sum(n) / n.length : 0);
-                var m = median(n);
-                med.push(m === '' ? 0 : m);
+            var buckets = Object.create(null), all = [];
+            CONSTITUENCY_ORDER.forEach(function (t) { buckets[t] = []; });
+            for (var y = startYear; y <= endYear; y++) {
+                var col = giving(y);
+                for (var r = 0; r < col.length; r++) {
+                    var amt = num(col[r]);
+                    // A year a donor gave nothing in is not an observation of
+                    // what they give; it would otherwise drag every average
+                    // towards zero by however long the window is.
+                    if (amt === null || !(amt > 0)) continue;
+                    all.push(amt);
+                    var t = String(types[r] === null || types[r] === undefined ? '' : types[r]).trim();
+                    if (buckets[t]) buckets[t].push(amt);
+                }
             }
-            ch.slide4b = { categories: GIFT_TYPE_ORDER.slice(), average: avg, median: med };
+            function avgOf(a) { return a.length ? sum(a) / a.length : 0; }
+            function medOf(a) { var m = median(a); return m === '' ? 0 : m; }
+
+            // The bars plot bottom to top, so the chart's categories run the
+            // reverse of the labels down the side of the slide: Government
+            // first, Overall last.
+            var order = CONSTITUENCY_ORDER.slice().reverse().concat(['Overall']);
+            ch.slide4b = {
+                categories: order,
+                average: order.map(function (t) { return avgOf(t === 'Overall' ? all : buckets[t]); }),
+                median:  order.map(function (t) { return medOf(t === 'Overall' ? all : buckets[t]); })
+            };
         })();
 
         // Slide 5 - transactions per month over the last three years, the months
@@ -838,9 +948,23 @@
             ch.slide7 = { categories: LANDSCAPE.slice(), values: share };
         })();
 
-        // Slides 8-10 - donor counts by gift level for three years. Individuals and
-        // family foundations are counted together against everyone else, and each
-        // bar carries a label of the count and the dollars behind it.
+        // Donor counts by gift level for three years, split at the major gift
+        // threshold across three slides. Each bar carries a label of the count
+        // and the dollars behind it.
+        //
+        // Analytics 2.0 restricts these to private giving - individuals,
+        // family foundations and estates - which is what the slides now say
+        // they show: "All Individual & FF Donors", and the same two below it
+        // either side of the threshold. Institutional giving has its own slide
+        // now and does not belong in a distribution of personal gift sizes,
+        // where one corporate cheque sits in the same band as a major donor's
+        // legacy and reads as the same behaviour.
+        //
+        // The count and the dollars have to be filtered the same way. They
+        // were not before: the count separated individuals and family
+        // foundations from everyone else and then added them back together,
+        // while the dollars were taken over the whole file. The sum of all
+        // three was right, so nothing showed, but the halves were never used.
         (function () {
             var yrs = [endYear - 2, endYear - 1, endYear], cols = yrs.map(giving);
             var ladder = levelsFor(params.threshold);
@@ -854,15 +978,15 @@
                 var hi = next ? ['<' + next.from] : [];
                 var per = [];
                 for (var i = 0; i < 3; i++) {
-                    var col = cols[i];
-                    var ind = countifs.apply(null, [types, 'Individual', col, lo].concat(hi.length ? [col, hi[0]] : []))
-                            + countifs.apply(null, [types, 'Family Foundation', col, lo].concat(hi.length ? [col, hi[0]] : []));
-                    var oth = countifs.apply(null, [types, '<>Individual', types, '<>Family Foundation',
-                                                    col, lo].concat(hi.length ? [col, hi[0]] : []));
-                    var dollars = sumifs.apply(null, [col, col, lo].concat(hi.length ? [col, hi[0]] : []));
+                    var col = cols[i], band = hi.length ? [col, hi[0]] : [];
+                    var count = 0, dollars = 0;
+                    PRIVATE_TYPES.forEach(function (t) {
+                        count += countifs.apply(null, [types, t, col, lo].concat(band));
+                        dollars += sumifs.apply(null, [col, types, t, col, lo].concat(band));
+                    });
                     per.push({
-                        count: ind + oth,
-                        label: dollars === 0 ? '' : commas(ind + oth) + ' ($' + commas(dollars) + ')'
+                        count: count,
+                        label: dollars === 0 ? '' : commas(count) + ' ($' + commas(dollars) + ')'
                     });
                 }
                 return { label: lv.label, years: per };
@@ -931,24 +1055,96 @@
             ch.slide16 = { categories: labels, newDonors: fresh, retained: kept, recovered: back, total: all };
         })();
 
-        // Slides 11-13 - the donor journey mix, one doughnut per year: Year 1 on
-        // slide 11, Years 2 and 3 on slide 12, Years 4 and 5 on slide 13.
+        // The donor journey: one cohort followed year by year, a hundred
+        // figures a slide, one figure for one per cent of it.
         //
-        // Each is the same numbers the text beside it quotes, as shares of the
-        // Year 0 cohort. Year 1's has four segments and the rest have five, the
-        // extra one being Recovered, which Year 1 does not have. Series order is
-        // the template's and is not negotiable: the colours live on the series,
-        // so a value in the wrong slot repaints the chart rather than just
-        // misreporting it.
+        // The cohort is whoever gave in the base year. Every year after it,
+        // each of them is in exactly one of five states, measured against the
+        // year before rather than against the base year - gave more, gave the
+        // same, gave less, came back after a year away, or lapsed. That is a
+        // partition, so the five always total the cohort, and the per-100
+        // counts always total 100.
+        //
+        // This is a different measure from the one the three doughnut slides
+        // carried, which divided everything by the base-year count without
+        // partitioning it and so could read 113%. The two decks will not agree
+        // on these slides, and should not.
+        //
+        // Lapsed absorbs both 'Lost' and 'Non-Donor': someone who lapsed in
+        // year two and stayed away in year three reads as a non-donor in year
+        // three's retention column and is still lapsed. Without that the five
+        // would not sum.
         (function () {
-            ch.journey = [];
-            for (var y = 1; y <= 5; y++) {
-                var P = 'DJYear' + y;
-                var seg = [v[P + 'Increased'], v[P + 'StayedSame'], v[P + 'Decreased']];
-                if (y >= 2) seg.push(v[P + 'Recovered']);
-                seg.push(v[P + 'Lost']);
-                ch.journey.push(seg);
+            var slides = Math.min(dataYears || 0, 6);
+            if (slides < 2) { ch.journey = null; return; }
+            var n = slides - 1;                       // follow-up years
+            var years = [];
+            for (var k = n; k >= 0; k--) years.push(endYear - k);
+
+            var base = giving(years[0]);
+            var inCohort = base.map(function (x) { return (num(x) || 0) > 0; });
+            var cohort = inCohort.reduce(function (a, b) { return a + (b ? 1 : 0); }, 0);
+            if (!cohort) { ch.journey = null; return; }
+
+            // 0 gave more, 1 gave the same, 2 gave less, 3 came back, 4 lapsed.
+            var STATUS = { 'Retained - Increase': 0, 'Retained': 1,
+                           'Retained - Decrease': 2, 'Recovered': 3 };
+
+            var out = {
+                years: years.map(fyLabel),
+                donors: [],
+                counts: [],      // per-100, summing to 100, for t >= 1
+                medians: [],     // per status, for t >= 1
+                lift: [], loss: [],
+                benchmark: Math.round(NATIONAL.retentionBenchmark),
+                cohort: cohort
+            };
+
+            for (var t = 0; t <= n; t++) {
+                var col = giving(years[t]);
+                var gave = 0;
+                for (var r = 0; r < inCohort.length; r++) {
+                    if (inCohort[r] && (num(col[r]) || 0) > 0) gave++;
+                }
+                out.donors.push(gave);
+                if (t === 0) { out.counts.push(null); out.medians.push(null);
+                               out.lift.push(0); out.loss.push(0); continue; }
+
+                var ret = C.col(String(years[t]) + ' Retention') || [];
+                var ll = C.col(String(years[t]) + ' Lift/Loss') || [];
+                var raw = [0, 0, 0, 0, 0], pot = [[], [], [], []];
+                var lift = 0, loss = 0;
+                for (var i = 0; i < inCohort.length; i++) {
+                    if (!inCohort[i]) continue;
+                    var key = String(ret[i] === null || ret[i] === undefined ? '' : ret[i]).trim();
+                    var s = STATUS[key];
+                    if (s === undefined) s = 4;
+                    raw[s]++;
+                    var amt = num(col[i]);
+                    if (s < 4 && amt !== null && amt > 0) pot[s].push(amt);
+                    var d = num(ll[i]);
+                    if (d !== null) { if (s === 0 || s === 3) lift += d; else if (s === 2 || s === 4) loss += d; }
+                }
+                out.counts.push(per100(raw));
+                out.medians.push(pot.map(function (a) { var m = median(a); return m === '' ? null : m; }));
+                out.lift.push(lift);
+                out.loss.push(-loss);           // reported as a positive number
             }
+
+            // The base year's own three figures.
+            out.baseTotal = 0;
+            var baseVals = [], majors = 0, threshold = num(params.threshold);
+            for (var b = 0; b < inCohort.length; b++) {
+                if (!inCohort[b]) continue;
+                var amt2 = num(base[b]) || 0;
+                out.baseTotal += amt2;
+                baseVals.push(amt2);
+                if (threshold !== null && amt2 >= threshold) majors++;
+            }
+            var bm = median(baseVals);
+            out.baseMedian = bm === '' ? 0 : bm;
+            out.baseMajor = majors;
+            ch.journey = out;
         })();
 
         // Slide 17 - board giving over three years. Participation needs the board's
@@ -972,31 +1168,108 @@
                 }, 0));
             }
             ch.slide17 = { categories: labels, share: share, participation: part, total: total };
+
+            // Analytics 2.0's board slide: three cards each with a figure, a
+            // change against last year and a sparkline behind it, and one
+            // person drawn per board member.
+            //
+            // Six years of sparkline, or the whole dataset where that is
+            // shorter - a client with four years gets four points rather than
+            // two empty ones.
+            var span = Math.min(dataYears || 0, 6);
+            var byYear = { years: [], total: [], median: [], share: [] };
+            for (var sy = endYear - span + 1; sy <= endYear; sy++) {
+                var c2 = giving(sy);
+                byYear.years.push(fyLabel(sy));
+                byYear.total.push(safe(function () { return sumifs(c2, board, 'Yes'); }, 0));
+                byYear.median.push((function () {
+                    var m = median(filterValues(c2, [eq(board, 'Yes'), gt(c2, 0)]));
+                    return m === '' ? 0 : m;
+                })());
+                byYear.share.push(safe(function () {
+                    var t2 = sum(c2);
+                    if (!t2) throw 0;
+                    return sumifs(c2, board, 'Yes') / t2;
+                }, 0));
+            }
+            // The board's size is typed in rather than derived, because a
+            // board member who gave nothing is still a board member and the
+            // file only knows the ones who gave. Without it there is no
+            // denominator and no row of people to draw.
+            var gave = countifs(board, 'Yes', giving(endYear), '>0');
+            ch.board = {
+                years: byYear.years, total: byYear.total,
+                median: byYear.median, share: byYear.share,
+                size: size || 0,
+                // A file naming more board donors than the board has is the
+                // typed-in number being wrong, not the file; showing more
+                // people than the board holds would be worse than capping.
+                gave: size ? Math.min(gave, size) : gave,
+                participation: size ? Math.min(gave, size) / size : ''
+            };
         })();
 
-        // Slides 18-20 - one event's revenue over ten years. Years before the data
-        // starts are blank, not zero, so the line begins where the history does.
+        // One event a slide, its revenue over the last five fiscal years split
+        // into gift revenue and sponsorship - the two the 2.0 chart stacks.
+        //
+        // Five years, the same five the constituency slides show, rather than
+        // the ten 1.0 plotted and then trimmed back to wherever the event
+        // started. Two events on neighbouring slides now cover the same span
+        // and can be read against each other.
+        //
+        // An event with no sponsorship revenue, or none that was mapped as
+        // such, gets a chart of gift revenue alone rather than a flat second
+        // band; the same the other way round, for an event that is entirely
+        // sponsorship.
         (function () {
             var ev = G.col('Event') || [];
-            // Plain years, not FY labels: the row the macro copies into this
-            // chart holds the year numbers themselves, so the axis reads 2022
-            // where the rest of the deck reads FY22.
-            var year = [];
-            for (var y = endYear - 9; y <= endYear; y++) year.push(y);
+            // A file whose event revenue was never split - mapped before the
+            // split existed, or on a run that did not offer it - is treated as
+            // all gift revenue rather than as none of anything, so the chart
+            // still draws.
+            //
+            // Tested on the values rather than on the column being there. The
+            // column is written for every client now; it is only filled in on
+            // the runs that asked, so its presence says nothing.
+            var kind = G.col('Event Revenue Type') || [];
+            var hasKind = kind.some(function (x) {
+                return x !== null && x !== undefined && String(x).trim() !== '';
+            });
+            var years = [];
+            for (var y = endYear - 4; y <= endYear; y++) years.push(y);
             for (var n = 1; n <= 3; n++) {
                 (function (n) {
                     var name = v['Event' + n + 'Name'] || '';
+                    function band(which) {
+                        return years.map(function (y) {
+                            if (y < startYear) return '';
+                            // An unnamed event matches nothing. Zeros rather
+                            // than blanks, because the slide is dropped later
+                            // on the empty name and a blank series would read
+                            // as an event that simply raised nothing.
+                            if (!name) return 0;
+                            if (!hasKind) return which === 'Gift' ? sumifs(giftAmt, giftFY, y, ev, name) : 0;
+                            return sumifs(giftAmt, giftFY, y, ev, name, kind, which);
+                        });
+                    }
+                    var gift = band('Gift'), sponsor = band('Sponsorship');
+                    var any = function (a) { return a.some(function (x) { return num(x); }); };
                     ch['slide' + (17 + n)] = {
                         name: name,
-                        categories: year,
-                        values: year.map(function (y) {
-                            if (y < startYear) return '';
-                            // An unnamed event matches nothing: the sheet's criteria
-                            // is an empty cell, which Excel reads as 0, so the series
-                            // is zeros rather than blanks and the slide is dropped
-                            // later on the empty name.
-                            if (!name) return 0;
-                            return sumifs(giftAmt, giftFY, y, ev, name);
+                        categories: years.map(fyLabel),
+                        gift: gift,
+                        sponsorship: sponsor,
+                        // What the slide can actually show. Both where both
+                        // exist; the one that does where only one does; and
+                        // gift alone for an event whose revenue was never
+                        // split, so an older mapping still charts.
+                        bands: (any(gift) || !any(sponsor)) ? (any(sponsor) ? ['gift', 'sponsorship'] : ['gift'])
+                                                           : ['sponsorship'],
+                        // Kept for the per-event figures beside the chart,
+                        // which are about the event as a whole.
+                        values: years.map(function (y, i) {
+                            if (gift[i] === '' && sponsor[i] === '') return '';
+                            return (num(gift[i]) || 0) + (num(sponsor[i]) || 0);
                         })
                     };
                 })(n);
@@ -1092,5 +1365,7 @@
              _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
                            giftLevels: GIFT_LEVELS, levelsFor: levelsFor,
                            thresholdLevelIndex: thresholdLevelIndex,
-                           presentInOrder: presentInOrder } };
+                           presentInOrder: presentInOrder,
+                           constituencyOrder: CONSTITUENCY_ORDER,
+                           privateTypes: PRIVATE_TYPES, per100: per100 } };
 }));

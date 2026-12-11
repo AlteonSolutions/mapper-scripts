@@ -1,0 +1,348 @@
+/*
+ * build_deck_2_0.js — the one-off surgery that turns the designed Analytics 2.0
+ * deck into a template the fill map can address.
+ *
+ * Run once, commit the result:
+ *
+ *   node tools/build_deck_2_0.js <designed.pptx> templates/alford/Alford_Analytics_Deck_2.0.pptx
+ *
+ * Why a script rather than renaming by hand in PowerPoint: the deck's own build
+ * spec says it, and it is right - "do not hand-place in PowerPoint, or names
+ * will drift". Doing it here means the next revision of the designed deck can
+ * be put through the same pass, and anything that has moved underneath us
+ * fails loudly instead of quietly renaming whatever now sits in that slot.
+ *
+ * Three kinds of edit:
+ *
+ *   1. Names used twice. PowerPoint hands them out freely when a shape is
+ *      copied or a panel duplicated, and the fill map addresses shapes by
+ *      name, so the second one is unreachable. Slide 4's right-hand panel
+ *      reuses all five of the left panel's names for different metrics, slide
+ *      12 has GiftType1 twice, and slide 17 has StatVal0/StatLbl0 twice.
+ *   2. A carried-over name. Slide 28's chart is still called S18_Chart.
+ *   3. A missing slide. The designed deck has two event spotlights; the flow
+ *      wants three and deletes the ones a client has no event for.
+ *
+ * Every rename asserts what it is about to touch - by the shape's own text
+ * where that is unique, and otherwise by its side of the slide.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { Deck } = require(path.join(__dirname, '..', 'alford_deck'));
+
+const SRC = process.argv[2];
+const OUT = process.argv[3];
+if (!SRC || !OUT) {
+    console.error('usage: node tools/build_deck_2_0.js <designed.pptx> <out.pptx>');
+    process.exit(2);
+}
+
+const deck = new Deck(new Uint8Array(fs.readFileSync(SRC)));
+let edits = 0, problems = 0;
+
+function fail(msg) { problems++; console.log('  FAIL  ' + msg); }
+function did(msg) { edits++; console.log('  ok    ' + msg); }
+
+function part(n) {
+    const p = deck.slideParts()[n - 1];
+    if (!p) throw new Error('no slide ' + n);
+    return p;
+}
+function textOf(sh) {
+    return (sh.xml.match(/<a:t>[^<]*<\/a:t>/g) || [])
+        .map(t => t.replace(/<\/?a:t>/g, '')).join('').trim();
+}
+
+// Rename the one shape of this name whose text matches, asserting there is
+// exactly one. Used wherever the text identifies the row - the gift-type
+// labels, the base-year stats.
+function renameByText(slide, name, wantText, newName) {
+    const p = part(slide);
+    const all = deck.findShapes(p, name);
+    const hits = all.map((sh, i) => ({ i, t: textOf(sh) }))
+                    .filter(x => x.t === wantText);
+    if (hits.length !== 1) {
+        return fail(`slide ${slide}: expected one "${name}" reading "${wantText}", found ${hits.length}`
+            + (all.length ? ' (texts: ' + all.map(textOf).map(s => JSON.stringify(s.slice(0, 24))).join(', ') + ')' : ''));
+    }
+    if (!deck.renameShapeAt(p, name, hits[0].i, newName)) return fail(`slide ${slide}: rename ${name} failed`);
+    did(`slide ${slide}: "${name}" (${JSON.stringify(wantText)}) -> ${newName}`);
+}
+
+// Rename the copy that sits on the far side of a divider shape. Slide 4's two
+// panels use the same five names and two of them read the same text, so the
+// only honest discriminator is which side of "Beyond the Totals" it falls on.
+function renameAfterDivider(slide, dividerText, name, newName) {
+    const p = part(slide);
+    const xml = deck.xml(p);
+    const at = xml.indexOf('<a:t>' + dividerText + '</a:t>');
+    if (at < 0) return fail(`slide ${slide}: no divider reading "${dividerText}"`);
+    const all = deck.findShapes(p, name);
+    const after = all.map((sh, i) => ({ i, sh })).filter(x => x.sh.start > at);
+    if (all.length !== 2 || after.length !== 1) {
+        return fail(`slide ${slide}: expected two "${name}", one past the divider; `
+            + `found ${all.length} with ${after.length} past it`);
+    }
+    if (!deck.renameShapeAt(p, name, after[0].i, newName)) return fail(`slide ${slide}: rename ${name} failed`);
+    did(`slide ${slide}: "${name}" past "${dividerText}" -> ${newName} (${JSON.stringify(textOf(after[0].sh))})`);
+}
+
+// Put a placeholder back where the designed deck carries a sample value.
+//
+// 1.0's template held tokens - "AAA", "xxx" - and the fill map replaces them,
+// which splices across runs and leaves the run's own formatting alone. The
+// redesign typed real sample numbers in their place, so there was nothing to
+// replace and fourteen values went nowhere. The runs are whole sentences, so
+// each is rewritten in full against the text it is expected to hold.
+function tokenizeRun(slide, shape, runIndex, wantText, newText) {
+    const p = part(slide);
+    const xml = deck.xml(p);
+    const sh = deck.findShapes(p, shape)[0];
+    if (!sh) return fail(`slide ${slide}: no shape "${shape}"`);
+    const runs = [];
+    const re = /<a:t>([\s\S]*?)<\/a:t>/g;
+    let m;
+    while ((m = re.exec(sh.xml))) {
+        runs.push({ start: m.index + 5, end: m.index + m[0].length - 6, text: m[1] });
+    }
+    const r = runs[runIndex];
+    if (!r) return fail(`slide ${slide}: ${shape} has no run ${runIndex} (${runs.length} runs)`);
+    if (r.text !== wantText) {
+        return fail(`slide ${slide}: ${shape} run ${runIndex} reads ${JSON.stringify(r.text)}, `
+            + `expected ${JSON.stringify(wantText)}`);
+    }
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const body = sh.xml.slice(0, r.start) + esc(newText) + sh.xml.slice(r.end);
+    deck.setXml(p, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+    did(`slide ${slide}: ${shape} run ${runIndex} -> ${JSON.stringify(newText)}`);
+}
+
+function renameOnly(slide, name, newName) {
+    const p = part(slide);
+    const all = deck.findShapes(p, name);
+    if (all.length !== 1) return fail(`slide ${slide}: expected one "${name}", found ${all.length}`);
+    if (!deck.renameShapeAt(p, name, 0, newName)) return fail(`slide ${slide}: rename ${name} failed`);
+    did(`slide ${slide}: ${name} -> ${newName}`);
+}
+
+// ---------------------------------------------------------------- slide 4
+// The right-hand "Beyond the Totals" panel: five new metrics wearing the left
+// panel's five names. BTT_ so it is obvious which panel a name belongs to.
+console.log('\nslide 4 - Beyond the Totals panel');
+[['Unique Donors',         'BTT_CostToRaiseDollar'],
+ ['Total Raised',          'BTT_MedianLifetimeValue'],
+ ['Retention Rate',        'BTT_RecurringGiftPct'],
+ ['Small Gift Percentage', 'BTT_RelationshipManagers'],
+ ['5 Year Donors',         'BTT_DonorsInPortfolio']]
+    .forEach(([from, to]) => renameAfterDivider(4, 'Beyond the Totals', from, to));
+
+// The design note stuck to slide 4. It reads "If Clients don't track
+// Portfolios or Moves Management - automatically delete the last two Beyond
+// the Totals metrics", which is an instruction to whoever wires the slide up,
+// not something a client should ever read. Recorded here and taken off the
+// slide: the two it means are BTT_RelationshipManagers and
+// BTT_DonorsInPortfolio, and the rule belongs in the fill map when that panel
+// is built.
+console.log('\nslide 4 - design note');
+(function () {
+    const p = part(4);
+    const note = deck.findShapes(p, 'Rectangle: Folded Corner 1');
+    if (note.length !== 1) return fail(`slide 4: expected one folded-corner note, found ${note.length}`);
+    if (!/Beyond the Totals/.test(textOf(note[0]))) {
+        return fail('slide 4: the folded-corner shape is not the note we expected');
+    }
+    if (deck.removeShape(p, 'Rectangle: Folded Corner 1')) did('slide 4: design note removed');
+    else fail('slide 4: could not remove the design note');
+})();
+
+// ---------------------------------------------------------------- slide 24
+// The retention-by-gift-level chart came back from the redesign as "Chart 3",
+// PowerPoint's own default name. Everything is addressed by name, so it needs
+// the one it had.
+console.log('\nslide 24 - retention by gift level');
+renameOnly(24, 'Chart 3', 'RetentionByAmount');
+
+// ---------------------------------------------------------------- slide 12
+// Eight label rows now - an "Overall" row above the seven constituent types,
+// in the order slide 7 plots them - but only seven distinct names, GiftType1
+// serving both "Overall" and "Government". Renumbered top to bottom, 0 for
+// Overall, so the name says where the row is. Two passes, because the target
+// names are in use by the rows above them.
+console.log('\nslide 12 - average and median gift rows');
+const ROWS_12 = [
+    ['GiftType1', 'Overall',           'GiftType0'],
+    ['GiftType7', 'Individual',        'GiftType1'],
+    ['GiftType6', 'Family Foundation', 'GiftType2'],
+    ['GiftType5', 'Estate',            'GiftType3'],
+    ['GiftType4', 'Foundation',        'GiftType4'],
+    ['GiftType3', 'Corporation',       'GiftType5'],
+    ['GiftType2', 'Organization',      'GiftType6'],
+    ['GiftType1', 'Government',        'GiftType7'],
+];
+ROWS_12.forEach(([from, text], i) => renameByText(12, from, text, '__row12_' + i));
+ROWS_12.forEach(([, text, to], i) => renameByText(12, '__row12_' + i, text, to));
+
+// ---------------------------------------------------------------- slide 17
+// The base-year slide dropped !!BigNum/!!BigLbl and gained a fourth stat row
+// for the cohort count, which left StatVal0/StatLbl0 naming two rows.
+// Renumbered 0 to 3 top to bottom: cohort, total giving, median gift, major
+// gift donors. The cohort row already holds the 0 it should.
+console.log('\nslide 17 - base-year stat rows');
+const ROWS_17 = [
+    ['!!StatVal0', '1,284',      '!!StatVal0'],
+    ['!!StatVal0', '$3,863,179', '!!StatVal1'],
+    ['!!StatVal1', '$100',       '!!StatVal2'],
+    ['!!StatVal2', '791',        '!!StatVal3'],
+    ['!!StatLbl0', 'Total DonorsIn FY20',                   '!!StatLbl0'],
+    ['!!StatLbl0', 'Total giving$207 average gift',         '!!StatLbl1'],
+    ['!!StatLbl1', 'Median giftHalf gave $100 or more',     '!!StatLbl2'],
+    ['!!StatLbl2', 'Major gift donors62% of all donors',    '!!StatLbl3'],
+];
+ROWS_17.forEach(([from, text], i) => renameByText(17, from, text, '__row17_' + i));
+ROWS_17.forEach(([, text, to], i) => renameByText(17, '__row17_' + i, text, to));
+
+// ------------------------------------------------------- slides 17-22 names
+// The donor journey's own VBA finds its slides by <p:cSld name>, not by
+// position. Free to set, and it keeps that route open.
+console.log('\nslides 17-22 - journey slide names');
+for (let i = 0; i <= 5; i++) {
+    if (deck.setSlideName(part(17 + i), 'DonorJourney_Y' + i)) did(`slide ${17 + i}: named DonorJourney_Y${i}`);
+    else fail(`slide ${17 + i}: could not set slide name`);
+}
+
+// ------------------------------------------------------------- slides 27-29
+// Event spotlight 2's chart is still called S18_Chart, a copy-paste from
+// spotlight 1. Then the deck needs a third spotlight: the flow fills as many
+// as the client designated and deletes the rest, so the slide has to exist to
+// be deleted.
+console.log('\nslides 27-29 - event spotlights');
+renameOnly(28, 'S18_Chart', 'S19_Chart');
+
+const added = deck.cloneSlideAfter(28);
+if (added !== 29) {
+    fail('cloning slide 28 put the copy at ' + added + ', expected 29');
+} else {
+    did('slide 28 cloned to slide 29');
+    const p29 = part(29);
+    deck.shapeNames(p29).filter(n => n.startsWith('S19_')).forEach(n => {
+        const to = 'S20_' + n.slice(4);
+        if (deck.renameShapeAt(p29, n, 0, to)) did(`slide 29: ${n} -> ${to}`);
+        else fail(`slide 29: rename ${n} failed`);
+    });
+}
+
+// --------------------------------------------- slide 26 sparkline scaling
+// The three cards' sparklines carry a fixed axis maximum, left behind by the
+// sample data they were drawn from: 108537, 10328.4 and 0.216. Those are one
+// organisation's numbers. A client giving a tenth of that gets five bars of
+// nothing, which is how the slide first came out - every bar flat on the
+// floor under a figure of $1,546.
+//
+// Dropping the maximum lets the axis size itself to whatever is plotted. The
+// minimum stays at zero, so the shape of a run of years is still honest
+// rather than exaggerated by a floating baseline. Slide 24's chart also fixes
+// a maximum, at 1, which is a percentage axis and is left alone.
+console.log('\nslide 26 - sparkline axis scaling');
+['chtTotal', 'chtMedian', 'chtPctTotal'].forEach(function (name) {
+    const p = part(26);
+    const cp = deck.chartPartFor(p, name);
+    if (!cp) return fail(`slide 26: ${name} has no chart`);
+    const xml = deck.xml(cp);
+    if (!/<c:max val="/.test(xml)) return fail(`slide 26: ${name} has no fixed maximum to drop`);
+    deck.setXml(cp, xml.replace(/<c:max val="[^"]*"\/>/g, ''));
+    did(`slide 26: ${name} axis maximum dropped, so it scales to the client`);
+});
+
+// ------------------------------------------------ slide 12 explainer text
+// The two boxes under the bars described a measure the deck does not use.
+// They said "divided by the number of gifts" and "when all gifts are ranked
+// by size", which is per gift; the figures are per donor per year, the way
+// 1.0 measured them, so a constituent giving twelve monthly gifts counts once
+// at the sum of them. Reworded to say what is actually shown. The headings
+// still read "Average Gift" and "Median Gift", which is the wording the
+// client knows.
+console.log('\nslide 12 - what the explainer boxes claim');
+tokenizeRun(12, 'TextBox 4', 0,
+    'Total dollars raised divided by the number of gifts. Useful for tracking '
+    + 'overall giving trends but can be inflated by a few large donations.',
+    'Total dollars raised divided by the number of donors who gave, counted for '
+    + 'each year they gave. Useful for tracking overall giving trends but can be '
+    + 'inflated by a few large donations.');
+tokenizeRun(12, 'TextBox 9', 0,
+    'The middle gift amount when all gifts are ranked by size. Less affected by '
+    + 'outlier gifts, so it better reflects what a typical donor gives.',
+    'The middle amount when every donor’s giving for a year is ranked by size. '
+    + 'Less affected by outlier gifts, so it better reflects what a typical donor gives.');
+
+// ------------------------------------------------------- restoring tokens
+// Fourteen values had nowhere to land because the designed deck carries
+// sample text where 1.0 held placeholders.
+console.log('\nplaceholders the redesign typed over');
+
+// Title slide: the contact name and email.
+tokenizeRun(1, 'ContactInfo', 1, 'Duke Bonaventura ', 'xxx ');
+tokenizeRun(1, 'ContactInfo', 2, ' |  duke@getdatabasey.com', ' |  yyy');
+
+// Takeaways: the donor counts sit in their own emphasised run.
+tokenizeRun(4, 'Net Donor Gain', 2, '68', 'AAA');
+tokenizeRun(4, 'Net Donor Loss', 2, '98', 'AAA');
+
+// Donor spotlights: four sentences each, one per run, and the fiscal year in
+// the third of them moves with the client. The spotlight names stay as the
+// template has them - they come from a fixed list per client type, which is
+// how 1.0 carried them too.
+[[1, 'Season Ticket Holder', 'Season Ticket Holders', '$3,598', '15%', '25%', '5%',
+  ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']],
+ [2, 'Ticket', 'Ticket', '$2,470', '5%', '28%', '8%',
+  ['FFF', 'GGG', 'HHH', 'III', 'JJJ']]]
+    .forEach(function (s) {
+        var base = s[0] === 1 ? 1 : 6;      // run 0 and run 5 are the names
+        var one = s[1], many = s[2], avg = s[3], ret = s[4], mult = s[5], rev = s[6], t = s[7];
+        tokenizeRun(30, 'S21_FindingsBox', base,
+            'Average ' + one + ' revenue is ' + avg + '.',
+            'Average ' + one + ' revenue is ' + t[0] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 1,
+            'Retention rate for ' + many + ' donors is ' + ret + '.',
+            'Retention rate for ' + many + ' donors is ' + t[1] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 2,
+            mult + ' of retained ' + one + ' donors gave multiple gifts in FY25.',
+            t[2] + ' of retained ' + one + ' donors gave multiple gifts in ' + t[3] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 3,
+            one + ' revenue accounts for ' + rev + ' of total philanthropic revenue.'
+                + (s[0] === 2 ? ' ' : ''),
+            one + ' revenue accounts for ' + t[4] + ' of total philanthropic revenue.'
+                + (s[0] === 2 ? ' ' : ''));
+    });
+
+// ------------------------------------------------------------------ check
+// Nothing we fill may carry a name twice. Slides past the last automated one
+// are the static closing slides - Key Findings, Takeaways, Thank You - and are
+// left exactly as designed. The four map slides are the last ones filled.
+const LAST_AUTOMATED = 33;
+console.log('\nremaining duplicate names on automated slides');
+let dupes = 0;
+deck.slideParts().forEach((p, i) => {
+    if (i + 1 > LAST_AUTOMATED) return;
+    const count = {};
+    deck.shapeNames(p).forEach(n => { count[n] = (count[n] || 0) + 1; });
+    const dup = Object.keys(count).filter(k => count[k] > 1 && k.trim());
+    if (!dup.length) return;
+    // Decorative repeats inside the designed artwork - placeholders, icon
+    // circles, connectors. They carry no data, so a shared name costs nothing.
+    const real = dup.filter(n => !/^(Text Placeholder|Round Same Side|Graphic|Group|Trapezoid|Rectangle|Right Triangle|Straight Connector|Oval|Freeform|Picture|TextBox|Card|Slide Number)/.test(n)
+                                 && !/Circle$/.test(n));
+    if (real.length) { dupes += real.length; console.log('  slide %d: %s', i + 1, real.join(', ')); }
+});
+if (!dupes) console.log('  none');
+
+console.log('\n%d slides, %d edits, %d failures, %d data-bearing duplicate names',
+    deck.slideParts().length, edits, problems, dupes);
+
+if (problems) {
+    console.log('\nnot written - fix the failures above');
+    process.exit(1);
+}
+fs.writeFileSync(OUT, Buffer.from(deck.save()));
+console.log('\nwrote ' + OUT);

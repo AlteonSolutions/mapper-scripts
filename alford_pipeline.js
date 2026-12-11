@@ -140,7 +140,7 @@
 
             step('Fetching the deck template');
             return Promise.all([
-                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck.pptx'),
+                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck_2.0.pptx'),
                 fetchBytes(BASE + 'templates/alford/Alford_Analytics_Macro.xlsm'),
                 mapsJob
             ]).then(function (got) {
@@ -167,6 +167,16 @@
                     logo: params.logo || null,
                     maps: mapFiles
                 });
+                // Every write is addressed to a shape by name, so a shape
+                // renamed in the template is a write that goes nowhere and a
+                // deck that comes out blank in that spot with nothing said.
+                // PowerPoint renames shapes whenever one is copied, grouped or
+                // duplicated, so this is a question of when, not whether.
+                if (log.missing && log.missing.length) {
+                    step('Deck: ' + log.missing.length + ' shape'
+                        + (log.missing.length === 1 ? '' : 's')
+                        + ' the template does not have - ' + log.missing.join(', '));
+                }
 
                 step('Building the modeling workbook');
                 var modeling = root.AlfordModeling.build(templates[1], values, result.constituent);
@@ -185,6 +195,10 @@
                     if (mapResult.maps.files.interactive) out.interactive = mapResult.maps.files.interactive;
                 }
                 if (mapError) out.mapError = mapError;
+                // Handed back rather than only logged, so the caller can raise
+                // it as a warning: a deck with a write that went nowhere looks
+                // finished and is not.
+                if (log.missing && log.missing.length) out.missingShapes = log.missing.slice();
                 return out;
             });
         });

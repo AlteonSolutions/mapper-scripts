@@ -337,8 +337,13 @@ function computeAnalytics(giftRows, consRows, params) {
   });
 
   // ---- Gift output ----
+  // Event Revenue Type is last on purpose. Every index into a gift row below
+  // is counted forward from column A, so a column added at the end shifts
+  // nothing; putting it beside Event, where it belongs by meaning, would move
+  // six columns one to the right.
   const giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights',
-    'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown'];
+    'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown',
+    'Event Revenue Type'];
   // Gifts older than the reported window are dropped from the OUTPUT only. The template
   // can only ever show `years` (10 FY max), so pre-window rows are pure file weight - on a
   // real client that was 33,684 of 44,488 rows (76%), and GenerateGivingCircles copies the
@@ -363,7 +368,10 @@ function computeAnalytics(giftRows, consRows, params) {
     let nat = TYPE_MAP.hasOwnProperty(t) ? TYPE_MAP[t] : 'Individuals';
     const raw = giftRows[idx];
     // raw[0] is the original Constituent ID — pass through as-is (normId only used internally for matching).
-    return [raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], gpy, month, fy, dj, fgdSerial, nat];
+    // raw[6] is the kind of event revenue - gift or sponsorship - which only
+    // means anything where raw[4] names an event.
+    return [raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], gpy, month, fy, dj, fgdSerial, nat,
+            raw[4] ? (raw[6] || '') : ''];
   }).filter((row, idx) => {
     // map is 1:1 with G, so idx still indexes G here.
     const fy = G[idx].fy;

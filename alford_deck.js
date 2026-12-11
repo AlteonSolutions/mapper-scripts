@@ -48,13 +48,66 @@
         delete this.files[part];
         delete this._text[part];
     };
+    // Every part in the package, from both stores. A part read or written
+    // since the deck was opened lives in the decoded cache, and one created
+    // here - a cloned slide, say - lives only there, so neither store alone is
+    // the package. save() already unions them; anything asking "what is in
+    // this deck" has to do the same.
+    Deck.prototype._partNames = function () {
+        var seen = {}, out = [], k;
+        for (k in this.files) if (!seen[k]) { seen[k] = 1; out.push(k); }
+        for (k in this._text) if (!seen[k]) { seen[k] = 1; out.push(k); }
+        return out;
+    };
+    Deck.prototype._has = function (part) {
+        return this.files[part] !== undefined || this._text[part] !== undefined;
+    };
 
+    // The slides in the order PowerPoint shows them.
+    //
+    // That order lives in the presentation's <p:sldIdLst>, not in the part
+    // names: slide1.xml is wherever its sldId entry sits. The two agree in a
+    // deck authored straight through, which every template here is, but they
+    // part company the moment a slide is duplicated - the copy has to take the
+    // next free file number and would otherwise read as the last slide of the
+    // deck however early it actually appears. Everything downstream addresses
+    // slides by position, so this has to be the real position.
+    //
+    // Falls back to the file numbering if the list cannot be read, which is
+    // what this did before and is right for a deck that is only part of a
+    // package.
     Deck.prototype.slideParts = function () {
-        return Object.keys(this.files)
+        var byName = this._partNames()
             .filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
             .sort(function (a, b) {
                 return parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10);
             });
+
+        var pres = this.xml('ppt/presentation.xml');
+        var rels = this.xml('ppt/_rels/presentation.xml.rels')
+                || this.xml('ppt/presentation.xml.rels');
+        if (pres === null || rels === null) return byName;
+
+        var target = {}, m, rx = /<Relationship\b[^>]*\/>/g;
+        while ((m = rx.exec(rels))) {
+            var id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]);
+            if (!id || !t) continue;
+            var abs = 'ppt/' + t[1].replace(/^\.\.\//, '').replace(/^\.\//, '').replace(/^\/?ppt\//, '');
+            if (/^ppt\/slides\/slide\d+\.xml$/.test(abs)) target[id[1]] = abs;
+        }
+
+        var out = [], seen = {}, re = /<p:sldId\b[^>]*r:id="([^"]+)"[^>]*\/>/g;
+        while ((m = re.exec(pres))) {
+            var part = target[m[1]];
+            if (part && this._has(part) && !seen[part]) {
+                seen[part] = true; out.push(part);
+            }
+        }
+        if (!out.length) return byName;
+        // A slide present in the package but missing from the list would
+        // otherwise vanish; keep it, at the end, rather than lose it silently.
+        byName.forEach(function (p) { if (!seen[p]) out.push(p); });
+        return out;
     };
 
     // A shape's XML, located by the name on its cNvPr. Returns [start, end) into
@@ -204,6 +257,64 @@
         return true;
     };
 
+    // Write a shape's first paragraph as a run of its own per segment, so part
+    // of a sentence can be emphasised while the rest is not.
+    //
+    // setText writes one run and empties the others, which is right where the
+    // whole shape says one thing. The donor journey's commentary is a sentence
+    // built at run time with figures in it, and the figures want to stand out
+    // from the words around them.
+    //
+    // Formatting comes from the run already there - size, italic, colour,
+    // typeface, whatever the designer set - so an emphasised segment is that
+    // same run with bold turned on rather than a guess at what the slide
+    // uses. segments is [{ text, bold }].
+    Deck.prototype.setRuns = function (part, shapeName, segments) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+
+        // The first paragraph that holds text; a shape may open with an empty
+        // one the designer left behind.
+        var paras = sh.xml.match(/<a:p>[\s\S]*?<\/a:p>/g) || [];
+        var target = null;
+        for (var i = 0; i < paras.length; i++) {
+            if (/<a:t>/.test(paras[i])) { target = paras[i]; break; }
+        }
+        if (!target) return false;
+
+        var firstRun = /<a:r>[\s\S]*?<\/a:r>/.exec(target);
+        if (!firstRun) return false;
+        var rPr = /<a:rPr\b[^>]*\/>|<a:rPr\b[^>]*>[\s\S]*?<\/a:rPr>/.exec(firstRun[0]);
+        var base = rPr ? rPr[0] : '<a:rPr lang="en-US"/>';
+        // b is an attribute of rPr's opening tag, so an existing one is
+        // replaced rather than a second added.
+        function withBold(on) {
+            var open = /^<a:rPr\b[^>]*?(\/?)>/.exec(base);
+            if (!open) return base;
+            var attrs = open[0].replace(/^<a:rPr/, '').replace(/\/?>$/, '').replace(/\s*\bb="[^"]*"/, '');
+            return '<a:rPr' + attrs + (on ? ' b="1"' : '') + open[1] + '>'
+                 + base.slice(open[0].length);
+        }
+
+        var built = segments.map(function (s) {
+            return '<a:r>' + withBold(!!s.bold) + '<a:t>' + escapeText(s.text) + '</a:t></a:r>';
+        }).join('');
+
+        // Replace every run in that paragraph with the new set, leaving any
+        // endParaRPr where it is - it has to stay last.
+        var done = false;
+        var para = target.replace(/<a:r>[\s\S]*?<\/a:r>/g, function () {
+            if (done) return '';
+            done = true;
+            return built;
+        });
+        this.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(target, para) + xml.slice(sh.end));
+        return true;
+    };
+
     // Colour every run in a shape, for the up/down figures the deck shows in
     // green or red.
     Deck.prototype.setColor = function (part, shapeName, rrggbb) {
@@ -300,13 +411,46 @@
         if (xml === null) return false;
         var cats = data.categories || null, series = data.series || [], si = -1;
         var changed = 0;
+
+        // byName: pair each spec with the chart's own series of that name
+        // rather than with the one in that position.
+        //
+        // Analytics 2.0 plots the same seven constituent types in three
+        // different orders - slide 7 runs Individual, Family Foundation,
+        // Estate, Foundation, Corporation, Organization, Government, and
+        // slides 8 and 9 each lead with the types they show and park the rest
+        // at the end. A series carries its own colour in the template, so
+        // writing by position would put Estate's revenue in Government's
+        // colour. Matching on the name the template already gave the series
+        // means the order is the designer's business and not ours.
+        //
+        // A series the caller named nothing for is dropped, which is how a
+        // slide showing three of the seven types is built: hand it three.
+        var byName = null;
+        if (data.byName) {
+            byName = Object.create(null);
+            series.forEach(function (s) {
+                if (s && s.name !== undefined && s.name !== null) {
+                    byName[String(s.name).trim().toLowerCase()] = s;
+                }
+            });
+        }
+
         xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
             si++;
-            // An explicit null drops that series; with truncate, so does running
-            // off the end of the list, which is how a chart built for seven
-            // constituent types ends up showing only the six that gave anything.
-            if (series[si] === null || (data.truncate && si >= series.length)) { changed++; return ''; }
-            var spec = series[si];
+            var spec;
+            if (byName) {
+                var had = /<c:tx>[\s\S]*?<c:strCache>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(ser);
+                spec = had ? byName[had[1].trim().toLowerCase()] : undefined;
+                if (!spec) { changed++; return ''; }
+            } else {
+                // An explicit null drops that series; with truncate, so does
+                // running off the end of the list, which is how a chart built
+                // for seven constituent types ends up showing only the six
+                // that gave anything.
+                if (series[si] === null || (data.truncate && si >= series.length)) { changed++; return ''; }
+                spec = series[si];
+            }
             if (!spec) return ser;
             var out = ser;
 
@@ -356,6 +500,33 @@
         // them. The values stay in the elements they were written to, because
         // a series' colour travels with its element: moving the values instead
         // would hand each year the colour of a different one.
+        // A per-point format pinned to the last column of the sample data -
+        // the board slide picks out this year's bar in a darker green. The
+        // point it names is the sample's last, not the client's: a client
+        // with five years of data has no point 5, so the emphasis vanished.
+        // Moved to whatever the last point now is, and any other per-point
+        // format past the end dropped so it cannot colour a bar nobody has.
+        if (data.highlightLast && series.length && series[0] && series[0].values) {
+            var pointCount = series[0].values.length;
+            xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/, function (ser) {
+                var pts = ser.match(/<c:dPt>[\s\S]*?<\/c:dPt>/g) || [];
+                if (!pts.length) return ser;
+                var top = null, topIdx = -1;
+                pts.forEach(function (dp) {
+                    var i = Number((/<c:idx val="(\d+)"\/>/.exec(dp) || [])[1]);
+                    if (i > topIdx) { topIdx = i; top = dp; }
+                });
+                return ser.replace(/<c:dPt>[\s\S]*?<\/c:dPt>/g, function (dp) {
+                    var i = Number((/<c:idx val="(\d+)"\/>/.exec(dp) || [])[1]);
+                    if (dp === top) {
+                        return dp.replace(/<c:idx val="\d+"\/>/,
+                            '<c:idx val="' + Math.max(pointCount - 1, 0) + '"/>');
+                    }
+                    return i >= pointCount ? '' : dp;
+                });
+            });
+        }
+
         if (data.reversePlotOrder) {
             var sers = [];
             xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) { sers.push(ser); return ser; });
@@ -849,6 +1020,307 @@
         var re = /<p:cNvPr[^>]*name="([^"]*)"/g;
         while ((m = re.exec(xml))) out.push(m[1]);
         return out;
+    };
+
+    // Move and resize in one go. moveShape sets a corner; the board giving
+    // slide also has to shrink its figures, because a board of forty will not
+    // fit the card at the size a board of eighteen sits at.
+    Deck.prototype.setShapeBox = function (slidePart, shapeName, box) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var body = sh.xml;
+        if (box.x !== undefined && box.y !== undefined) {
+            body = body.replace(/<a:off x="-?\d+" y="-?\d+"\/>/,
+                '<a:off x="' + Math.round(box.x) + '" y="' + Math.round(box.y) + '"/>');
+        }
+        if (box.cx !== undefined && box.cy !== undefined) {
+            body = body.replace(/<a:ext cx="\d+" cy="\d+"\/>/,
+                '<a:ext cx="' + Math.round(box.cx) + '" cy="' + Math.round(box.cy) + '"/>');
+        }
+        if (body === sh.xml) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // ---- recolouring a shape ------------------------------------------------
+    // The donor journey paints a hundred little figures per slide, two shapes
+    // each, in the colour of the status that slide's year puts them in - or no
+    // fill at all and a grey outline, for the ones who lapsed.
+    //
+    // Only the shape's own fill and outline change; its geometry, position and
+    // everything else stay as the template has them. Order inside <p:spPr> is
+    // fixed by the schema - transform, geometry, fill, line - so the fill goes
+    // after the geometry and the line after the fill, and an existing one of
+    // either is taken out first rather than left to sit alongside the new one.
+    //
+    //   fill   "RRGGBB" for a solid fill, or null for none
+    //   line   { color: "RRGGBB", widthPt: 0.75 }, or null for no outline
+    Deck.prototype.setShapeFill = function (part, shapeName, fill, line) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+
+        var sp = /<p:spPr\b[^>]*>[\s\S]*?<\/p:spPr>/.exec(sh.xml);
+        if (!sp) return false;
+        var body = sp[0];
+
+        // The outline carries a fill of its own, so it comes out first and the
+        // fills are stripped from what is left.
+        //
+        // The element name is captured, because the backreference that closes
+        // it has to refer to something: with a non-capturing group here, \1
+        // matched nothing, the closing-tag branch never fired, and only the
+        // self-closing <a:noFill/> was ever removed. A shape repainted from a
+        // solid colour kept its old <a:solidFill> sitting after the new one,
+        // so every figure drew in whatever it had been before - which on the
+        // board slide meant ten solid people under the words "8 of 10".
+        body = body.replace(/<a:ln\b[^>]*(?:\/>|>[\s\S]*?<\/a:ln>)/, '');
+        body = body.replace(/<a:(solidFill|noFill|gradFill|pattFill|blipFill|grpFill)\b[^>]*(?:\/>|>[\s\S]*?<\/a:\1>)/g, '');
+
+        var fillXml = fill ? '<a:solidFill><a:srgbClr val="' + fill + '"/></a:solidFill>'
+                           : '<a:noFill/>';
+        var lineXml = line
+            ? '<a:ln w="' + Math.round((line.widthPt || 1) * 12700) + '"><a:solidFill>'
+              + '<a:srgbClr val="' + line.color + '"/></a:solidFill></a:ln>'
+            : '<a:ln><a:noFill/></a:ln>';
+
+        // After the geometry, which is where a fill belongs. A shape with no
+        // geometry element is not one of ours, so the fill goes at the end of
+        // spPr rather than guessing.
+        var geom = /<a:(?:prstGeom|custGeom)\b[^>]*(?:\/>|>[\s\S]*?<\/a:(?:prstGeom|custGeom)>)/.exec(body);
+        if (geom) {
+            body = body.replace(geom[0], geom[0] + fillXml + lineXml);
+        } else {
+            body = body.replace(/<\/p:spPr>/, fillXml + lineXml + '</p:spPr>');
+        }
+
+        this.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(sp[0], body) + xml.slice(sh.end));
+        return true;
+    };
+
+    // ---- tables -------------------------------------------------------------
+    // Analytics 2.0 restates the constituency chart as a table, which is the
+    // first table anything here has had to write.
+    //
+    // Only the text changes: the table keeps its rows, its columns, its rules
+    // and every cell's formatting. A cell holding a value has one run, and its
+    // text is replaced in place. A cell the designer left empty has no run at
+    // all - just an <a:endParaRPr> carrying the formatting a run would have
+    // had - so writing into one means building the run from that.
+    //
+    // rows is an array of arrays of strings, addressed [row][column] from the
+    // top left including the header row. A cell left undefined is not touched,
+    // which is how the first column's labels stay as the template has them.
+    Deck.prototype.setTableText = function (slidePart, shapeName, rows) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var tbl = /<a:tbl>[\s\S]*<\/a:tbl>/.exec(sh.xml);
+        if (!tbl) return false;
+
+        var written = 0;
+        var body = tbl[0], r = -1;
+        body = body.replace(/<a:tr\b[\s\S]*?<\/a:tr>/g, function (tr) {
+            r++;
+            if (!rows[r]) return tr;
+            var c = -1;
+            return tr.replace(/<a:tc\b[\s\S]*?<\/a:tc>/g, function (tc) {
+                c++;
+                var want = rows[r][c];
+                if (want === undefined || want === null) return tc;
+                want = String(want);
+
+                var run = /<a:r>[\s\S]*?<\/a:r>/.exec(tc);
+                if (run) {
+                    var t = /<a:t>([\s\S]*?)<\/a:t>/.exec(run[0]);
+                    if (!t) return tc;
+                    // Numbers in this table are centred with a trailing space,
+                    // which is the designer's spacing and not ours to drop.
+                    var tail = /\s+$/.exec(t[1]);
+                    var next = want === '' ? '' : want + (tail ? tail[0] : '');
+                    written++;
+                    return tc.replace(run[0],
+                        run[0].replace(t[0], '<a:t>' + xmlEsc(next) + '</a:t>'));
+                }
+                if (want === '') return tc;
+                // Empty cell: the run properties are sitting in endParaRPr.
+                //
+                // Matched as either a self-closing tag or a properly closed
+                // pair, never as "anything up to the next />". endParaRPr
+                // carries children - a fill, an effect list, a typeface - and
+                // the first of those is itself self-closing, so a lazy match
+                // stopped inside the element and the <a:rPr> built from it was
+                // never closed. The cell then held unbalanced XML and
+                // PowerPoint called the file damaged.
+                var end = /<a:endParaRPr\b[^>]*\/>|<a:endParaRPr\b[^>]*>[\s\S]*?<\/a:endParaRPr>/.exec(tc);
+                var rPr = end
+                    ? end[0].replace(/^<a:endParaRPr/, '<a:rPr').replace(/<\/a:endParaRPr>$/, '</a:rPr>')
+                    : '<a:rPr lang="en-US"/>';
+                written++;
+                var runXml = '<a:r>' + rPr + '<a:t>' + xmlEsc(want) + '</a:t></a:r>';
+                // endParaRPr has to stay the last thing in its paragraph, so
+                // the run goes in front of it rather than at the end.
+                return end ? tc.replace(end[0], runXml + end[0])
+                           : tc.replace(/<\/a:p>/, runXml + '</a:p>');
+            });
+        });
+        if (!written) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start)
+            + sh.xml.replace(tbl[0], body) + xml.slice(sh.end));
+        return true;
+    };
+
+    // ---- editing the template itself ---------------------------------------
+    // Everything above edits a copy of the deck on its way to a client. These
+    // three edit the template, for the one-off surgery a redesigned deck needs:
+    // a name used twice is a name the fill map cannot reach, and PowerPoint
+    // hands them out freely when shapes are copied, grouped or duplicated.
+    //
+    // All of it is name-based rather than positional, so a later revision of
+    // the deck either finds the same shape or fails loudly, instead of
+    // silently renaming whatever now sits in that slot.
+
+    // Every shape carrying this name, in document order.
+    Deck.prototype.findShapes = function (part, name) {
+        var xml = this.xml(part);
+        if (xml === null) return [];
+        var esc = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var re = new RegExp('<p:(' + SHAPE_TAGS.join('|') + ')\\b', 'g'), m, out = [];
+        while ((m = re.exec(xml))) {
+            var end = shapeEnd(xml, m[1], m.index);
+            if (end >= 0) {
+                var body = xml.slice(m.index, end);
+                var nm = /<p:cNvPr[^>]*name="([^"]*)"/.exec(body);
+                if (nm && (nm[1] === esc || nm[1] === name)) {
+                    out.push({ start: m.index, end: end, xml: body });
+                }
+            }
+            re.lastIndex = m.index + 1;
+        }
+        return out;
+    };
+
+    // The text of one shape, joined across runs. For asserting that the shape
+    // about to be renamed is the one meant.
+    Deck.prototype.shapeText = function (part, name, occurrence) {
+        var all = this.findShapes(part, name);
+        var sh = all[occurrence || 0];
+        if (!sh) return null;
+        return (sh.xml.match(/<a:t>[^<]*<\/a:t>/g) || [])
+            .map(function (t) { return t.replace(/<\/?a:t>/g, ''); }).join('');
+    };
+
+    // Rename the nth shape of this name. Only the <p:cNvPr name> is touched -
+    // not the id, not the text, not the geometry.
+    Deck.prototype.renameShapeAt = function (part, name, occurrence, newName) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = this.findShapes(part, name)[occurrence || 0];
+        if (!sh) return false;
+        var esc = function (s) {
+            return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+        };
+        var body = sh.xml.replace(/(<p:cNvPr[^>]*\bname=")[^"]*(")/,
+                                  '$1' + esc(newName) + '$2');
+        if (body === sh.xml) return false;
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // The <p:cSld name> PowerPoint shows in the outline, which the donor
+    // journey's own VBA uses to find its slides by name rather than position.
+    Deck.prototype.setSlideName = function (part, name) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var esc = name.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        if (/<p:cSld[^>]*\bname="/.test(xml)) {
+            this.setXml(part, xml.replace(/(<p:cSld[^>]*\bname=")[^"]*(")/, '$1' + esc + '$2'));
+        } else {
+            this.setXml(part, xml.replace(/<p:cSld(\s|>)/, '<p:cSld name="' + esc + '"$1'));
+        }
+        return true;
+    };
+
+    // Duplicate a slide, inserting the copy straight after it. Returns the new
+    // slide's 1-based position, or 0 on failure. _clonePart already copies the
+    // charts, images and notes the slide points at and declares the copies in
+    // [Content_Types]; what is left is the two places a slide is registered -
+    // the presentation's relationships and its ordered slide list.
+    Deck.prototype.cloneSlideAfter = function (oneBased) {
+        var parts = this.slideParts();
+        var src = parts[oneBased - 1];
+        if (!src) return 0;
+
+        var copy = this._clonePart(src);
+        if (!copy) return 0;
+
+        var presRelsPart = this._has('ppt/_rels/presentation.xml.rels')
+            ? 'ppt/_rels/presentation.xml.rels' : 'ppt/presentation.xml.rels';
+        var presRels = this.xml(presRelsPart);
+        var pres = this.xml('ppt/presentation.xml');
+        if (presRels === null || pres === null) return 0;
+
+        var rid = nextFreeRelId(presRels);
+        this.setXml(presRelsPart, addRel(presRels, rid,
+            'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide',
+            'slides/' + copy.split('/').pop()));
+
+        // sldId values are their own id space, distinct from relationship ids,
+        // and PowerPoint requires them to be 256 or greater.
+        var used = [], m, re = /<p:sldId[^>]*\bid="(\d+)"/g;
+        while ((m = re.exec(pres))) used.push(Number(m[1]));
+        var id = Math.max.apply(null, used.concat([255])) + 1;
+
+        // Insert after the source slide's own entry, so the copy lands next to
+        // it rather than at the end of the deck.
+        var srcName = src.split('/').pop();
+        var srcRel = new RegExp('<Relationship[^>]*Target="(?:\\./)?slides/' + srcName + '"[^>]*/>')
+            .exec(presRels);
+        if (!srcRel) return 0;
+        var srcRid = /Id="([^"]+)"/.exec(srcRel[0])[1];
+        var entry = new RegExp('<p:sldId[^>]*r:id="' + srcRid + '"[^>]*/>').exec(pres);
+        if (!entry) return 0;
+        var added = '<p:sldId id="' + id + '" r:id="' + rid + '"/>';
+        this.setXml('ppt/presentation.xml',
+            pres.slice(0, entry.index + entry[0].length) + added
+            + pres.slice(entry.index + entry[0].length));
+
+        // docProps/app.xml keeps its own slide count and title list, and
+        // PowerPoint offers to repair a deck whose count disagrees with the
+        // slides actually present. The copy takes the source's title.
+        this._noteSlideInserted(oneBased);
+        return oneBased + 1;
+    };
+
+    // Insert a title for a slide duplicated from the one at `fromOneBased`.
+    Deck.prototype._noteSlideInserted = function (fromOneBased) {
+        var app = this.xml('docProps/app.xml');
+        if (app === null) return false;
+        var now = this.slideParts().length;
+
+        app = app.replace(/<Slides>\d+<\/Slides>/, '<Slides>' + now + '</Slides>');
+        app = app.replace(/(<vt:lpstr>Slide Titles<\/vt:lpstr><\/vt:variant><vt:variant><vt:i4>)\d+(<\/vt:i4>)/,
+            '$1' + now + '$2');
+
+        var vec = /<TitlesOfParts><vt:vector size="(\d+)" baseType="lpstr">([\s\S]*?)<\/vt:vector><\/TitlesOfParts>/.exec(app);
+        if (!vec) { this.setXml('docProps/app.xml', app); return false; }
+        var items = vec[2].match(/<vt:lpstr>[\s\S]*?<\/vt:lpstr>/g) || [];
+        // The vector is fonts, then themes, then one title per slide in order.
+        var titles = items.slice(items.length - (now - 1));
+        var head = items.slice(0, items.length - (now - 1));
+        var src = titles[fromOneBased - 1];
+        if (src === undefined) { this.setXml('docProps/app.xml', app); return false; }
+        var all = head.concat(titles.slice(0, fromOneBased), [src], titles.slice(fromOneBased));
+        this.setXml('docProps/app.xml', app.replace(vec[0],
+            '<TitlesOfParts><vt:vector size="' + all.length + '" baseType="lpstr">'
+            + all.join('') + '</vt:vector></TitlesOfParts>'));
+        return true;
     };
 
     // ---- images ------------------------------------------------------------
