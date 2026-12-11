@@ -40,7 +40,7 @@
     // Where this file was served from, so a branch under test loads its own
     // copies rather than the deployed ones. Read while the script is still
     // executing: document.currentScript is null by the time anything is called.
-    var BASE = (function () {
+    var SELF = (function () {
         var self = null;
         if (document.currentScript && document.currentScript.src) self = document.currentScript.src;
         else {
@@ -51,9 +51,19 @@
                 }
             }
         }
-        if (!self) self = 'https://alteonsolutions.github.io/mapper-scripts/alford_pipeline.js';
-        return self.replace(/[^/]*$/, '');
+        return self || 'https://alteonsolutions.github.io/mapper-scripts/alford_pipeline.js';
     })();
+    var BASE = SELF.replace(/[?#][\s\S]*$/, '').replace(/[^/]*$/, '');
+
+    // mapper.js puts the build serial on this script's own URL. Everything
+    // fetched below carries the same one, so a push that changes a module or
+    // the 4.6MB deck template - without touching mapper.js - is a URL the
+    // browser has not seen, instead of a cache hit on yesterday's copy.
+    var VER = (function () {
+        var m = /[?&]v=([^&#]*)/.exec(SELF);
+        return m ? '?v=' + m[1] : '';
+    })();
+    function asset(rel) { return BASE + rel + VER; }
 
     function loadScript(url) {
         return new Promise(function (resolve, reject) {
@@ -73,7 +83,7 @@
             var chain = Promise.resolve();
             if (!(root.fflate && typeof root.fflate.zipSync === 'function')) {
                 chain = chain.then(function () {
-                    return loadScript(BASE + 'vendor/fflate-' + FFLATE_VERSION + '/fflate.min.js');
+                    return loadScript(asset('vendor/fflate-' + FFLATE_VERSION + '/fflate.min.js'));
                 }).then(function () {
                     // fflate's build carries no version string, so what is checked
                     // is that the two calls the Office work needs are there.
@@ -86,7 +96,7 @@
             MODULES.forEach(function (m) {
                 chain = chain.then(function () {
                     if (root[GLOBALS[m]]) return;
-                    return loadScript(BASE + m + '.js').then(function () {
+                    return loadScript(asset(m + '.js')).then(function () {
                         if (!root[GLOBALS[m]]) throw new Error(m + '.js loaded but set no ' + GLOBALS[m]);
                     });
                 });
@@ -140,8 +150,8 @@
 
             step('Fetching the deck template');
             return Promise.all([
-                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck_2.0.pptx'),
-                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Macro.xlsm'),
+                fetchBytes(asset('templates/alford/Alford_Analytics_Deck_2.0.pptx')),
+                fetchBytes(asset('templates/alford/Alford_Analytics_Macro.xlsm')),
                 mapsJob
             ]).then(function (got) {
                 var templates = got;

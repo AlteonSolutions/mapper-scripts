@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-11 19:34 UTC';
-    var MAPPER_VERSION = 'STANDALONE s289';
+    var MAPPER_BUILD   = '2026-12-11 20:01 UTC';
+    var MAPPER_VERSION = 'STANDALONE s328';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -3333,7 +3333,13 @@
         if (window.AlfordPipeline) return Promise.resolve(window.AlfordPipeline);
         return new Promise(function (resolve, reject) {
             var s = document.createElement('script');
-            s.src = XLSX_URL.replace(/vendor\/.*$/, 'alford_pipeline.js');
+            // The build serial rides along as ?v=. The pipeline reads it back
+            // off its own src and hangs it off every module and template it
+            // fetches, so a push that changes the deck template or one of the
+            // modules - without touching this file - is still a URL the
+            // browser has never seen, rather than a 4.6MB hit in its cache.
+            s.src = XLSX_URL.replace(/vendor\/.*$/, 'alford_pipeline.js')
+                + '?v=' + encodeURIComponent(MAPPER_VERSION);
             s.async = false;
             s.onload = function () {
                 if (window.AlfordPipeline) resolve(window.AlfordPipeline);
