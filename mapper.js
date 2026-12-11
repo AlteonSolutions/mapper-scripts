@@ -3348,6 +3348,15 @@
             // Reported separately: a build that lost only its maps is a success
             // with a gap in it, and the gap is worth saying out loud.
             if (out.mapError) MapperDiag.warn('No donor maps', out.mapError);
+            // A shape the template no longer has is a value that went nowhere,
+            // and the deck looks finished without it. PowerPoint renames shapes
+            // whenever one is copied, grouped or duplicated, so a redesigned
+            // deck drifts from the fill map quietly unless something says so.
+            if (out.missingShapes && out.missingShapes.length) {
+                MapperDiag.warn('Deck shapes not found',
+                    out.missingShapes.length + ' of them, so those values are missing from the deck: '
+                    + out.missingShapes.join(', '));
+            }
             return out;
         }).catch(function (err) {
             // Reported, not thrown: the submission is what the client is waiting
