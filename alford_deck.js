@@ -937,6 +937,67 @@
         return out;
     };
 
+    // ---- tables -------------------------------------------------------------
+    // Analytics 2.0 restates the constituency chart as a table, which is the
+    // first table anything here has had to write.
+    //
+    // Only the text changes: the table keeps its rows, its columns, its rules
+    // and every cell's formatting. A cell holding a value has one run, and its
+    // text is replaced in place. A cell the designer left empty has no run at
+    // all - just an <a:endParaRPr> carrying the formatting a run would have
+    // had - so writing into one means building the run from that.
+    //
+    // rows is an array of arrays of strings, addressed [row][column] from the
+    // top left including the header row. A cell left undefined is not touched,
+    // which is how the first column's labels stay as the template has them.
+    Deck.prototype.setTableText = function (slidePart, shapeName, rows) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var tbl = /<a:tbl>[\s\S]*<\/a:tbl>/.exec(sh.xml);
+        if (!tbl) return false;
+
+        var written = 0;
+        var body = tbl[0], r = -1;
+        body = body.replace(/<a:tr\b[\s\S]*?<\/a:tr>/g, function (tr) {
+            r++;
+            if (!rows[r]) return tr;
+            var c = -1;
+            return tr.replace(/<a:tc\b[\s\S]*?<\/a:tc>/g, function (tc) {
+                c++;
+                var want = rows[r][c];
+                if (want === undefined || want === null) return tc;
+                want = String(want);
+
+                var run = /<a:r>[\s\S]*?<\/a:r>/.exec(tc);
+                if (run) {
+                    var t = /<a:t>([\s\S]*?)<\/a:t>/.exec(run[0]);
+                    if (!t) return tc;
+                    // Numbers in this table are centred with a trailing space,
+                    // which is the designer's spacing and not ours to drop.
+                    var tail = /\s+$/.exec(t[1]);
+                    var next = want === '' ? '' : want + (tail ? tail[0] : '');
+                    written++;
+                    return tc.replace(run[0],
+                        run[0].replace(t[0], '<a:t>' + xmlEsc(next) + '</a:t>'));
+                }
+                if (want === '') return tc;
+                // Empty cell: the run properties are sitting in endParaRPr.
+                var end = /<a:endParaRPr\b[\s\S]*?(?:\/>|<\/a:endParaRPr>)/.exec(tc);
+                var rPr = end
+                    ? end[0].replace(/^<a:endParaRPr/, '<a:rPr').replace(/<\/a:endParaRPr>$/, '</a:rPr>')
+                    : '<a:rPr lang="en-US"/>';
+                written++;
+                return tc.replace(/<\/a:p>/, '<a:r>' + rPr + '<a:t>' + xmlEsc(want) + '</a:t></a:r></a:p>');
+            });
+        });
+        if (!written) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start)
+            + sh.xml.replace(tbl[0], body) + xml.slice(sh.end));
+        return true;
+    };
+
     // ---- editing the template itself ---------------------------------------
     // Everything above edits a copy of the deck on its way to a client. These
     // three edit the template, for the one-off surgery a redesigned deck needs:

@@ -84,7 +84,14 @@
     //           per board member
     //   27-29   event spotlights, each year now split into gift revenue and
     //           sponsorship
-    var PENDING = [8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
+    // The order the 2.0 deck lists constituent types in, top to bottom on the
+    // table and left to right through the chart series. It is not the order
+    // the workbook holds them in, and the two splits either side of slide 10's
+    // rule are the first three and the last four of it.
+    var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
+                              'Foundation', 'Corporation', 'Organization', 'Government'];
+
+    var PENDING = [8, 9, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -638,6 +645,37 @@
     // address, say - keeps its slide, and that placeholder has to come off.
     //
     // Separate from fill() so the no-file arms can be tested without a client.
+    // ---- tables -------------------------------------------------------------
+    // Slide 10 restates the constituency chart as a table: a header of fiscal
+    // years, one row per constituent type in the deck's own order, and a
+    // totals row. The rule across its middle separates the three types slide 8
+    // charts from the four on slide 9, so the order is not decorative.
+    //
+    // The first column is left alone - the type names and "Totals" are the
+    // template's, and a type with nothing to show keeps its row rather than
+    // closing the gap, the same reasoning as the empty gift levels.
+    function tableOps(v) {
+        var c = v.charts;
+        if (!c || !c.slide6) return [];
+        var years = c.slide6.categories;
+        var byType = Object.create(null);
+        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values; });
+
+        var rows = [[undefined].concat(years)];
+        CONSTITUENCY_ORDER.forEach(function (type) {
+            var vals = byType[type] || [];
+            rows.push([undefined].concat(years.map(function (_, i) {
+                return vals[i] === '' || vals[i] === null || vals[i] === undefined
+                    ? '' : cur(vals[i]);
+            })));
+        });
+        rows.push([undefined].concat(years.map(function (_, i) {
+            return cur(v['TPRYear' + (i + 1) + 'Total']);
+        })));
+
+        return [{ slide: S.constituencyTable, shape: 'Table 17', rows: rows }];
+    }
+
     function imageOps(deck, parts, opts) {
         opts = opts || {};
         var out = { images: 0, logoRemoved: false, mapsRemoved: 0 };
@@ -737,6 +775,13 @@
             }
         });
 
+        tableOps(values).forEach(function (o) {
+            var part = partFor(o.slide);
+            if (!part || pending(o.slide)) return;
+            if (deck.setTableText(part, o.shape, o.rows)) log.tables = (log.tables || 0) + 1;
+            else log.missing.push(o.slide + ':' + o.shape + ' (table)');
+        });
+
         var hidden = {};
         hiddenShapes(values).forEach(function (h) {
             if (pending(h.slide)) return;
@@ -765,6 +810,7 @@
 
     return { fill: fill, textOps: textOps, chartOps: chartOps, hiddenShapes: hiddenShapes,
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
+             tableOps: tableOps,
              slides: S, pending: PENDING,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

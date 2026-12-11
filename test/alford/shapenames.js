@@ -86,6 +86,7 @@ const skeleton = {
     .forEach(t => { skeleton[t + 'Retention'] = 0.4; });
 
 Fill.chartOps(skeleton).forEach(o => wanted.push({ slide: o.slide, shape: o.shape, kind: 'chart' }));
+Fill.tableOps(skeleton).forEach(o => wanted.push({ slide: o.slide, shape: o.shape, kind: 'table' }));
 Fill.hiddenShapes({
     charts: { slide4b: { categories: blanks(7), average: zeros(7), median: zeros(7) } },
     Individual: '', FamilyFoundation: '', Foundation: '', Corporation: '', Organization: '',
