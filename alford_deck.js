@@ -48,13 +48,66 @@
         delete this.files[part];
         delete this._text[part];
     };
+    // Every part in the package, from both stores. A part read or written
+    // since the deck was opened lives in the decoded cache, and one created
+    // here - a cloned slide, say - lives only there, so neither store alone is
+    // the package. save() already unions them; anything asking "what is in
+    // this deck" has to do the same.
+    Deck.prototype._partNames = function () {
+        var seen = {}, out = [], k;
+        for (k in this.files) if (!seen[k]) { seen[k] = 1; out.push(k); }
+        for (k in this._text) if (!seen[k]) { seen[k] = 1; out.push(k); }
+        return out;
+    };
+    Deck.prototype._has = function (part) {
+        return this.files[part] !== undefined || this._text[part] !== undefined;
+    };
 
+    // The slides in the order PowerPoint shows them.
+    //
+    // That order lives in the presentation's <p:sldIdLst>, not in the part
+    // names: slide1.xml is wherever its sldId entry sits. The two agree in a
+    // deck authored straight through, which every template here is, but they
+    // part company the moment a slide is duplicated - the copy has to take the
+    // next free file number and would otherwise read as the last slide of the
+    // deck however early it actually appears. Everything downstream addresses
+    // slides by position, so this has to be the real position.
+    //
+    // Falls back to the file numbering if the list cannot be read, which is
+    // what this did before and is right for a deck that is only part of a
+    // package.
     Deck.prototype.slideParts = function () {
-        return Object.keys(this.files)
+        var byName = this._partNames()
             .filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
             .sort(function (a, b) {
                 return parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10);
             });
+
+        var pres = this.xml('ppt/presentation.xml');
+        var rels = this.xml('ppt/_rels/presentation.xml.rels')
+                || this.xml('ppt/presentation.xml.rels');
+        if (pres === null || rels === null) return byName;
+
+        var target = {}, m, rx = /<Relationship\b[^>]*\/>/g;
+        while ((m = rx.exec(rels))) {
+            var id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]);
+            if (!id || !t) continue;
+            var abs = 'ppt/' + t[1].replace(/^\.\.\//, '').replace(/^\.\//, '').replace(/^\/?ppt\//, '');
+            if (/^ppt\/slides\/slide\d+\.xml$/.test(abs)) target[id[1]] = abs;
+        }
+
+        var out = [], seen = {}, re = /<p:sldId\b[^>]*r:id="([^"]+)"[^>]*\/>/g;
+        while ((m = re.exec(pres))) {
+            var part = target[m[1]];
+            if (part && this._has(part) && !seen[part]) {
+                seen[part] = true; out.push(part);
+            }
+        }
+        if (!out.length) return byName;
+        // A slide present in the package but missing from the list would
+        // otherwise vanish; keep it, at the end, rather than lose it silently.
+        byName.forEach(function (p) { if (!seen[p]) out.push(p); });
+        return out;
     };
 
     // A shape's XML, located by the name on its cNvPr. Returns [start, end) into
@@ -849,6 +902,154 @@
         var re = /<p:cNvPr[^>]*name="([^"]*)"/g;
         while ((m = re.exec(xml))) out.push(m[1]);
         return out;
+    };
+
+    // ---- editing the template itself ---------------------------------------
+    // Everything above edits a copy of the deck on its way to a client. These
+    // three edit the template, for the one-off surgery a redesigned deck needs:
+    // a name used twice is a name the fill map cannot reach, and PowerPoint
+    // hands them out freely when shapes are copied, grouped or duplicated.
+    //
+    // All of it is name-based rather than positional, so a later revision of
+    // the deck either finds the same shape or fails loudly, instead of
+    // silently renaming whatever now sits in that slot.
+
+    // Every shape carrying this name, in document order.
+    Deck.prototype.findShapes = function (part, name) {
+        var xml = this.xml(part);
+        if (xml === null) return [];
+        var esc = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var re = new RegExp('<p:(' + SHAPE_TAGS.join('|') + ')\\b', 'g'), m, out = [];
+        while ((m = re.exec(xml))) {
+            var end = shapeEnd(xml, m[1], m.index);
+            if (end >= 0) {
+                var body = xml.slice(m.index, end);
+                var nm = /<p:cNvPr[^>]*name="([^"]*)"/.exec(body);
+                if (nm && (nm[1] === esc || nm[1] === name)) {
+                    out.push({ start: m.index, end: end, xml: body });
+                }
+            }
+            re.lastIndex = m.index + 1;
+        }
+        return out;
+    };
+
+    // The text of one shape, joined across runs. For asserting that the shape
+    // about to be renamed is the one meant.
+    Deck.prototype.shapeText = function (part, name, occurrence) {
+        var all = this.findShapes(part, name);
+        var sh = all[occurrence || 0];
+        if (!sh) return null;
+        return (sh.xml.match(/<a:t>[^<]*<\/a:t>/g) || [])
+            .map(function (t) { return t.replace(/<\/?a:t>/g, ''); }).join('');
+    };
+
+    // Rename the nth shape of this name. Only the <p:cNvPr name> is touched -
+    // not the id, not the text, not the geometry.
+    Deck.prototype.renameShapeAt = function (part, name, occurrence, newName) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = this.findShapes(part, name)[occurrence || 0];
+        if (!sh) return false;
+        var esc = function (s) {
+            return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+        };
+        var body = sh.xml.replace(/(<p:cNvPr[^>]*\bname=")[^"]*(")/,
+                                  '$1' + esc(newName) + '$2');
+        if (body === sh.xml) return false;
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
+    // The <p:cSld name> PowerPoint shows in the outline, which the donor
+    // journey's own VBA uses to find its slides by name rather than position.
+    Deck.prototype.setSlideName = function (part, name) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var esc = name.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        if (/<p:cSld[^>]*\bname="/.test(xml)) {
+            this.setXml(part, xml.replace(/(<p:cSld[^>]*\bname=")[^"]*(")/, '$1' + esc + '$2'));
+        } else {
+            this.setXml(part, xml.replace(/<p:cSld(\s|>)/, '<p:cSld name="' + esc + '"$1'));
+        }
+        return true;
+    };
+
+    // Duplicate a slide, inserting the copy straight after it. Returns the new
+    // slide's 1-based position, or 0 on failure. _clonePart already copies the
+    // charts, images and notes the slide points at and declares the copies in
+    // [Content_Types]; what is left is the two places a slide is registered -
+    // the presentation's relationships and its ordered slide list.
+    Deck.prototype.cloneSlideAfter = function (oneBased) {
+        var parts = this.slideParts();
+        var src = parts[oneBased - 1];
+        if (!src) return 0;
+
+        var copy = this._clonePart(src);
+        if (!copy) return 0;
+
+        var presRelsPart = this._has('ppt/_rels/presentation.xml.rels')
+            ? 'ppt/_rels/presentation.xml.rels' : 'ppt/presentation.xml.rels';
+        var presRels = this.xml(presRelsPart);
+        var pres = this.xml('ppt/presentation.xml');
+        if (presRels === null || pres === null) return 0;
+
+        var rid = nextFreeRelId(presRels);
+        this.setXml(presRelsPart, addRel(presRels, rid,
+            'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide',
+            'slides/' + copy.split('/').pop()));
+
+        // sldId values are their own id space, distinct from relationship ids,
+        // and PowerPoint requires them to be 256 or greater.
+        var used = [], m, re = /<p:sldId[^>]*\bid="(\d+)"/g;
+        while ((m = re.exec(pres))) used.push(Number(m[1]));
+        var id = Math.max.apply(null, used.concat([255])) + 1;
+
+        // Insert after the source slide's own entry, so the copy lands next to
+        // it rather than at the end of the deck.
+        var srcName = src.split('/').pop();
+        var srcRel = new RegExp('<Relationship[^>]*Target="(?:\\./)?slides/' + srcName + '"[^>]*/>')
+            .exec(presRels);
+        if (!srcRel) return 0;
+        var srcRid = /Id="([^"]+)"/.exec(srcRel[0])[1];
+        var entry = new RegExp('<p:sldId[^>]*r:id="' + srcRid + '"[^>]*/>').exec(pres);
+        if (!entry) return 0;
+        var added = '<p:sldId id="' + id + '" r:id="' + rid + '"/>';
+        this.setXml('ppt/presentation.xml',
+            pres.slice(0, entry.index + entry[0].length) + added
+            + pres.slice(entry.index + entry[0].length));
+
+        // docProps/app.xml keeps its own slide count and title list, and
+        // PowerPoint offers to repair a deck whose count disagrees with the
+        // slides actually present. The copy takes the source's title.
+        this._noteSlideInserted(oneBased);
+        return oneBased + 1;
+    };
+
+    // Insert a title for a slide duplicated from the one at `fromOneBased`.
+    Deck.prototype._noteSlideInserted = function (fromOneBased) {
+        var app = this.xml('docProps/app.xml');
+        if (app === null) return false;
+        var now = this.slideParts().length;
+
+        app = app.replace(/<Slides>\d+<\/Slides>/, '<Slides>' + now + '</Slides>');
+        app = app.replace(/(<vt:lpstr>Slide Titles<\/vt:lpstr><\/vt:variant><vt:variant><vt:i4>)\d+(<\/vt:i4>)/,
+            '$1' + now + '$2');
+
+        var vec = /<TitlesOfParts><vt:vector size="(\d+)" baseType="lpstr">([\s\S]*?)<\/vt:vector><\/TitlesOfParts>/.exec(app);
+        if (!vec) { this.setXml('docProps/app.xml', app); return false; }
+        var items = vec[2].match(/<vt:lpstr>[\s\S]*?<\/vt:lpstr>/g) || [];
+        // The vector is fonts, then themes, then one title per slide in order.
+        var titles = items.slice(items.length - (now - 1));
+        var head = items.slice(0, items.length - (now - 1));
+        var src = titles[fromOneBased - 1];
+        if (src === undefined) { this.setXml('docProps/app.xml', app); return false; }
+        var all = head.concat(titles.slice(0, fromOneBased), [src], titles.slice(fromOneBased));
+        this.setXml('docProps/app.xml', app.replace(vec[0],
+            '<TitlesOfParts><vt:vector size="' + all.length + '" baseType="lpstr">'
+            + all.join('') + '</vt:vector></TitlesOfParts>'));
+        return true;
     };
 
     // ---- images ------------------------------------------------------------
