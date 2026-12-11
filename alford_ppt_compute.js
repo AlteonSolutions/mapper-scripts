@@ -375,22 +375,27 @@
                 return from / seen;
             });
 
-            // How many people carry a portfolio. The intake figure where it
-            // was given; failing that, the number of distinct names in the
-            // Relationship Manager column - which only answers when the client
-            // put names there rather than a flag, so one distinct value is
-            // read as a flag and left alone.
+            // How many people carry a portfolio: the distinct names left in
+            // the Relationship Manager column.
+            //
+            // The names win over the figure typed on the intake panel, because
+            // by the time this runs the consultant has been through every name
+            // in the file and said which are still current - the ones who are
+            // not have already been cleared out of these cells. That is a more
+            // considered answer than a number typed before the file was read.
+            // The intake figure is what answers for a client who tracks
+            // portfolios some other way and has no names to give.
             out.BTTRelationshipManagers = safe(function () {
-                var given = num(params.relationshipManagers);
-                if (given !== null && given > 0) return given;
                 var distinct = {}, n = 0;
                 for (var i = 0; i < mgr.length; i++) {
                     var k = String(mgr[i] === null || mgr[i] === undefined ? '' : mgr[i]).trim();
                     if (!k || distinct[k]) continue;
                     distinct[k] = true; n++;
                 }
-                if (n < 2) throw 0;
-                return n;
+                if (n) return n;
+                var given = num(params.relationshipManagers);
+                if (given === null || !(given > 0)) throw 0;
+                return given;
             });
 
             // Any entry at all means the donor sits in somebody's portfolio -

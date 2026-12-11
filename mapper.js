@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-11 22:05 UTC';
-    var MAPPER_VERSION = 'STANDALONE s331';
+    var MAPPER_BUILD   = '2026-12-11 22:32 UTC';
+    var MAPPER_VERSION = 'STANDALONE s332';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -611,6 +611,15 @@
     var solicitors = [];
     var selectedSolicitors = {};
     var solicitorSelectionDone = false;
+    // The names in the Constituent Data sheet's Relationship Manager column.
+    // A name there means the donor sits in that person's portfolio, so the one
+    // column answers both "is this donor in a portfolio" and "how many
+    // managers are there" - but only for the managers still carrying one. A
+    // name deselected below is cleared from every cell that holds it, which
+    // takes those donors out of the portfolio count along with it.
+    var relationshipManagers = [];
+    var activeManagers = {};
+    var managerSelectionDone = false;
     var constituentMappingSkipped = false;
     var giftTypeMappingSkipped = false;
     var pledgeStatusMappingSkipped = false;
@@ -1139,6 +1148,10 @@
             if (!constituentMappingSkipped) stepLabels.push('Constituent Type Mapping');
             if (!giftTypeMappingSkipped) stepLabels.push('Gift Type Mapping');
         }
+        // Last, because it is the only step that asks about people rather than
+        // about the data, and because it only appears at all for a file that
+        // carries the column.
+        if (relationshipManagers.length) stepLabels.push('Relationship Managers');
         if (stepLabels.length === 0) { document.getElementById('stepProgress').style.display = 'none'; return; }
         var steps = stepLabels.map(function(label, i) { return { label: label, number: i + 1 }; });
         var html = '';
@@ -1409,8 +1422,25 @@
                 + '</div>';
             parent.insertBefore(solicitorSection, catSetup);
 
+            // The relationship managers in the file, for the same question the
+            // solicitor step asks: who is still doing this? A name left
+            // selected stays in the cells that hold it; one deselected is
+            // cleared from them, so the donors it was against stop counting as
+            // being in a portfolio and the manager stops counting too.
+            var managerSection = document.createElement('div');
+            managerSection.id = 'managerSelectionSection';
+            managerSection.style.display = 'none';
+            managerSection.innerHTML = '<h2 style="text-align:center;margin-bottom:10px;">Relationship Managers</h2>'
+                + '<div style="text-align:center;margin-bottom:6px;color:#666;font-weight:600;">Deselect anyone who no longer carries a portfolio.</div>'
+                + '<div style="text-align:center;margin-bottom:20px;color:#888;font-size:13px;">Their name is cleared from the file, and the donors against it are no longer counted as being in a portfolio.</div>'
+                + '<div id="managerButtonsContainer" class="category-buttons allow-wrap" style="justify-content:center;gap:10px;"></div>'
+                + '<div style="text-align:center;margin-top:25px;">'
+                + '<button id="managerDoneBtn" type="button" style="background-color:' + themeColor + ';color:white;font-family:Roboto,sans-serif;font-size:15px;font-weight:600;padding:12px 40px;border:none;border-radius:8px;cursor:pointer;">Continue ➡</button>'
+                + '</div>';
+            parent.insertBefore(managerSection, catSetup);
+
             // Move all mapping sections into the box
-            var sections = ['categorySetup', 'mappingSection', 'spotlightMappingSection', 'pledgeStatusMappingSection', 'appealCategoryMappingSection', 'solicitorSelectionSection', 'constituentMappingSection', 'giftTypeMappingSection', 'stepProgress'];
+            var sections = ['categorySetup', 'mappingSection', 'spotlightMappingSection', 'pledgeStatusMappingSection', 'appealCategoryMappingSection', 'solicitorSelectionSection', 'managerSelectionSection', 'constituentMappingSection', 'giftTypeMappingSection', 'stepProgress'];
             sections.forEach(function(id) {
                 var el = document.getElementById(id);
                 if (el) box.appendChild(el);
@@ -1689,6 +1719,15 @@
                 } else {
                     e.target.style.background = 'white'; e.target.style.color = themeColor; e.target.style.borderColor = themeColor;
                 }
+            } else if (e.target.classList.contains('manager-toggle-btn')) {
+                var mgr = e.target.getAttribute('data-manager');
+                activeManagers[mgr] = !activeManagers[mgr];
+                if (activeManagers[mgr]) {
+                    e.target.style.background = themeColor; e.target.style.color = 'white'; e.target.style.borderColor = themeColor;
+                } else {
+                    e.target.style.background = 'white'; e.target.style.color = themeColor; e.target.style.borderColor = themeColor;
+                }
+                updateManagerCount();
             } else if (e.target.classList.contains('category-btn')) {
                 var appeal = e.target.getAttribute('data-appeal');
                 var cat = e.target.getAttribute('data-category');
@@ -1719,6 +1758,15 @@
             });
         });
 
+        waitForElement('#managerDoneBtn', function(btn) {
+            btn.addEventListener('click', function() {
+                managerSelectionDone = true;
+                var sec = document.getElementById('managerSelectionSection');
+                if (sec) sec.style.display = 'none';
+                showAllDoneCard();
+            });
+        });
+
         waitForElement('#startConstituentFromAppealBtn', function(btn) {
             btn.addEventListener('click', startConstituentMapping);
         });
@@ -1726,6 +1774,53 @@
         waitForElement('#startConstituentFromPledgeBtn', function(btn) {
             btn.addEventListener('click', startConstituentMapping);
         });
+    }
+
+    // The same screen as the solicitor step, for the Relationship Manager
+    // column. Every path to the end of the mapping funnels through
+    // showAllDoneCard, which hands over to this first where there is anything
+    // to ask - so there is one place that decides, rather than a branch at the
+    // end of each mapping step.
+    function startManagerSelection() {
+        updateStepTracker(getStepIndex('Relationship Managers'));
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection',
+         'solicitorSelectionSection','constituentMappingSection','giftTypeMappingSection'].forEach(function(id) {
+            var el = document.getElementById(id); if (el) el.style.display = 'none';
+        });
+        var section = document.getElementById('managerSelectionSection');
+        if (section) section.style.display = 'block';
+        var container = document.getElementById('managerButtonsContainer');
+        if (!container) return;
+        var html = '';
+        for (var i = 0; i < relationshipManagers.length; i++) {
+            var n = relationshipManagers[i], on = activeManagers[n] !== false;
+            html += '<button class="category-btn manager-toggle-btn" data-manager="' + escapeAttr(n) + '"'
+                 + ' style="background:' + (on ? themeColor : 'white') + ';color:' + (on ? 'white' : themeColor)
+                 + ';border-color:' + themeColor + ';">' + escapeHtml(n) + '</button>';
+        }
+        container.innerHTML = html;
+        updateManagerCount();
+        setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+    }
+
+    // What the deck will report, said out loud while they choose, so a slip is
+    // visible here rather than on slide 4.
+    function updateManagerCount() {
+        var el = document.getElementById('managerDoneBtn');
+        if (!el) return;
+        var n = 0;
+        for (var i = 0; i < relationshipManagers.length; i++) {
+            if (activeManagers[relationshipManagers[i]] !== false) n++;
+        }
+        el.textContent = n === 0 ? 'Continue with no relationship managers ➡'
+                       : 'Continue with ' + n + ' relationship manager' + (n === 1 ? '' : 's') + ' ➡';
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function escapeAttr(s) {
+        return escapeHtml(s).replace(/"/g, '&quot;');
     }
 
     function startSolicitorSelection() {
@@ -1954,6 +2049,19 @@
                             appealCategories = Object.keys(uac).sort();
                         }
                     }
+                    // Only the files that carry the column reach this step, so a
+                    // client on the older upload template sees the flow they
+                    // have always seen.
+                    var uRM = {};
+                    for (var rm = 0; rm < constJson.length; rm++) {
+                        var rmVal = (constJson[rm]['Relationship Manager'] || '').toString().trim();
+                        if (rmVal) uRM[rmVal] = true;
+                    }
+                    relationshipManagers = Object.keys(uRM).sort();
+                    activeManagers = {};
+                    for (var ri = 0; ri < relationshipManagers.length; ri++) activeManagers[relationshipManagers[ri]] = true;
+                    managerSelectionDone = relationshipManagers.length === 0;
+
                     var ug = {};
                     for (var g = 0; g < giftJson.length; g++) { if (giftJson[g]['Gift Type']) ug[giftJson[g]['Gift Type']] = true; }
                     var allGiftTypeCount = Object.keys(ug).length;
@@ -1970,9 +2078,14 @@
                         spotlightSkipped = true;
                     }
                     initializeStepTracker(); updateStepTracker(0);
+                    // Where the mapping would otherwise have been the last
+                    // thing asked, the relationship managers now are, so the
+                    // button says where it goes rather than promising to send.
+                    var afterMapping = relationshipManagers.length
+                        ? 'Continue to Relationship Managers ➡' : 'Submit ➡';
                     if (constituentMappingSkipped && giftTypeMappingSkipped) {
                         ['solicitorDoneBtn','startConstituentFromPledgeBtn','startConstituentFromAppealBtn','startConstituentMappingBtn'].forEach(function(id) {
-                            var el = document.getElementById(id); if (el) el.textContent = 'Submit ➡';
+                            var el = document.getElementById(id); if (el) el.textContent = afterMapping;
                         });
                     } else if (constituentMappingSkipped) {
                         ['solicitorDoneBtn','startConstituentFromPledgeBtn','startConstituentFromAppealBtn','startConstituentMappingBtn'].forEach(function(id) {
@@ -1980,7 +2093,7 @@
                         });
                     }
                     if (giftTypeMappingSkipped) {
-                        var gtBtn = document.getElementById('startGiftTypeMappingBtn'); if (gtBtn) gtBtn.textContent = 'Submit ➡';
+                        var gtBtn = document.getElementById('startGiftTypeMappingBtn'); if (gtBtn) gtBtn.textContent = afterMapping;
                     }
                     // Laid out like the logo card, since they are a pair: mark on the
                     // left, name and detail stacked beside it, a full bar, and a
@@ -2312,7 +2425,7 @@
         if (constituentMappingSkipped) { startGiftTypeMapping(); return; }
         updateStepTracker(getStepIndex('Constituent Type Mapping')); constituentCurrentIndex = 0; constituentHasUsedPrevious = false;
         document.getElementById('constituentMappingSection').style.display = 'block'; showCurrentConstituentType(); updateConstituentProgress();
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
     }
 
@@ -2739,12 +2852,14 @@
         categories = []; mappings = {}; spotlightMappings = {}; constituentMappings = {};
         giftTypeMappings = {}; pledgeStatusMappings = {}; appealCategoryMappings = {};
         selectedSolicitors = {}; spotlightSourceData = [];
+        relationshipManagers = []; activeManagers = {}; managerSelectionDone = false;
         currentIndex = 0; spotlightCurrentIndex = 0; constituentCurrentIndex = 0;
         giftTypeCurrentIndex = 0; pledgeStatusCurrentIndex = 0; appealCategoryCurrentIndex = 0;
         uploadedGiftCount = 0; uploadedConstituentCount = 0;
 
         ['mappingSection','spotlightMappingSection','constituentMappingSection','giftTypeMappingSection',
          'pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection',
+         'managerSelectionSection',
          'categorySetup','allDoneCard','mappingBox','mappingBoxLabel','stepProgress'].forEach(function(id) {
             var el = document.getElementById(id); if (el) el.style.display = 'none';
         });
@@ -3251,7 +3366,10 @@
     }
 
     function showAllDoneCard() {
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        // One question still to ask. Every mapping step ends here, so this is
+        // the only place that has to know.
+        if (!managerSelectionDone && relationshipManagers.length) { startManagerSelection(); return; }
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         var gts = document.getElementById('giftTypeMappingSection'); if (gts) gts.style.display = 'block';
         var h2 = gts ? gts.querySelector('h2') : null; if (h2) h2.style.display = 'none';
         var pc = gts ? gts.querySelector('.progress-container') : null; if (pc) pc.style.display = 'none';
@@ -3303,7 +3421,7 @@
         }
         updateStepTracker(getStepIndex('Gift Type Mapping')); giftTypeCurrentIndex = 0; giftTypeHasUsedPrevious = false;
         document.getElementById('giftTypeMappingSection').style.display = 'block'; showCurrentGiftType(); updateGiftTypeProgress();
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
     }
 
@@ -3617,6 +3735,15 @@
             if (isStaffing && cd2[p].hasOwnProperty('Solicitor')) {
                 var solVal = (cd2[p]['Solicitor'] || '').toString().trim();
                 if (solVal && selectedSolicitors[solVal] === false) cd2[p]['Solicitor'] = '';
+            }
+            // A manager the consultant deselected is cleared from the cell, so
+            // the name is out of the file, the donor stops counting as being
+            // in a portfolio, and the manager stops counting as one. Done
+            // here, before anything reads the sheet, so the data file the
+            // client receives says the same as the deck.
+            if (cd2[p].hasOwnProperty('Relationship Manager')) {
+                var rmCell = (cd2[p]['Relationship Manager'] || '').toString().trim();
+                if (rmCell && activeManagers[rmCell] === false) cd2[p]['Relationship Manager'] = '';
             }
         }
         if (Object.keys(unmatchedTypes).length > 0) console.warn('Unmatched constituent types:', Object.keys(unmatchedTypes));

@@ -19,12 +19,15 @@
  *                         window. Blank falls back to the total of the gifts
  *                         in this file, so a client who cannot export it loses
  *                         nothing they had before.
- *   Relationship Manager  any non-blank value means the donor sits in
- *                         somebody's portfolio - a name, "Yes", a code. A
- *                         column left entirely blank is how the deck knows the
- *                         client does not track portfolios at all, which is
- *                         the designer's own rule for dropping the last two
- *                         Beyond the Totals metrics.
+ *   Relationship Manager  the name of whoever carries the donor, which does
+ *                         two jobs at once: a name means the donor is in a
+ *                         portfolio, and the distinct names are the count of
+ *                         managers. The mapper asks which of those names are
+ *                         still current and clears the rest. A column left
+ *                         entirely blank is how the deck knows the client does
+ *                         not track portfolios at all, which is the designer's
+ *                         own rule for dropping the last two Beyond the Totals
+ *                         metrics.
  */
 'use strict';
 
@@ -41,8 +44,8 @@ const NEW_HEADERS = ['Lifetime Giving', 'Relationship Manager'];
 const NEW_NOTES = [
     "g) Optional: Copy and paste each constituent's lifetime giving total into Column K",
     '- Lifetime giving may reach back further than the gifts in this file; if it is left blank the gifts here are used',
-    'h) Optional: Enter the Relationship Manager in Column L for any constituent in a portfolio',
-    "- Any entry counts - a name, 'Yes', a code. Leave blank for constituents who are not in a portfolio",
+    "h) Optional: Enter the Relationship Manager's name in Column L for any constituent in a portfolio",
+    '- Leave it blank for constituents who are not in a portfolio. You will be asked which managers are still current',
 ];
 
 const zip = fflate.unzipSync(new Uint8Array(fs.readFileSync(FILE)));

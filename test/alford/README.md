@@ -28,6 +28,8 @@ for `xlsx`.
 | `decktest.js` | diffs the built deck against the delivered one, shape by shape and chart by chart |
 | `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
 | `packagecheck.js` | checks any .pptx or .xlsx against the structural rules Office enforces |
+| `charthygiene.js` | checks any deck for the chart faults only PowerPoint shows — hidden series, a point labelled twice, a series name on a label that was not moved, a zero still labelled |
+| `managerstep.js` | drives the Relationship Managers step in a real browser, on a fixture it writes itself, and reads the submitted workbook to see that a stood-down manager's name actually left the file |
 | `structurediff.py` | lists element structures our output has that no known-good file does |
 | `browsertest.js` | drives `test-alford-pipeline.html` in a real browser and writes out what it produced |
 | `seconddeck.js` | diffs a second client's deck against its original, skipping the four map slides |
