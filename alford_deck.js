@@ -257,6 +257,64 @@
         return true;
     };
 
+    // Write a shape's first paragraph as a run of its own per segment, so part
+    // of a sentence can be emphasised while the rest is not.
+    //
+    // setText writes one run and empties the others, which is right where the
+    // whole shape says one thing. The donor journey's commentary is a sentence
+    // built at run time with figures in it, and the figures want to stand out
+    // from the words around them.
+    //
+    // Formatting comes from the run already there - size, italic, colour,
+    // typeface, whatever the designer set - so an emphasised segment is that
+    // same run with bold turned on rather than a guess at what the slide
+    // uses. segments is [{ text, bold }].
+    Deck.prototype.setRuns = function (part, shapeName, segments) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+
+        // The first paragraph that holds text; a shape may open with an empty
+        // one the designer left behind.
+        var paras = sh.xml.match(/<a:p>[\s\S]*?<\/a:p>/g) || [];
+        var target = null;
+        for (var i = 0; i < paras.length; i++) {
+            if (/<a:t>/.test(paras[i])) { target = paras[i]; break; }
+        }
+        if (!target) return false;
+
+        var firstRun = /<a:r>[\s\S]*?<\/a:r>/.exec(target);
+        if (!firstRun) return false;
+        var rPr = /<a:rPr\b[^>]*\/>|<a:rPr\b[^>]*>[\s\S]*?<\/a:rPr>/.exec(firstRun[0]);
+        var base = rPr ? rPr[0] : '<a:rPr lang="en-US"/>';
+        // b is an attribute of rPr's opening tag, so an existing one is
+        // replaced rather than a second added.
+        function withBold(on) {
+            var open = /^<a:rPr\b[^>]*?(\/?)>/.exec(base);
+            if (!open) return base;
+            var attrs = open[0].replace(/^<a:rPr/, '').replace(/\/?>$/, '').replace(/\s*\bb="[^"]*"/, '');
+            return '<a:rPr' + attrs + (on ? ' b="1"' : '') + open[1] + '>'
+                 + base.slice(open[0].length);
+        }
+
+        var built = segments.map(function (s) {
+            return '<a:r>' + withBold(!!s.bold) + '<a:t>' + escapeText(s.text) + '</a:t></a:r>';
+        }).join('');
+
+        // Replace every run in that paragraph with the new set, leaving any
+        // endParaRPr where it is - it has to stay last.
+        var done = false;
+        var para = target.replace(/<a:r>[\s\S]*?<\/a:r>/g, function () {
+            if (done) return '';
+            done = true;
+            return built;
+        });
+        this.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(target, para) + xml.slice(sh.end));
+        return true;
+    };
+
     // Colour every run in a shape, for the up/down figures the deck shows in
     // green or red.
     Deck.prototype.setColor = function (part, shapeName, rrggbb) {

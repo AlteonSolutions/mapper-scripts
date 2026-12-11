@@ -814,6 +814,40 @@
         return 'Another ' + (P - S) + ' of every 100 stopped giving this year.';
     }
 
+    // Split a built sentence into plain and emphasised runs.
+    //
+    // The journey's commentary and footnote are written at run time with the
+    // client's own figures in them, and the figures are what the sentence is
+    // about - how many of the hundred are still giving, what they give, which
+    // year it was. Bolding them lets the slide be read at a glance instead of
+    // word by word.
+    //
+    // Everything that is a number is emphasised: counts, money, percentages
+    // and fiscal years. Picking out one of them by hand would mean a rule per
+    // sentence, and there are a dozen sentences.
+    var FIGURE = /(\$[\d,]+(?:\.\d+)?|FY\d{2,4}|\b\d[\d,]*(?:\.\d+)?%?)/g;
+    // "1 of every 100" is the unit the whole sequence is counted in, not a
+    // finding. Bolding its digits puts weight on the one number that is the
+    // same on every slide of every deck, and drags it off the number beside
+    // it that actually moved.
+    function isUnit(sentence, m) {
+        if (m[0] === '100' && /\bevery $/.test(sentence.slice(0, m.index))) return true;
+        if (m[0] === '1' && /^ of every\b/.test(sentence.slice(m.index + 1))) return true;
+        return false;
+    }
+    function emphasise(sentence) {
+        var out = [], at = 0, m;
+        FIGURE.lastIndex = 0;
+        while ((m = FIGURE.exec(sentence)) !== null) {
+            if (isUnit(sentence, m)) continue;
+            if (m.index > at) out.push({ text: sentence.slice(at, m.index), bold: false });
+            out.push({ text: m[0], bold: true });
+            at = m.index + m[0].length;
+        }
+        if (at < sentence.length) out.push({ text: sentence.slice(at), bold: false });
+        return out.length ? out : [{ text: sentence, bold: false }];
+    }
+
     function journeyOps(deck, parts, values) {
         var j = values.charts && values.charts.journey;
         var log = { text: 0, figures: 0, trimmed: 0, missing: [] };
@@ -846,7 +880,8 @@
                     if (deck.removeShape(part, '!!YearDot' + i)) log.trimmed++;
                 }
             }
-            write(part, '!!Commentary', journeySentence(j, t));
+            if (deck.setRuns(part, '!!Commentary', emphasise(journeySentence(j, t)))) log.text++;
+            else log.missing.push('!!Commentary');
 
             if (t === 0) {
                 write(part, '!!StatVal0', n0(j.cohort));
@@ -862,9 +897,11 @@
                 var still = c[0] + c[1] + c[2] + c[3];
                 write(part, '!!BigNum', String(still));
                 write(part, '!!BigLbl', 'of every 100 still giving');
-                write(part, '!!Footnote', 'Each figure represents about 1% of the ' + n0(j.cohort)
+                var foot = 'Each figure represents about 1% of the ' + n0(j.cohort)
                     + ' donors who gave in ' + j.years[0] + '. ' + n0(j.donors[t])
-                    + ' gave in ' + j.years[t] + '.');
+                    + ' gave in ' + j.years[t] + '.';
+                if (deck.setRuns(part, '!!Footnote', emphasise(foot))) log.text++;
+                else log.missing.push('!!Footnote');
                 for (var s = 0; s < JOURNEY.length; s++) {
                     // The first follow-up year has no Came Back row - nobody
                     // can return from a lapse that cannot have happened yet -
@@ -1183,6 +1220,6 @@
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
              tableOps: tableOps,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
-             journeyOps: journeyOps, journeySentence: journeySentence, boardOps: boardOps,
+             journeyOps: journeyOps, journeySentence: journeySentence, emphasise: emphasise, boardOps: boardOps,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

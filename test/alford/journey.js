@@ -135,6 +135,30 @@ check('and to nothing at all when there is nothing to add',
   say(journey([null, [10, 10, 10, 0, 70], [10, 10, 10, 5, 65], [10, 10, 10, 0, 70]]), 3),
   'After three years, about one in three of the original donors are still giving.');
 
+// --------------------------------------------------------- what gets bolded
+// The commentary and footnote are built at run time with the client's figures
+// in them, and those figures are what the sentence is about.
+console.log('\nemphasis');
+const marked = t => Fill.emphasise(t).map(s => s.bold ? '[' + s.text + ']' : s.text).join('');
+check('the figures carry, the words do not',
+  marked('44 of every 100 came back for a second year, in line with the national average of about 45.'),
+  '[44] of every 100 came back for a second year, in line with the national average of about [45].');
+check('money and fiscal years count as figures',
+  marked('those who stepped up now give a $515 median gift, up from $251 in FY23.'),
+  'those who stepped up now give a [$515] median gift, up from [$251] in [FY23].');
+check('"1 of every 100" is the unit, not a finding',
+  marked('Each figure stands for 1 of every 100 of your 1,284 donors in FY20.'),
+  'Each figure stands for 1 of every 100 of your [1,284] donors in [FY20].');
+check('percentages too',
+  marked('Each figure represents about 1% of the 249 donors.'),
+  'Each figure represents about [1%] of the [249] donors.');
+check('a sentence with no figures is left whole',
+  Fill.emphasise('No gift this year'), [{ text: 'No gift this year', bold: false }]);
+check('nothing is lost or duplicated',
+  [ '44 of every 100 came back, a net gain of $46,562 in FY23.',
+    'More donors scaled back (20) than stepped up (4), and 34 of every 100 are still giving.' ]
+    .map(t => Fill.emphasise(t).map(s => s.text).join('') === t), [true, true]);
+
 // ------------------------------------------------- against a real data file
 const DATA = process.argv[2];
 if (!DATA) {
