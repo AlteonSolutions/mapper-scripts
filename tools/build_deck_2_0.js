@@ -233,6 +233,27 @@ if (added !== 29) {
     });
 }
 
+// ------------------------------------------------ slide 12 explainer text
+// The two boxes under the bars described a measure the deck does not use.
+// They said "divided by the number of gifts" and "when all gifts are ranked
+// by size", which is per gift; the figures are per donor per year, the way
+// 1.0 measured them, so a constituent giving twelve monthly gifts counts once
+// at the sum of them. Reworded to say what is actually shown. The headings
+// still read "Average Gift" and "Median Gift", which is the wording the
+// client knows.
+console.log('\nslide 12 - what the explainer boxes claim');
+tokenizeRun(12, 'TextBox 4', 0,
+    'Total dollars raised divided by the number of gifts. Useful for tracking '
+    + 'overall giving trends but can be inflated by a few large donations.',
+    'Total dollars raised divided by the number of donors who gave, counted for '
+    + 'each year they gave. Useful for tracking overall giving trends but can be '
+    + 'inflated by a few large donations.');
+tokenizeRun(12, 'TextBox 9', 0,
+    'The middle gift amount when all gifts are ranked by size. Less affected by '
+    + 'outlier gifts, so it better reflects what a typical donor gives.',
+    'The middle amount when every donor’s giving for a year is ranked by size. '
+    + 'Less affected by outlier gifts, so it better reflects what a typical donor gives.');
+
 // ------------------------------------------------------- restoring tokens
 // Fourteen values had nowhere to land because the designed deck carries
 // sample text where 1.0 held placeholders.

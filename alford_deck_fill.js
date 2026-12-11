@@ -91,7 +91,7 @@
     var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
                               'Foundation', 'Corporation', 'Organization', 'Government'];
 
-    var PENDING = [12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
+    var PENDING = [17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -594,10 +594,16 @@
     function hiddenShapes(v) {
         var out = [];
         var c = v.charts;
-        c.slide4b.categories.forEach(function (_, i) {
-            if (!(num(c.slide4b.average[i]) || num(c.slide4b.median[i]))) {
-                out.push({ slide: S.avgMedianGift, shape: 'GiftType' + (i + 1) });
-            }
+        // The labels down the side of the average and median gift bars.
+        // GiftType0 is Overall at the top, then the seven constituent types in
+        // the deck's order; the chart's own categories run the other way,
+        // bottom to top, so a category is matched to its label by name rather
+        // than by index. A type with neither an average nor a median has no
+        // bar, so its label goes.
+        c.slide4b.categories.forEach(function (name, i) {
+            if (num(c.slide4b.average[i]) || num(c.slide4b.median[i])) return;
+            var at = name === 'Overall' ? 0 : CONSTITUENCY_ORDER.indexOf(name) + 1;
+            if (at > 0 || name === 'Overall') out.push({ slide: S.avgMedianGift, shape: 'GiftType' + at });
         });
         [['Individual', 'Individuals'], ['FamilyFoundation', 'Family Foundations'],
          ['Foundation', 'Foundations'], ['Corporation', 'Corporations'],
@@ -612,8 +618,10 @@
     // one leaves the rest lined up against bars and dials that have moved. The
     // macro re-placed them from the rendered chart; here the same positions come
     // out of the template's own geometry, which needs no PowerPoint to read.
-    var GIFT_TYPE_SHAPES = ['GiftType1', 'GiftType2', 'GiftType3', 'GiftType4',
-                            'GiftType5', 'GiftType6', 'GiftType7'];
+    // Overall at the top, then the seven types: eight rows in 2.0 where 1.0
+    // had seven.
+    var GIFT_TYPE_SHAPES = ['GiftType0', 'GiftType1', 'GiftType2', 'GiftType3',
+                            'GiftType4', 'GiftType5', 'GiftType6', 'GiftType7'];
     var RETENTION_SHAPES = ['Individuals', 'Family Foundations', 'Foundations',
                             'Corporations', 'Organizations'];
 
@@ -865,6 +873,6 @@
     return { fill: fill, textOps: textOps, chartOps: chartOps, hiddenShapes: hiddenShapes,
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
              tableOps: tableOps,
-             slides: S, pending: PENDING,
+             slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

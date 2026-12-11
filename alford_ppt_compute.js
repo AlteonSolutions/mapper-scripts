@@ -685,11 +685,22 @@
     // fill sideways.
     var CONSTITUENT_TYPES = ['Individual', 'Organization', 'Government', 'Foundation',
                              'Estate', 'Family Foundation', 'Corporation'];
-    // Slide 4's second chart lists the same types in a different order; the shapes
-    // on the slide are labelled in this one, so it is not interchangeable.
-    var GIFT_TYPE_ORDER = ['Individual', 'Organization', 'Corporation', 'Foundation',
-                           'Family Foundation', 'Estate', 'Government'];
     var LANDSCAPE = ['Individuals', 'Foundations', 'Bequests', 'Corporations'];
+
+    // The order Analytics 2.0 lists constituent types in, which is not the
+    // order the workbook holds them. It runs down the constituency table, down
+    // the labels beside the average and median gift bars, and the first three
+    // against the last four are the two slides either side of the table's
+    // rule. alford_deck_fill names the same list for the shapes it addresses;
+    // test/alford/branches.js checks the two still agree.
+    var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
+                              'Foundation', 'Corporation', 'Organization', 'Government'];
+
+    // Giving by a person rather than an institution: the first three of the
+    // order above. The gift-level distributions are about how much people
+    // give, so a corporate cheque sitting in the same band as a major donor's
+    // legacy would read as the same behaviour when it is not.
+    var PRIVATE_TYPES = CONSTITUENCY_ORDER.slice(0, 3);
 
     // Gift levels for slides 8-10.
     //
@@ -808,17 +819,55 @@
             ch.slide4 = { categories: labels, rest: rest, large: large, donors: donors };
         })();
 
-        // Slide 4 - average and median gift by constituent type, last year only.
+        // Average and median giving by constituent type, with an Overall row
+        // above the seven types.
+        //
+        // One observation per donor per year, which is what 1.0 measured and
+        // what the deck keeps: a constituent who gave twelve monthly gifts
+        // counts once, at the sum of them. So these read the per-year columns
+        // of Constituent Data, each of which holds a constituent's total for
+        // that year, and count only the years they actually gave in.
+        //
+        // The change from 1.0 is the period. It read last year's column alone;
+        // this pools every year the analysis covers, which is what "Entire
+        // Dataset" on the slide means.
+        //
+        // Bounded to those years rather than to the file. A client whose
+        // current year is part way through uploads gifts for it, and that year
+        // is excluded everywhere else in the deck - the constituency table,
+        // the revenue chart and the gift levels all stop at EndYear. Reading
+        // the year columns bounds it for free, since Constituent Data only
+        // carries the reported years; the gift rows do not, and on one real
+        // file they held a sixth year worth $1,040,949 against $4,569,078 for
+        // the five reported.
         (function () {
-            var col = giving(endYear), avg = [], med = [];
-            for (var i = 0; i < GIFT_TYPE_ORDER.length; i++) {
-                var vals = filterValues(col, [eq(types, GIFT_TYPE_ORDER[i]), gt(col, 0)]);
-                var n = nums(vals);
-                avg.push(n.length ? sum(n) / n.length : 0);
-                var m = median(n);
-                med.push(m === '' ? 0 : m);
+            var buckets = Object.create(null), all = [];
+            CONSTITUENCY_ORDER.forEach(function (t) { buckets[t] = []; });
+            for (var y = startYear; y <= endYear; y++) {
+                var col = giving(y);
+                for (var r = 0; r < col.length; r++) {
+                    var amt = num(col[r]);
+                    // A year a donor gave nothing in is not an observation of
+                    // what they give; it would otherwise drag every average
+                    // towards zero by however long the window is.
+                    if (amt === null || !(amt > 0)) continue;
+                    all.push(amt);
+                    var t = String(types[r] === null || types[r] === undefined ? '' : types[r]).trim();
+                    if (buckets[t]) buckets[t].push(amt);
+                }
             }
-            ch.slide4b = { categories: GIFT_TYPE_ORDER.slice(), average: avg, median: med };
+            function avgOf(a) { return a.length ? sum(a) / a.length : 0; }
+            function medOf(a) { var m = median(a); return m === '' ? 0 : m; }
+
+            // The bars plot bottom to top, so the chart's categories run the
+            // reverse of the labels down the side of the slide: Government
+            // first, Overall last.
+            var order = CONSTITUENCY_ORDER.slice().reverse().concat(['Overall']);
+            ch.slide4b = {
+                categories: order,
+                average: order.map(function (t) { return avgOf(t === 'Overall' ? all : buckets[t]); }),
+                median:  order.map(function (t) { return medOf(t === 'Overall' ? all : buckets[t]); })
+            };
         })();
 
         // Slide 5 - transactions per month over the last three years, the months
@@ -870,9 +919,23 @@
             ch.slide7 = { categories: LANDSCAPE.slice(), values: share };
         })();
 
-        // Slides 8-10 - donor counts by gift level for three years. Individuals and
-        // family foundations are counted together against everyone else, and each
-        // bar carries a label of the count and the dollars behind it.
+        // Donor counts by gift level for three years, split at the major gift
+        // threshold across three slides. Each bar carries a label of the count
+        // and the dollars behind it.
+        //
+        // Analytics 2.0 restricts these to private giving - individuals,
+        // family foundations and estates - which is what the slides now say
+        // they show: "All Individual & FF Donors", and the same two below it
+        // either side of the threshold. Institutional giving has its own slide
+        // now and does not belong in a distribution of personal gift sizes,
+        // where one corporate cheque sits in the same band as a major donor's
+        // legacy and reads as the same behaviour.
+        //
+        // The count and the dollars have to be filtered the same way. They
+        // were not before: the count separated individuals and family
+        // foundations from everyone else and then added them back together,
+        // while the dollars were taken over the whole file. The sum of all
+        // three was right, so nothing showed, but the halves were never used.
         (function () {
             var yrs = [endYear - 2, endYear - 1, endYear], cols = yrs.map(giving);
             var ladder = levelsFor(params.threshold);
@@ -886,15 +949,15 @@
                 var hi = next ? ['<' + next.from] : [];
                 var per = [];
                 for (var i = 0; i < 3; i++) {
-                    var col = cols[i];
-                    var ind = countifs.apply(null, [types, 'Individual', col, lo].concat(hi.length ? [col, hi[0]] : []))
-                            + countifs.apply(null, [types, 'Family Foundation', col, lo].concat(hi.length ? [col, hi[0]] : []));
-                    var oth = countifs.apply(null, [types, '<>Individual', types, '<>Family Foundation',
-                                                    col, lo].concat(hi.length ? [col, hi[0]] : []));
-                    var dollars = sumifs.apply(null, [col, col, lo].concat(hi.length ? [col, hi[0]] : []));
+                    var col = cols[i], band = hi.length ? [col, hi[0]] : [];
+                    var count = 0, dollars = 0;
+                    PRIVATE_TYPES.forEach(function (t) {
+                        count += countifs.apply(null, [types, t, col, lo].concat(band));
+                        dollars += sumifs.apply(null, [col, types, t, col, lo].concat(band));
+                    });
                     per.push({
-                        count: ind + oth,
-                        label: dollars === 0 ? '' : commas(ind + oth) + ' ($' + commas(dollars) + ')'
+                        count: count,
+                        label: dollars === 0 ? '' : commas(count) + ' ($' + commas(dollars) + ')'
                     });
                 }
                 return { label: lv.label, years: per };
@@ -1124,5 +1187,7 @@
              _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
                            giftLevels: GIFT_LEVELS, levelsFor: levelsFor,
                            thresholdLevelIndex: thresholdLevelIndex,
-                           presentInOrder: presentInOrder } };
+                           presentInOrder: presentInOrder,
+                           constituencyOrder: CONSTITUENCY_ORDER,
+                           privateTypes: PRIVATE_TYPES } };
 }));

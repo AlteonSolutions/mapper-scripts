@@ -70,26 +70,51 @@ check('everything missing', gate({
 // GeneratePPT lines 1966-1971 (GiftType) and 2372-2479 (retention dials).
 console.log('\nhidden shapes (GeneratePPT)');
 const TYPES = ['Individual', 'FamilyFoundation', 'Foundation', 'Corporation', 'Organization'];
-function hiddenFor(avg, med, blankTypes) {
-  const v = { charts: { slide4b: { categories: new Array(7).fill(''), average: avg, median: med } } };
+
+// The average and median gift chart plots bottom to top, so its categories
+// run the reverse of the labels down the side of the slide, with Overall last
+// and GiftType0 at the top. Giving the rows their real names is the point:
+// a label is matched to a bar by name, not by position, because the two run
+// in opposite directions.
+const ROWS = Fill.constituencyOrder.slice().reverse().concat(['Overall']);
+const LABEL = { Overall: 'GiftType0' };
+Fill.constituencyOrder.forEach((t, i) => { LABEL[t] = 'GiftType' + (i + 1); });
+
+// silent: the rows with neither an average nor a median. blankTypes: the
+// constituent types with no retention rate.
+function hiddenFor(silent, blankTypes, opts) {
+  const o = opts || {};
+  const value = t => (silent || []).indexOf(t) < 0 ? 1 : (o.zero === 'blank' ? '' : 0);
+  const v = {
+    charts: {
+      slide4b: {
+        categories: ROWS.slice(),
+        average: ROWS.map(t => (o.averageOnly || []).indexOf(t) >= 0 ? 5 : value(t)),
+        median: ROWS.map(t => (o.averageOnly || []).indexOf(t) >= 0 ? 0 : value(t)),
+      },
+    },
+  };
   TYPES.forEach(t => { v[t + 'Retention'] = (blankTypes || []).indexOf(t) < 0 ? 0.4 : ''; });
   return Fill.hiddenShapes(v).map(h => h.slide + ':' + h.shape);
 }
-const seven = n => new Array(7).fill(n);
-check('all gift types give -> none hidden', hiddenFor(seven(100), seven(50)), []);
-check('type 3 silent -> GiftType3 hidden',
-  hiddenFor([1, 1, 0, 1, 1, 1, 1], [1, 1, 0, 1, 1, 1, 1]), [SL.avgMedianGift + ':GiftType3']);
-check('average alone keeps the label',
-  hiddenFor([0, 0, 5, 0, 0, 0, 0], seven(0)), [1, 2, 4, 5, 6, 7].map(n => SL.avgMedianGift + ':GiftType' + n));
-check('blank cells count as silent',
-  hiddenFor(['', 1, 1, 1, 1, 1, 1], ['', 1, 1, 1, 1, 1, 1]), [SL.avgMedianGift + ':GiftType1']);
+const labels = names => names.map(n => SL.avgMedianGift + ':' + LABEL[n]);
+
+check('every row gives -> none hidden', hiddenFor([]), []);
+check('one type silent -> its own label hidden, by name not position',
+  hiddenFor(['Corporation']), labels(['Corporation']));
+check('Overall silent -> GiftType0 hidden', hiddenFor(['Overall']), labels(['Overall']));
+check('an average with no median still keeps the label',
+  hiddenFor(ROWS, null, { averageOnly: ['Estate'] }),
+  labels(ROWS.filter(t => t !== 'Estate')));
+check('a blank cell counts as silent, same as a zero',
+  hiddenFor(['Government'], null, { zero: 'blank' }), labels(['Government']));
 check('no corporations -> dial hidden',
-  hiddenFor(seven(1), seven(1), ['Corporation']), [SL.retention + ':Corporations']);
+  hiddenFor([], ['Corporation']), [SL.retention + ':Corporations']);
 check('only individuals -> four dials hidden',
-  hiddenFor(seven(1), seven(1), ['FamilyFoundation', 'Foundation', 'Corporation', 'Organization']),
+  hiddenFor([], ['FamilyFoundation', 'Foundation', 'Corporation', 'Organization']),
   ['Family Foundations', 'Foundations', 'Corporations', 'Organizations']
     .map(n => SL.retention + ':' + n));
-check('a zero rate is not a blank one', hiddenFor(seven(1), seven(1), []), []);
+check('a zero rate is not a blank one', hiddenFor([], []), []);
 
 // ------------------------------------------------------- event name selection
 // LoadEventData lines 843-851: a Scripting.Dictionary with CompareMode = 1, so
@@ -127,6 +152,21 @@ check('spotlight casing folds too',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'legacy circle'])[1], ['Legacy Circle', '']);
 check('two distinct spotlights',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'Founders'])[1], ['Legacy Circle', 'Founders']);
+
+// ----------------------------------------------- the shared constituency order
+// The deck's own order of constituent types runs down slide 10's table, down
+// the labels beside the average and median gift bars, and splits slides 8 and
+// 9 at its third entry. Both modules name it - the compute to bucket by it,
+// the fill map to address shapes by it - and a deck where the two disagree
+// would put one type's money under another's label.
+console.log('\nconstituency order');
+{
+  const a = require(path.join(ROOT, 'alford_ppt_compute'))._internals.constituencyOrder;
+  const b = Fill.constituencyOrder;
+  check('compute and the fill map name the same order', b, a);
+  check('the private types are its first three',
+    require(path.join(ROOT, 'alford_ppt_compute'))._internals.privateTypes, a.slice(0, 3));
+}
 
 // ------------------------------------------------------- slot order and slots
 // presentInOrder decides which names fill slides 18 to 20 and which fill the
@@ -235,7 +275,7 @@ if (!fs.existsSync(TEMPLATE)) {
     'base64');
   const values = Object.assign({}, base, {
     charts: {
-      slide4b: { categories: seven(''), average: seven(1), median: seven(1) },
+      slide4b: { categories: ROWS.slice(), average: ROWS.map(() => 1), median: ROWS.map(() => 1) },
       slide4: { categories: [], rest: [], large: [], donors: [] },
     },
   });
