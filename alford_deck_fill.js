@@ -91,7 +91,7 @@
     var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
                               'Foundation', 'Corporation', 'Organization', 'Government'];
 
-    var PENDING = [17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
+    var PENDING = [26, 27, 28, 29];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -707,6 +707,174 @@
     // address, say - keeps its slide, and that placeholder has to come off.
     //
     // Separate from fill() so the no-file arms can be tested without a client.
+    // ---- the donor journey --------------------------------------------------
+    // Six slides following one cohort, a hundred figures each, one figure for
+    // one per cent of it. The base year's figures are all one colour; every
+    // year after it paints them in the order of the statuses below, so the
+    // bands of colour grow and shrink as the cohort does. Advancing the slides
+    // morphs them, which is why every shape carries the same name on every
+    // slide and why none of them may be moved or renamed.
+    //
+    // Colours and wording are the deck's own build spec.
+    var JOURNEY = [
+        { name: 'Gave more',     fill: 'F99E33', count: 'E08A1E' },
+        { name: 'Gave the same', fill: '006D63', count: '006D63' },
+        { name: 'Gave less',     fill: '9FD3C8', count: '4E9C8C' },
+        { name: 'Came back',     fill: '2FB886', count: '24A374' },
+        { name: 'Lapsed',        fill: null,     count: '8C8C8C',
+          line: { color: 'C8C8C8', widthPt: 0.75 } }
+    ];
+    var JOURNEY_BASE_FILL = '006D63';
+
+    function words(n) {
+        return ['', '', 'two', 'three', 'four', 'five', 'six', 'seven',
+                'eight', 'nine', 'ten'][n] || String(n);
+    }
+    // "about one in three" and the rest, for the closing sentence.
+    function fraction(p) {
+        if (p >= 66) return 'about two in three';
+        if (p >= 50) return 'over half';
+        if (p >= 45) return 'nearly half';
+        if (p >= 30) return 'about one in three';
+        if (p >= 22) return 'about one in four';
+        if (p >= 18) return 'about one in five';
+        if (p >= 10) return 'about one in ' + words(Math.round(100 / p));
+        return 'fewer than one in ten';
+    }
+
+    // One sentence a slide, first matching rule wins. The rules are the build
+    // spec's; they read the shape of the year rather than restating the big
+    // number beside them.
+    function journeySentence(j, t) {
+        var n = j.counts.length - 1;
+        var still = function (k) { var c = j.counts[k]; return c ? c[0] + c[1] + c[2] + c[3] : 100; };
+        var S = still(t);
+
+        if (t === 0) {
+            return 'Each figure stands for 1 of every 100 of your ' + n0(j.cohort)
+                 + ' donors in ' + j.years[0] + '. Over the next ' + words(n)
+                 + ' years, watch who stays, who gives more and who comes back.';
+        }
+        var P = still(t - 1), c = j.counts[t], med = j.medians[t];
+        if (t === 1) {
+            var b = j.benchmark;
+            if (S - b >= 3) return S + ' of every 100 came back for a second year, above the national average of about ' + b + '.';
+            if (S - b <= -3) return 'Only ' + S + ' of every 100 came back for a second year, below the national average of about ' + b + '.';
+            return S + ' of every 100 came back for a second year, in line with the national average of about ' + b + '.';
+        }
+        if (t === n) {
+            var lead = 'After ' + words(n) + ' years, ' + fraction(S) + ' of the original donors are still giving';
+            var first = j.medians[1] && j.medians[1][0];
+            if (c[0] > 0 && med[0] !== null && first !== null && first !== undefined && med[0] >= 1.5 * first) {
+                return lead + (S >= 50 ? ', and ' : ', but ') + 'those who stepped up now give a '
+                     + cur(med[0]) + ' median gift, up from ' + cur(first) + ' in ' + j.years[1] + '.';
+            }
+            if (c[3] > 0) return lead + ', including ' + c[3] + ' who came back after time away.';
+            return lead + '.';
+        }
+        var maxBack = 0, maxDrop = 0;
+        for (var k = 2; k <= n; k++) {
+            if (j.counts[k][3] > maxBack) maxBack = j.counts[k][3];
+            var drop = still(k - 1) - still(k);
+            if (drop > maxDrop) maxDrop = drop;
+        }
+        if (j.lift[t] > j.loss[t]) {
+            return 'Upgrades and returning donors outweighed downgrades and lapses this year, a net gain of '
+                 + cur(j.lift[t] - j.loss[t]) + '.';
+        }
+        if (c[3] >= 3 && c[3] === maxBack) {
+            return c[3] + ' lapsed donors came back this year, the most of any year, '
+                 + (S >= P ? 'helping the group grow this year.' : 'though the group still shrank overall.');
+        }
+        if (S - P >= -2) return 'Retention is leveling off, with ' + S + ' of every 100 still giving.';
+        if (P - S === maxDrop) return 'The steepest drop since the first year: the group fell from ' + P + ' to ' + S + ' of every 100.';
+        if (c[2] - c[0] >= 3) return 'More donors scaled back (' + c[2] + ') than stepped up (' + c[0] + '), and ' + S + ' of every 100 are still giving.';
+        if (c[0] - c[2] >= 3) return 'More donors stepped up (' + c[0] + ') than scaled back (' + c[2] + '), with ' + S + ' of every 100 still giving.';
+        return 'Another ' + (P - S) + ' of every 100 stopped giving this year.';
+    }
+
+    function journeyOps(deck, parts, values) {
+        var j = values.charts && values.charts.journey;
+        var log = { text: 0, figures: 0, trimmed: 0, missing: [] };
+        if (!j) return log;
+        var n = j.counts.length - 1;
+
+        function partFor(i) { return parts[S.journey[i] - 1] || null; }
+        function write(part, name, text) {
+            if (deck.setText(part, name, text)) log.text++;
+            else log.missing.push(name);
+        }
+        function detail(part, name, text) {
+            // Two paragraphs: the status or stat name, then the line under it.
+            // Only the second is ours; the first is the template's wording.
+            if (deck.setParagraphs(part, name, [null, text])) log.text++;
+            else log.missing.push(name);
+        }
+
+        for (var t = 0; t <= n; t++) {
+            var part = partFor(t);
+            if (!part) continue;
+
+            write(part, '!!Title', 'Donor Behavior ' + j.years[0] + ' through ' + j.years[n]);
+            for (var i = 0; i < S.journey.length; i++) {
+                if (i <= n) write(part, '!!YearLbl' + i, j.years[i]);
+                // A client with four years gets a four-stop timeline rather
+                // than two stray dots past the end of their data.
+                else {
+                    if (deck.removeShape(part, '!!YearLbl' + i)) log.trimmed++;
+                    if (deck.removeShape(part, '!!YearDot' + i)) log.trimmed++;
+                }
+            }
+            write(part, '!!Commentary', journeySentence(j, t));
+
+            if (t === 0) {
+                write(part, '!!StatVal0', n0(j.cohort));
+                detail(part, '!!StatLbl0', 'In ' + j.years[0]);
+                write(part, '!!StatVal1', cur(j.baseTotal));
+                detail(part, '!!StatLbl1', cur(j.cohort ? j.baseTotal / j.cohort : 0) + ' average gift');
+                write(part, '!!StatVal2', cur(j.baseMedian));
+                detail(part, '!!StatLbl2', 'Half gave ' + cur(j.baseMedian) + ' or more');
+                write(part, '!!StatVal3', n0(j.baseMajor));
+                detail(part, '!!StatLbl3', pct(j.cohort ? j.baseMajor / j.cohort : 0, 0) + ' of all donors');
+            } else {
+                var c = j.counts[t], med = j.medians[t];
+                var still = c[0] + c[1] + c[2] + c[3];
+                write(part, '!!BigNum', String(still));
+                write(part, '!!BigLbl', 'of every 100 still giving');
+                write(part, '!!Footnote', 'Each figure represents about 1% of the ' + n0(j.cohort)
+                    + ' donors who gave in ' + j.years[0] + '. ' + n0(j.donors[t])
+                    + ' gave in ' + j.years[t] + '.');
+                for (var s = 0; s < JOURNEY.length; s++) {
+                    // The first follow-up year has no Came Back row - nobody
+                    // can return from a lapse that cannot have happened yet -
+                    // and the slide is built without it.
+                    if (t === 1 && s === 3) continue;
+                    write(part, '!!Cnt' + s, String(c[s]));
+                    detail(part, '!!Lbl' + s, s === 4 ? 'No gift this year'
+                        : (c[s] === 0 || med[s] === null ? 'None this year' : cur(med[s]) + ' median gift'));
+                }
+            }
+
+            // The grid. Figures are filled in status order and stand for a
+            // share of the cohort rather than for particular donors, so the
+            // first c[0] are the ones who gave more, the next c[1] gave the
+            // same, and so on. Morph recolours them in place between slides.
+            var edges = [], run = 0;
+            for (var e = 0; e < JOURNEY.length; e++) { run += t === 0 ? 0 : j.counts[t][e]; edges.push(run); }
+            for (var f = 1; f <= 100; f++) {
+                var status = 4;
+                if (t === 0) status = -1;
+                else for (var g = 0; g < 4; g++) { if (f <= edges[g]) { status = g; break; } }
+                var spec = status < 0 ? { fill: JOURNEY_BASE_FILL, line: null } : JOURNEY[status];
+                var nm = '!!Fig' + (f < 10 ? '00' : f < 100 ? '0' : '') + f;
+                if (deck.setShapeFill(part, nm + 'h', spec.fill, spec.line || null)
+                    && deck.setShapeFill(part, nm + 'b', spec.fill, spec.line || null)) log.figures++;
+                else log.missing.push(nm);
+            }
+        }
+        return log;
+    }
+
     // ---- tables -------------------------------------------------------------
     // Slide 10 restates the constituency chart as a table: a header of fiscal
     // years, one row per constituent type in the deck's own order, and a
@@ -837,6 +1005,14 @@
             }
         });
 
+        if (!pending(S.journey[0])) {
+            var jl = journeyOps(deck, parts, values);
+            if (jl.text) log.journeyText = jl.text;
+            if (jl.figures) log.journeyFigures = jl.figures;
+            if (jl.trimmed) log.journeyTrimmed = jl.trimmed;
+            jl.missing.forEach(function (m) { log.missing.push(S.journey[0] + '+:' + m); });
+        }
+
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
             if (!part || pending(o.slide)) return;
@@ -874,5 +1050,6 @@
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
              tableOps: tableOps,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
+             journeyOps: journeyOps, journeySentence: journeySentence,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

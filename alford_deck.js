@@ -937,6 +937,56 @@
         return out;
     };
 
+    // ---- recolouring a shape ------------------------------------------------
+    // The donor journey paints a hundred little figures per slide, two shapes
+    // each, in the colour of the status that slide's year puts them in - or no
+    // fill at all and a grey outline, for the ones who lapsed.
+    //
+    // Only the shape's own fill and outline change; its geometry, position and
+    // everything else stay as the template has them. Order inside <p:spPr> is
+    // fixed by the schema - transform, geometry, fill, line - so the fill goes
+    // after the geometry and the line after the fill, and an existing one of
+    // either is taken out first rather than left to sit alongside the new one.
+    //
+    //   fill   "RRGGBB" for a solid fill, or null for none
+    //   line   { color: "RRGGBB", widthPt: 0.75 }, or null for no outline
+    Deck.prototype.setShapeFill = function (part, shapeName, fill, line) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+
+        var sp = /<p:spPr\b[^>]*>[\s\S]*?<\/p:spPr>/.exec(sh.xml);
+        if (!sp) return false;
+        var body = sp[0];
+
+        // The outline carries a fill of its own, so it comes out first and the
+        // fills are stripped from what is left.
+        body = body.replace(/<a:ln\b[^>]*(?:\/>|>[\s\S]*?<\/a:ln>)/, '');
+        body = body.replace(/<a:(?:solidFill|noFill|gradFill|pattFill|blipFill|grpFill)\b[^>]*(?:\/>|>[\s\S]*?<\/a:\1>)/g, '');
+
+        var fillXml = fill ? '<a:solidFill><a:srgbClr val="' + fill + '"/></a:solidFill>'
+                           : '<a:noFill/>';
+        var lineXml = line
+            ? '<a:ln w="' + Math.round((line.widthPt || 1) * 12700) + '"><a:solidFill>'
+              + '<a:srgbClr val="' + line.color + '"/></a:solidFill></a:ln>'
+            : '<a:ln><a:noFill/></a:ln>';
+
+        // After the geometry, which is where a fill belongs. A shape with no
+        // geometry element is not one of ours, so the fill goes at the end of
+        // spPr rather than guessing.
+        var geom = /<a:(?:prstGeom|custGeom)\b[^>]*(?:\/>|>[\s\S]*?<\/a:(?:prstGeom|custGeom)>)/.exec(body);
+        if (geom) {
+            body = body.replace(geom[0], geom[0] + fillXml + lineXml);
+        } else {
+            body = body.replace(/<\/p:spPr>/, fillXml + lineXml + '</p:spPr>');
+        }
+
+        this.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(sp[0], body) + xml.slice(sh.end));
+        return true;
+    };
+
     // ---- tables -------------------------------------------------------------
     // Analytics 2.0 restates the constituency chart as a table, which is the
     // first table anything here has had to write.

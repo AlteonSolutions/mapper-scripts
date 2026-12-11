@@ -702,6 +702,35 @@
     // legacy would read as the same behaviour when it is not.
     var PRIVATE_TYPES = CONSTITUENCY_ORDER.slice(0, 3);
 
+    // Counts out of a hundred that total exactly a hundred.
+    //
+    // The donor journey paints one figure per cent of a cohort, so the five
+    // statuses have to fill the grid: round each down, then hand the spare
+    // figures to the largest remainders. Rounding each to nearest
+    // independently would leave 99 or 101 and a grid with a hole in it or a
+    // figure too many.
+    //
+    // Only the fractional parts compete for the spares, so a status can gain
+    // at most one, which is why it is safe to mark each as spent.
+    function per100(counts) {
+        var total = 0, i;
+        for (i = 0; i < counts.length; i++) total += counts[i];
+        if (!total) return counts.map(function () { return 0; });
+
+        var out = [], rem = [], used = 0;
+        for (i = 0; i < counts.length; i++) {
+            var exact = counts[i] / total * 100;
+            var down = Math.floor(exact);
+            out.push(down); rem.push(exact - down); used += down;
+        }
+        for (var k = used; k < 100; k++) {
+            var best = 0;
+            for (i = 1; i < rem.length; i++) if (rem[i] > rem[best]) best = i;
+            out[best]++; rem[best] = -1;
+        }
+        return out;
+    }
+
     // Gift levels for slides 8-10.
     //
     // Each level is its lower bound, inclusive; the upper bound is the next
@@ -1026,24 +1055,96 @@
             ch.slide16 = { categories: labels, newDonors: fresh, retained: kept, recovered: back, total: all };
         })();
 
-        // Slides 11-13 - the donor journey mix, one doughnut per year: Year 1 on
-        // slide 11, Years 2 and 3 on slide 12, Years 4 and 5 on slide 13.
+        // The donor journey: one cohort followed year by year, a hundred
+        // figures a slide, one figure for one per cent of it.
         //
-        // Each is the same numbers the text beside it quotes, as shares of the
-        // Year 0 cohort. Year 1's has four segments and the rest have five, the
-        // extra one being Recovered, which Year 1 does not have. Series order is
-        // the template's and is not negotiable: the colours live on the series,
-        // so a value in the wrong slot repaints the chart rather than just
-        // misreporting it.
+        // The cohort is whoever gave in the base year. Every year after it,
+        // each of them is in exactly one of five states, measured against the
+        // year before rather than against the base year - gave more, gave the
+        // same, gave less, came back after a year away, or lapsed. That is a
+        // partition, so the five always total the cohort, and the per-100
+        // counts always total 100.
+        //
+        // This is a different measure from the one the three doughnut slides
+        // carried, which divided everything by the base-year count without
+        // partitioning it and so could read 113%. The two decks will not agree
+        // on these slides, and should not.
+        //
+        // Lapsed absorbs both 'Lost' and 'Non-Donor': someone who lapsed in
+        // year two and stayed away in year three reads as a non-donor in year
+        // three's retention column and is still lapsed. Without that the five
+        // would not sum.
         (function () {
-            ch.journey = [];
-            for (var y = 1; y <= 5; y++) {
-                var P = 'DJYear' + y;
-                var seg = [v[P + 'Increased'], v[P + 'StayedSame'], v[P + 'Decreased']];
-                if (y >= 2) seg.push(v[P + 'Recovered']);
-                seg.push(v[P + 'Lost']);
-                ch.journey.push(seg);
+            var slides = Math.min(dataYears || 0, 6);
+            if (slides < 2) { ch.journey = null; return; }
+            var n = slides - 1;                       // follow-up years
+            var years = [];
+            for (var k = n; k >= 0; k--) years.push(endYear - k);
+
+            var base = giving(years[0]);
+            var inCohort = base.map(function (x) { return (num(x) || 0) > 0; });
+            var cohort = inCohort.reduce(function (a, b) { return a + (b ? 1 : 0); }, 0);
+            if (!cohort) { ch.journey = null; return; }
+
+            // 0 gave more, 1 gave the same, 2 gave less, 3 came back, 4 lapsed.
+            var STATUS = { 'Retained - Increase': 0, 'Retained': 1,
+                           'Retained - Decrease': 2, 'Recovered': 3 };
+
+            var out = {
+                years: years.map(fyLabel),
+                donors: [],
+                counts: [],      // per-100, summing to 100, for t >= 1
+                medians: [],     // per status, for t >= 1
+                lift: [], loss: [],
+                benchmark: Math.round(NATIONAL.retentionBenchmark),
+                cohort: cohort
+            };
+
+            for (var t = 0; t <= n; t++) {
+                var col = giving(years[t]);
+                var gave = 0;
+                for (var r = 0; r < inCohort.length; r++) {
+                    if (inCohort[r] && (num(col[r]) || 0) > 0) gave++;
+                }
+                out.donors.push(gave);
+                if (t === 0) { out.counts.push(null); out.medians.push(null);
+                               out.lift.push(0); out.loss.push(0); continue; }
+
+                var ret = C.col(String(years[t]) + ' Retention') || [];
+                var ll = C.col(String(years[t]) + ' Lift/Loss') || [];
+                var raw = [0, 0, 0, 0, 0], pot = [[], [], [], []];
+                var lift = 0, loss = 0;
+                for (var i = 0; i < inCohort.length; i++) {
+                    if (!inCohort[i]) continue;
+                    var key = String(ret[i] === null || ret[i] === undefined ? '' : ret[i]).trim();
+                    var s = STATUS[key];
+                    if (s === undefined) s = 4;
+                    raw[s]++;
+                    var amt = num(col[i]);
+                    if (s < 4 && amt !== null && amt > 0) pot[s].push(amt);
+                    var d = num(ll[i]);
+                    if (d !== null) { if (s === 0 || s === 3) lift += d; else if (s === 2 || s === 4) loss += d; }
+                }
+                out.counts.push(per100(raw));
+                out.medians.push(pot.map(function (a) { var m = median(a); return m === '' ? null : m; }));
+                out.lift.push(lift);
+                out.loss.push(-loss);           // reported as a positive number
             }
+
+            // The base year's own three figures.
+            out.baseTotal = 0;
+            var baseVals = [], majors = 0, threshold = num(params.threshold);
+            for (var b = 0; b < inCohort.length; b++) {
+                if (!inCohort[b]) continue;
+                var amt2 = num(base[b]) || 0;
+                out.baseTotal += amt2;
+                baseVals.push(amt2);
+                if (threshold !== null && amt2 >= threshold) majors++;
+            }
+            var bm = median(baseVals);
+            out.baseMedian = bm === '' ? 0 : bm;
+            out.baseMajor = majors;
+            ch.journey = out;
         })();
 
         // Slide 17 - board giving over three years. Participation needs the board's
@@ -1189,5 +1290,5 @@
                            thresholdLevelIndex: thresholdLevelIndex,
                            presentInOrder: presentInOrder,
                            constituencyOrder: CONSTITUENCY_ORDER,
-                           privateTypes: PRIVATE_TYPES } };
+                           privateTypes: PRIVATE_TYPES, per100: per100 } };
 }));
