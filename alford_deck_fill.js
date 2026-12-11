@@ -91,7 +91,7 @@
     var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
                               'Foundation', 'Corporation', 'Organization', 'Government'];
 
-    var PENDING = [8, 9, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
+    var PENDING = [12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28, 29];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -177,6 +177,30 @@
     }
     function fy(y) { return 'FY' + String(y).slice(-2); }
 
+    // ---- constituency revenue, shared by slides 7 to 10 ---------------------
+    // One year's revenue across a set of constituent types, and the change
+    // against the year before it. Slides 7, 8 and 9 each total the types they
+    // chart, and slide 10's table totals all of them, so all four come through
+    // here and cannot drift apart.
+    function constituencyRows(v) {
+        var c = v.charts;
+        return (c && c.slide6 && c.slide6.rows) || [];
+    }
+    function constituencyTotal(v, types, yearIdx) {
+        var t = 0;
+        constituencyRows(v).forEach(function (r) {
+            if (types.indexOf(r.type) < 0) return;
+            t += num(r.values[yearIdx]) || 0;
+        });
+        return t;
+    }
+    function constituencyChange(v, types, yearIdx) {
+        if (yearIdx < 1) return '';
+        var prior = constituencyTotal(v, types, yearIdx - 1);
+        if (!prior) return '';
+        return (constituencyTotal(v, types, yearIdx) - prior) / prior;
+    }
+
     // ---- the shape map ------------------------------------------------------
     // One entry per write GeneratePPT makes. Kept as data so the whole deck can
     // be listed, diffed and tested without running any of it.
@@ -228,26 +252,41 @@
         // value is still computed - TotalMedianGift - and nothing else reads
         // it, so this is the line to restore if the box comes back.
 
-        // Constituency totals above the bars, each change coloured by its sign
-        for (var i = 1; i <= 5; i++) {
-            (function (i) {
-                op(S.constituency, 'TPRYear' + i + 'Total', function (v) { return cur(v['TPRYear' + i + 'Total']); });
-                if (i === 1) return;
-                op(S.constituency, 'TPRYear' + i + 'Change', function (v) {
-                    var s = pct(v['TPRYear' + i + 'Change'], 1);
-                    // No change to report - the year before it raised nothing,
-                    // so the sheet's (this-last)/last is #DIV/0!. Leave the
-                    // shape as the template has it rather than write a lone
-                    // "+". The macro got a VBA type mismatch off the error cell
-                    // and produced no deck at all, so there is nothing to match.
-                    if (s === '') return null;
-                    return s.charAt(0) === '-' ? s : '+' + s;
-                }, null, function (v) {
-                    var s = pct(v['TPRYear' + i + 'Change'], 1);
-                    return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
-                });
-            })(i);
-        }
+        // Constituency totals above the bars, each change coloured by its sign.
+        //
+        // All three constituency slides carry the same ten shapes, and each
+        // totals only the types it charts: slide 7 all seven, slide 8 the
+        // first three of the deck's order, slide 9 the last four. So the
+        // figures are summed from the rows rather than read from one set of
+        // named values, which is also how the totals row of slide 10's table
+        // is built - the three have to agree.
+        [[S.constituency, CONSTITUENCY_ORDER],
+         [S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
+         [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            var slide = p[0], types = p[1];
+            for (var i = 1; i <= 5; i++) {
+                (function (i) {
+                    op(slide, 'TPRYear' + i + 'Total', function (v) {
+                        return cur(constituencyTotal(v, types, i - 1));
+                    });
+                    if (i === 1) return;
+                    op(slide, 'TPRYear' + i + 'Change', function (v) {
+                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        // No change to report - the year before it raised
+                        // nothing, so the sheet's (this-last)/last is #DIV/0!.
+                        // Leave the shape as the template has it rather than
+                        // write a lone "+". The macro got a VBA type mismatch
+                        // off the error cell and produced no deck at all, so
+                        // there is nothing to match.
+                        if (s === '') return null;
+                        return s.charAt(0) === '-' ? s : '+' + s;
+                    }, null, function (v) {
+                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
+                    });
+                })(i);
+            }
+        });
 
         // Giving landscape. The national figures come out once a year and are
         // typed into the template, so the year they describe is fixed there;
@@ -365,16 +404,31 @@
         // out of the stack entirely. It is dropped in place, not closed up: each
         // series carries its own colour in the template, so moving the rest along
         // would repaint every constituent type below it.
-        chart(S.constituency, 'RevenuebyConstituency', {
-            categories: c.slide6.categories,
-            fitLabels: true,
-            // The small constituencies are slivers of bar; their labels come out
-            // and sit above the stack rather than across their neighbours.
-            liftLabels: true,
-            series: c.slide6.rows.map(function (r) {
-                var any = r.values.some(function (x) { return x !== '' && x !== null; });
-                return any ? { name: r.type, values: r.values } : null;
-            })
+        // The same stack three ways: every constituent type, then the three
+        // the deck calls individual giving, then the four it calls
+        // institutional. Series are matched by name, because each of the
+        // three slides orders its seven differently and a series carries its
+        // own colour - writing by position would hand Estate's revenue to
+        // Government. A type not named is dropped, which is what makes slides
+        // 8 and 9 show three and four of the seven.
+        [[S.constituency, CONSTITUENCY_ORDER],
+         [S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
+         [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            chart(p[0], 'RevenuebyConstituency', {
+                categories: c.slide6.categories,
+                byName: true,
+                fitLabels: true,
+                // The small constituencies are slivers of bar; their labels
+                // come out and sit above the stack rather than across their
+                // neighbours.
+                liftLabels: true,
+                series: c.slide6.rows.filter(function (r) {
+                    if (p[1].indexOf(r.type) < 0) return false;
+                    // A type that gave nothing in any of the five years is left
+                    // out of the stack entirely rather than plotted as zeros.
+                    return r.values.some(function (x) { return x !== '' && x !== null; });
+                }).map(function (r) { return { name: r.type, values: r.values }; })
+            });
         });
         chart(S.landscape, 'GivingbyConstituentcy', {
             categories: c.slide7.categories, series: [{ values: c.slide7.values }],
