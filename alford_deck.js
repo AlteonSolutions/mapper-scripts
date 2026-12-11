@@ -687,7 +687,17 @@
         return Math.ceil(head / step) * step;
     }
 
-    function dLblXml(idx, x, y, sizePt) {
+    // Remove every per-point <c:dLbl> from the series between `from` and `to`,
+    // leaving each series' own <c:dLbls> defaults in place. A <c:dLbl> holds no
+    // nested <c:dLbl>, so the non-greedy match is safe.
+    function stripPointLabels(xml, from, to) {
+        return xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser, at) {
+            if (at < from || at >= to) return ser;
+            return ser.replace(/<c:dLbl><c:idx val="\d+"\/>[\s\S]*?<\/c:dLbl>/g, '');
+        });
+    }
+
+    function dLblXml(idx, x, y, sizePt, withName) {
         return '<c:dLbl><c:idx val="' + idx + '"/>'
              + '<c:layout><c:manualLayout><c:x val="' + x + '"/><c:y val="' + y + '"/>'
              + '</c:manualLayout></c:layout>'
@@ -695,7 +705,8 @@
              + Math.round(sizePt * 100) + '"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>'
              + '</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
              + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>'
-             + '<c:showSerName val="1"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>'
+             + '<c:showSerName val="' + (withName ? 1 : 0) + '"/>'
+             + '<c:showPercent val="0"/><c:showBubbleSize val="0"/>'
              + '<c:separator> </c:separator></c:dLbl>';
     }
 
@@ -709,6 +720,19 @@
         if (xml === null || !frame) return 0;
         var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
         if (!bar || !/<c:grouping val="(stacked|percentStacked)"\/>/.test(bar[0])) return 0;
+
+        // Start from the plain chart. The designed deck hand-lifted the labels
+        // that were too small in ITS sample data - a <c:dLbl> per point, with
+        // the series name turned on so a sliver's label reads "Government
+        // $84,865" out in the white. A client's small segments fall somewhere
+        // else, so those overrides have to go before anything is measured, or
+        // Government's name shows beside a bar half the chart tall while the
+        // sliver that needed naming gets nothing. Deleting them returns every
+        // point to the series default - value only, inside the bar - and the
+        // lift below is then the only thing that moves a label.
+        xml = stripPointLabels(xml, bar.index, bar.index + bar[0].length);
+        bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (!bar) return 0;
 
         var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
         var hm = lay && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
@@ -814,7 +838,11 @@
             // existing one is replaced where there is one.
             var out = ser;
             Object.keys(mine).sort(function (a, b) { return a - b; }).forEach(function (ci) {
-                var made = dLblXml(ci, 0, mine[ci], liftedPt);
+                // A lifted label sits away from the bar it belongs to, so it
+                // carries the series name to say which one that is. On a
+                // single-series chart there is nothing to tell apart, and the
+                // name is just "Gift Revenue" repeated beside every figure.
+                var made = dLblXml(ci, 0, mine[ci], liftedPt, seriesXml.length > 1);
                 var existing = new RegExp('<c:dLbl><c:idx val="' + ci + '"\\/>[\\s\\S]*?<\\/c:dLbl>');
                 if (existing.test(out)) out = out.replace(existing, made);
                 else out = out.replace('<c:dLbls>', '<c:dLbls>' + made);
@@ -986,6 +1014,11 @@
         return up.concat(b.slice(i)).concat([name]).join('/');
     }
 
+    // Relationship types a copy shares with its original rather than duplicating.
+    // These are the design parts - every slide in the deck already points at the
+    // same ones, and a second copy of a master is a part nothing reaches.
+    var SHARED_REL_TYPES = /relationships\/(slideLayout|slideMaster|notesMaster|handoutMaster|theme|tags|customXml)"/;
+
     // Copies a part and everything it points at, giving each copy a free name.
     Deck.prototype._clonePart = function (part, seen) {
         seen = seen || {};
@@ -1011,6 +1044,15 @@
                 if (!t || /TargetMode="External"/.test(one)) return one;
                 var abs = resolve(part, t[1]);
                 if (!abs || (!self.files[abs] && self._text[abs] === undefined)) return one;
+                // A slide's chart, image or embedded workbook has to be copied -
+                // the two slides will hold different numbers. Its layout must
+                // NOT be: a layout belongs to a master, the copy would drag a
+                // whole second master, its layouts and its theme along with it,
+                // and that master is in no sldMasterIdLst, which is exactly the
+                // kind of unreachable part PowerPoint offers to repair. Design
+                // parts are shared with the original, as PowerPoint shares them
+                // when you duplicate a slide by hand.
+                if (SHARED_REL_TYPES.test(one)) return one;
                 var c = self._clonePart(abs, seen);
                 if (!c) return one;
                 return one.replace(t[0], 'Target="' + relativeTo(copy, c) + '"');

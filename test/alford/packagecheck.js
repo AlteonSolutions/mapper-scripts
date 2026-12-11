@@ -210,6 +210,54 @@ function check(file) {
     problems.push(stranded.length + ' parts nothing can reach, e.g. ' + stranded.slice(0, 3).join(', '));
   }
 
+  // 7b. every slide master is one the presentation lists. A master reachable
+  //     only through a slide's layout is a master PowerPoint has no entry for,
+  //     and it offers to repair the deck rather than open it. Duplicating a
+  //     slide and copying its layout with it is how one gets there: the layout
+  //     copy drags a second master, its other layouts and its theme behind it.
+  if (zip['ppt/presentation.xml']) {
+    const pres = text('ppt/presentation.xml');
+    const presRels = text('ppt/_rels/presentation.xml.rels') || '';
+    const targetOf = rid => {
+      const r = new RegExp('<Relationship\\b[^>]*Id="' + rid + '"[^>]*/>').exec(presRels)
+             || new RegExp('<Relationship\\b[^>]*Id="' + rid + '"[^>]*/>').exec(presRels);
+      if (!r) return null;
+      const t = /Target="([^"]+)"/.exec(r[0]);
+      return t ? resolve('ppt/presentation.xml', t[1]) : null;
+    };
+    const listed = new Set();
+    const lst = /<p:sldMasterIdLst>([\s\S]*?)<\/p:sldMasterIdLst>/.exec(pres);
+    if (lst) {
+      (lst[1].match(/r:id="([^"]+)"/g) || []).forEach(m => {
+        const p = targetOf(/"([^"]+)"/.exec(m)[1]);
+        if (p) listed.add(p);
+      });
+    }
+    for (const p of names) {
+      if (!/^ppt\/slideMasters\/[^/]+\.xml$/.test(p)) continue;
+      if (!listed.has(p)) problems.push('slide master not in sldMasterIdLst: ' + p);
+    }
+    // ...and every slide's layout has to hang off one of those masters.
+    for (const p of names) {
+      if (!/^ppt\/slides\/slide\d+\.xml$/.test(p)) continue;
+      const sr = text(relsFor(p));
+      if (!sr) continue;
+      const lay = /<Relationship\b[^>]*relationships\/slideLayout"[^>]*Target="([^"]+)"/.exec(sr)
+               || /<Relationship\b[^>]*Target="([^"]+)"[^>]*relationships\/slideLayout"/.exec(sr);
+      if (!lay) continue;
+      const layPart = resolve(p, lay[1]);
+      const lr = layPart && text(relsFor(layPart));
+      if (!lr) continue;
+      const mas = /<Relationship\b[^>]*relationships\/slideMaster"[^>]*Target="([^"]+)"/.exec(lr)
+               || /<Relationship\b[^>]*Target="([^"]+)"[^>]*relationships\/slideMaster"/.exec(lr);
+      if (!mas) continue;
+      const masPart = resolve(layPart, mas[1]);
+      if (masPart && !listed.has(masPart)) {
+        problems.push(p + ' uses ' + layPart + ', whose master ' + masPart + ' the presentation does not list');
+      }
+    }
+  }
+
   // 8. every xml part parses. No DOM here, so this is a shallow but real check:
   //    tags balance and nothing is left open.
   for (const p of names) {

@@ -958,6 +958,7 @@
     var BOARD_FILL = 'C5DC24';
     var BOARD_TEMPLATE_FIGURES = 18;
     var BOARD_PER_ROW = 12;
+    var BOARD_MAX_ROWS = 4;
 
     function boardDelta(now, prior) {
         if (prior === null || prior === undefined || prior === '' || !num(prior)) return null;
@@ -994,10 +995,14 @@
         write('txtParticipationDetail', n0(b.gave) + ' of ' + n0(b.size)
             + ' board member' + (b.size === 1 ? '' : 's') + ' gave');
 
-        // One figure per board member. Twelve to a row while they fit the
-        // card at the size the template draws them; past two full rows they
-        // are packed tighter and drawn smaller, which is the only way a board
-        // of forty stays one-to-one inside the same panel.
+        // One figure per board member, laid out in the box the template's own
+        // two rows of twelve occupy and centred in the card.
+        //
+        // The rows are chosen for size, not by a fixed count: a board of fifty
+        // in two rows is twenty-five figures at 48% of the drawn size, in three
+        // it is seventeen at 70%. Whatever the count, the block never grows
+        // past the template's own extent in either direction, so it keeps the
+        // designer's margins inside the panel rather than hanging below it.
         var n = b.size;
         if (n > 0) {
             var first = deck.shapeBox(part, 'pplHead01');
@@ -1007,10 +1012,33 @@
             if (first && firstBody && second && row2) {
                 var step = second.x - first.x;
                 var rowStep = row2.y - first.y;
-                var rows = n <= BOARD_PER_ROW ? 1 : 2;
-                var cols = Math.ceil(n / rows);
-                var scale = cols <= BOARD_PER_ROW ? 1 : BOARD_PER_ROW / cols;
-                var dx = step * scale;
+
+                // A figure is a head above a wider body: its left edge and its
+                // full height both come from the body, not the head.
+                var figLeft = Math.min(0, firstBody.x - first.x);
+                var figW = Math.max(first.cx, firstBody.x - first.x + firstBody.cx) - figLeft;
+                var figH = firstBody.y - first.y + firstBody.cy;
+                var maxW = (BOARD_PER_ROW - 1) * step + figW;
+                var maxH = rowStep + figH;
+
+                var rows = 1, scale = 0, cols = n;
+                for (var tryRows = 1; tryRows <= BOARD_MAX_ROWS; tryRows++) {
+                    var tryCols = Math.ceil(n / tryRows);
+                    var s = Math.min(1,
+                        maxW / ((tryCols - 1) * step + figW),
+                        maxH / ((tryRows - 1) * rowStep + figH));
+                    if (s > scale + 1e-9) { scale = s; rows = tryRows; cols = tryCols; }
+                }
+                var dx = step * scale, dy = rowStep * scale;
+                var blockW = (cols - 1) * dx + figW * scale;
+                var blockH = (rows - 1) * dy + figH * scale;
+
+                // Centred on the card, falling back to the template's own block
+                // if the panel has been renamed underneath us.
+                var card = deck.shapeBox(part, 'cardParticipation');
+                var originX = first.x + figLeft + (maxW - blockW) / 2;
+                var originY = card ? card.y + (card.cy - blockH) / 2
+                                   : first.y + (maxH - blockH) / 2;
 
                 var name = function (kind, i) { return 'ppl' + kind + (i < 10 ? '0' : '') + i; };
                 // Grow the row by cloning the first figure, which carries the
@@ -1029,7 +1057,12 @@
 
                 for (var i = 1; i <= n; i++) {
                     var r = Math.floor((i - 1) / cols), c = (i - 1) % cols;
-                    var x = first.x + c * dx, y = first.y + r * rowStep;
+                    // A last row with a gap in it is centred under the rest,
+                    // rather than left with the hole on its right.
+                    var inRow = Math.min(cols, n - r * cols);
+                    var indent = (blockW - ((inRow - 1) * dx + figW * scale)) / 2;
+                    var x = originX + indent - figLeft * scale + c * dx;
+                    var y = originY + r * dy;
                     deck.setShapeBox(part, name('Head', i),
                         { x: x, y: y, cx: first.cx * scale, cy: first.cy * scale });
                     deck.setShapeBox(part, name('Body', i), {
