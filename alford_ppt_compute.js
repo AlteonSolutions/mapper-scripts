@@ -480,43 +480,39 @@
                 var n = sp + 1, nm = spotNames[sp] || '';
                 out['Spotlight' + n + 'Name'] = nm;
                 out['S21_Spotlight' + n + 'Name'] = nm;
-                // Spotlight 2's whole block on the sheet is a copy of Spotlight
-                // 1's that was never repointed. Rows 383 to 386 - average gift,
+                // Each spotlight reads its own columns.
+                //
+                // The sheet does not. Spotlight 2's block is a copy of Spotlight
+                // 1's that was never repointed: rows 383 to 386 - average gift,
                 // retention rate, retained multiple gifts and share of total
-                // revenue - all still read the Spotlight 1 columns. The only
-                // thing that was repointed is the constituent count at E382.
+                // revenue - all still read the Spotlight 1 columns, so every
+                // deck with a second spotlight has carried Spotlight 1's four
+                // figures under Spotlight 2's name. The only cell that was
+                // repointed is the constituent count at E382, which is why the
+                // multiple-gift rate came out as one spotlight's numerator over
+                // the other's denominator.
                 //
-                // So Spotlight 2's slide reports Spotlight 1's numbers under
-                // Spotlight 2's name, for everything except the one denominator.
-                // Reproduced deliberately, and flagged as a bug: the deck has
-                // shipped this way for as long as the sheet has.
-                //
-                // TO BE FIXED. This is reproduced only so the new pipeline can
-                // be compared against the old one without this in the way, and
-                // the decision has been taken to correct it once that
-                // comparison is done. Correcting it means reading
-                // 'Spotlight 2 ...' here for n === 2, which is three words, and
-                // then Spotlight 2's slide stops carrying Spotlight 1's average
-                // gift, retention rate, multiple-gift rate and revenue share
-                // under the wrong name. Expect those four to move on every deck
-                // with a second spotlight when it happens.
-                var sp1This = spCol('Spotlight 1 This FY');
-                var sp1Ret = spCol('Spotlight 1 Retention');
-                var sp1Last = spCol('Spotlight 1 LastFY');
+                // That was reproduced for a while so the new pipeline could be
+                // compared against the old one without it in the way. The
+                // comparison is done, so it is corrected here. Four figures on
+                // slide 21 will differ from any deck built before this.
+                var spThis = spCol('Spotlight ' + n + ' This FY');
+                var spRet  = spCol('Spotlight ' + n + ' Retention');
+                var spLast = spCol('Spotlight ' + n + ' LastFY');
                 out['S21_AverageGift' + n] = safe(function () {
-                    var v = nums(sp1This).filter(function (x) { return x > 0; });
+                    var v = nums(spThis).filter(function (x) { return x > 0; });
                     if (!v.length) throw 0;
                     return sum(v) / v.length;
                 });
                 out['S21_Retention' + n] = safe(function () {
-                    var d = countifs(sp1Last, '>0');
+                    var d = countifs(spLast, '>0');
                     if (!d) throw 0;
-                    return countifs(sp1Ret, 'Retained') / d;
+                    return countifs(spRet, 'Retained') / d;
                 }, 0);
                 out['S21_TotalRevenue' + n] = safe(function () {
                     var t = num(out.LYTotalRaised);
                     if (!t) throw 0;
-                    return sum(sp1This) / t;
+                    return sum(spThis) / t;
                 });
                 // "x% of retained <spotlight> donors gave multiple gifts in FYxx".
                 //
@@ -534,16 +530,17 @@
                 // all, counted over Gift Data - the SUMPRODUCT idiom in E375,
                 // which is one per constituent with at least one tagged gift.
                 //
-                // And the numerator reads Spotlight 1 for both spotlights,
-                // while the denominator moves to Spotlight 2 for the second.
-                // E385 duplicates E378 without repointing the columns, the same
-                // way E384 duplicates E377 for the retention rate. Reproduced,
-                // and flagged as a bug rather than quietly corrected.
-                var sp1Mult = spCol('Spotlight 1 Multiple Gifts This FY');
+                // Both of those are the sheet's and are kept. What is not kept
+                // is E385 reading Spotlight 1's multiple-gift and retention
+                // columns over Spotlight 2's constituent count - one
+                // spotlight's numerator over the other's denominator. That is
+                // the copied-block bug above, and the numerator now moves with
+                // the denominator.
+                var spMult = spCol('Spotlight ' + n + ' Multiple Gifts This FY');
                 out['S21_MultipleGifts' + n] = safe(function () {
                     var d = spotlightConstituents(nm);
                     if (!d) throw 0;
-                    return countifs(sp1Mult, '>0', sp1Ret, 'Retained') / d;
+                    return countifs(spMult, '>0', spRet, 'Retained') / d;
                 });
             })(sp);
         }
