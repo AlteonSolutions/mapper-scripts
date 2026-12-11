@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-11 20:36 UTC';
-    var MAPPER_VERSION = 'STANDALONE s330';
+    var MAPPER_BUILD   = '2026-12-11 22:32 UTC';
+    var MAPPER_VERSION = 'STANDALONE s332';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -611,6 +611,15 @@
     var solicitors = [];
     var selectedSolicitors = {};
     var solicitorSelectionDone = false;
+    // The names in the Constituent Data sheet's Relationship Manager column.
+    // A name there means the donor sits in that person's portfolio, so the one
+    // column answers both "is this donor in a portfolio" and "how many
+    // managers are there" - but only for the managers still carrying one. A
+    // name deselected below is cleared from every cell that holds it, which
+    // takes those donors out of the portfolio count along with it.
+    var relationshipManagers = [];
+    var activeManagers = {};
+    var managerSelectionDone = false;
     var constituentMappingSkipped = false;
     var giftTypeMappingSkipped = false;
     var pledgeStatusMappingSkipped = false;
@@ -806,6 +815,12 @@
             var consCols = ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date', 'Board Member?', 'Street Address', 'City', 'State', 'Zip Code', 'First Gift Date FY', 'Total Giving'];
             for (var yi = 0; yi < years.length; yi++) { consCols.push(String(years[yi])); if (yi > 0) consCols.push(years[yi] + ' Retention', years[yi] + ' Lift/Loss'); }
             consCols.push('Consecutive Year Donor', 'Donor Journey Donor', 'Renewals', 'Major Gift Prospect', 'Lapsed Major Donors', 'Mid-Level Giving Prospect', 'Planned Giving Prospect', 'Deceased?');
+            // Last, so every index counted forward from column A still lands where
+            // it did. Both pass through in the client's own words: Lifetime Giving
+            // may reach back further than the window this file covers, which is why
+            // it is worth asking for, and Relationship Manager is a name, a "Yes" or
+            // a code - only blank-or-not is ever read.
+            consCols.push('Lifetime Giving', 'Relationship Manager');
             // Drop constituents absent from Gift Data. Ports the DeleteExtraConstituents
             // macro's =COUNTIF('Gift Data'!$A:$A,A2)=0 -> delete rule. That macro ran on the
             // data file *after* this script produced it, so the gift-side aggregates above
@@ -881,6 +896,7 @@
                 // Reported as Yes or blank rather than echoing the cell, so it matches
                 // every other flag here and says plainly why a row carries none.
                 out.push(dead ? 'Yes' : '');
+                out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
                 return out;
             });
             var giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights', 'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown', 'Event Revenue Type'];
@@ -1132,6 +1148,10 @@
             if (!constituentMappingSkipped) stepLabels.push('Constituent Type Mapping');
             if (!giftTypeMappingSkipped) stepLabels.push('Gift Type Mapping');
         }
+        // Last, because it is the only step that asks about people rather than
+        // about the data, and because it only appears at all for a file that
+        // carries the column.
+        if (relationshipManagers.length) stepLabels.push('Relationship Managers');
         if (stepLabels.length === 0) { document.getElementById('stepProgress').style.display = 'none'; return; }
         var steps = stepLabels.map(function(label, i) { return { label: label, number: i + 1 }; });
         var html = '';
@@ -1402,8 +1422,25 @@
                 + '</div>';
             parent.insertBefore(solicitorSection, catSetup);
 
+            // The relationship managers in the file, for the same question the
+            // solicitor step asks: who is still doing this? A name left
+            // selected stays in the cells that hold it; one deselected is
+            // cleared from them, so the donors it was against stop counting as
+            // being in a portfolio and the manager stops counting too.
+            var managerSection = document.createElement('div');
+            managerSection.id = 'managerSelectionSection';
+            managerSection.style.display = 'none';
+            managerSection.innerHTML = '<h2 style="text-align:center;margin-bottom:10px;">Relationship Managers</h2>'
+                + '<div style="text-align:center;margin-bottom:6px;color:#666;font-weight:600;">Deselect anyone who no longer carries a portfolio.</div>'
+                + '<div style="text-align:center;margin-bottom:20px;color:#888;font-size:13px;">Their name is cleared from the file, and the donors against it are no longer counted as being in a portfolio.</div>'
+                + '<div id="managerButtonsContainer" class="category-buttons allow-wrap" style="justify-content:center;gap:10px;"></div>'
+                + '<div style="text-align:center;margin-top:25px;">'
+                + '<button id="managerDoneBtn" type="button" style="background-color:' + themeColor + ';color:white;font-family:Roboto,sans-serif;font-size:15px;font-weight:600;padding:12px 40px;border:none;border-radius:8px;cursor:pointer;">Continue ➡</button>'
+                + '</div>';
+            parent.insertBefore(managerSection, catSetup);
+
             // Move all mapping sections into the box
-            var sections = ['categorySetup', 'mappingSection', 'spotlightMappingSection', 'pledgeStatusMappingSection', 'appealCategoryMappingSection', 'solicitorSelectionSection', 'constituentMappingSection', 'giftTypeMappingSection', 'stepProgress'];
+            var sections = ['categorySetup', 'mappingSection', 'spotlightMappingSection', 'pledgeStatusMappingSection', 'appealCategoryMappingSection', 'solicitorSelectionSection', 'managerSelectionSection', 'constituentMappingSection', 'giftTypeMappingSection', 'stepProgress'];
             sections.forEach(function(id) {
                 var el = document.getElementById(id);
                 if (el) box.appendChild(el);
@@ -1448,6 +1485,8 @@
                 var fyMonth     = (document.getElementById('mapper-fy-start-month')          || {}).value || '';
                 var threshold   = thresholdValue();
                 var boardMembers = (document.getElementById('mapper-board-members')          || {}).value || '';
+                var expenses    = moneyValue('mapper-fundraising-expenses');
+                var relManagers = (document.getElementById('mapper-relationship-managers')   || {}).value || '';
 
                 // These come from the panel at the top of the page, not from anything
                 // on this card - so name what is missing and point back up there.
@@ -1554,6 +1593,8 @@
                             fyStartMonth: fyMonth,
                             threshold: threshold,
                             boardMemberNumber: boardMembers ? Number(boardMembers) : '',
+                            fundraisingExpenses: isNaN(expenses) ? '' : expenses,
+                            relationshipManagers: relManagers ? Number(relManagers) : '',
                             logoFile: logoFile
                         });
                     }
@@ -1574,6 +1615,8 @@
                                 'Fiscal Year Start Month': fyMonth,
                                 'Major Giving Threshold':  threshold,
                                 '# of Board Members':      boardMembers || '',
+                                'Fundraising Expenses':    isNaN(expenses) ? '' : expenses,
+                                '# of Relationship Managers': relManagers || '',
                                 'Industry Type':           selectedIndustryType || '',
                                 form_source:               formSource,
                                 analysis_type:             analysisType,
@@ -1676,6 +1719,15 @@
                 } else {
                     e.target.style.background = 'white'; e.target.style.color = themeColor; e.target.style.borderColor = themeColor;
                 }
+            } else if (e.target.classList.contains('manager-toggle-btn')) {
+                var mgr = e.target.getAttribute('data-manager');
+                activeManagers[mgr] = !activeManagers[mgr];
+                if (activeManagers[mgr]) {
+                    e.target.style.background = themeColor; e.target.style.color = 'white'; e.target.style.borderColor = themeColor;
+                } else {
+                    e.target.style.background = 'white'; e.target.style.color = themeColor; e.target.style.borderColor = themeColor;
+                }
+                updateManagerCount();
             } else if (e.target.classList.contains('category-btn')) {
                 var appeal = e.target.getAttribute('data-appeal');
                 var cat = e.target.getAttribute('data-category');
@@ -1706,6 +1758,15 @@
             });
         });
 
+        waitForElement('#managerDoneBtn', function(btn) {
+            btn.addEventListener('click', function() {
+                managerSelectionDone = true;
+                var sec = document.getElementById('managerSelectionSection');
+                if (sec) sec.style.display = 'none';
+                showAllDoneCard();
+            });
+        });
+
         waitForElement('#startConstituentFromAppealBtn', function(btn) {
             btn.addEventListener('click', startConstituentMapping);
         });
@@ -1713,6 +1774,53 @@
         waitForElement('#startConstituentFromPledgeBtn', function(btn) {
             btn.addEventListener('click', startConstituentMapping);
         });
+    }
+
+    // The same screen as the solicitor step, for the Relationship Manager
+    // column. Every path to the end of the mapping funnels through
+    // showAllDoneCard, which hands over to this first where there is anything
+    // to ask - so there is one place that decides, rather than a branch at the
+    // end of each mapping step.
+    function startManagerSelection() {
+        updateStepTracker(getStepIndex('Relationship Managers'));
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection',
+         'solicitorSelectionSection','constituentMappingSection','giftTypeMappingSection'].forEach(function(id) {
+            var el = document.getElementById(id); if (el) el.style.display = 'none';
+        });
+        var section = document.getElementById('managerSelectionSection');
+        if (section) section.style.display = 'block';
+        var container = document.getElementById('managerButtonsContainer');
+        if (!container) return;
+        var html = '';
+        for (var i = 0; i < relationshipManagers.length; i++) {
+            var n = relationshipManagers[i], on = activeManagers[n] !== false;
+            html += '<button class="category-btn manager-toggle-btn" data-manager="' + escapeAttr(n) + '"'
+                 + ' style="background:' + (on ? themeColor : 'white') + ';color:' + (on ? 'white' : themeColor)
+                 + ';border-color:' + themeColor + ';">' + escapeHtml(n) + '</button>';
+        }
+        container.innerHTML = html;
+        updateManagerCount();
+        setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+    }
+
+    // What the deck will report, said out loud while they choose, so a slip is
+    // visible here rather than on slide 4.
+    function updateManagerCount() {
+        var el = document.getElementById('managerDoneBtn');
+        if (!el) return;
+        var n = 0;
+        for (var i = 0; i < relationshipManagers.length; i++) {
+            if (activeManagers[relationshipManagers[i]] !== false) n++;
+        }
+        el.textContent = n === 0 ? 'Continue with no relationship managers ➡'
+                       : 'Continue with ' + n + ' relationship manager' + (n === 1 ? '' : 's') + ' ➡';
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function escapeAttr(s) {
+        return escapeHtml(s).replace(/"/g, '&quot;');
     }
 
     function startSolicitorSelection() {
@@ -1941,6 +2049,19 @@
                             appealCategories = Object.keys(uac).sort();
                         }
                     }
+                    // Only the files that carry the column reach this step, so a
+                    // client on the older upload template sees the flow they
+                    // have always seen.
+                    var uRM = {};
+                    for (var rm = 0; rm < constJson.length; rm++) {
+                        var rmVal = (constJson[rm]['Relationship Manager'] || '').toString().trim();
+                        if (rmVal) uRM[rmVal] = true;
+                    }
+                    relationshipManagers = Object.keys(uRM).sort();
+                    activeManagers = {};
+                    for (var ri = 0; ri < relationshipManagers.length; ri++) activeManagers[relationshipManagers[ri]] = true;
+                    managerSelectionDone = relationshipManagers.length === 0;
+
                     var ug = {};
                     for (var g = 0; g < giftJson.length; g++) { if (giftJson[g]['Gift Type']) ug[giftJson[g]['Gift Type']] = true; }
                     var allGiftTypeCount = Object.keys(ug).length;
@@ -1957,9 +2078,14 @@
                         spotlightSkipped = true;
                     }
                     initializeStepTracker(); updateStepTracker(0);
+                    // Where the mapping would otherwise have been the last
+                    // thing asked, the relationship managers now are, so the
+                    // button says where it goes rather than promising to send.
+                    var afterMapping = relationshipManagers.length
+                        ? 'Continue to Relationship Managers ➡' : 'Submit ➡';
                     if (constituentMappingSkipped && giftTypeMappingSkipped) {
                         ['solicitorDoneBtn','startConstituentFromPledgeBtn','startConstituentFromAppealBtn','startConstituentMappingBtn'].forEach(function(id) {
-                            var el = document.getElementById(id); if (el) el.textContent = 'Submit ➡';
+                            var el = document.getElementById(id); if (el) el.textContent = afterMapping;
                         });
                     } else if (constituentMappingSkipped) {
                         ['solicitorDoneBtn','startConstituentFromPledgeBtn','startConstituentFromAppealBtn','startConstituentMappingBtn'].forEach(function(id) {
@@ -1967,7 +2093,7 @@
                         });
                     }
                     if (giftTypeMappingSkipped) {
-                        var gtBtn = document.getElementById('startGiftTypeMappingBtn'); if (gtBtn) gtBtn.textContent = 'Submit ➡';
+                        var gtBtn = document.getElementById('startGiftTypeMappingBtn'); if (gtBtn) gtBtn.textContent = afterMapping;
                     }
                     // Laid out like the logo card, since they are a pair: mark on the
                     // left, name and detail stacked beside it, a full bar, and a
@@ -2299,7 +2425,7 @@
         if (constituentMappingSkipped) { startGiftTypeMapping(); return; }
         updateStepTracker(getStepIndex('Constituent Type Mapping')); constituentCurrentIndex = 0; constituentHasUsedPrevious = false;
         document.getElementById('constituentMappingSection').style.display = 'block'; showCurrentConstituentType(); updateConstituentProgress();
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
     }
 
@@ -2726,12 +2852,14 @@
         categories = []; mappings = {}; spotlightMappings = {}; constituentMappings = {};
         giftTypeMappings = {}; pledgeStatusMappings = {}; appealCategoryMappings = {};
         selectedSolicitors = {}; spotlightSourceData = [];
+        relationshipManagers = []; activeManagers = {}; managerSelectionDone = false;
         currentIndex = 0; spotlightCurrentIndex = 0; constituentCurrentIndex = 0;
         giftTypeCurrentIndex = 0; pledgeStatusCurrentIndex = 0; appealCategoryCurrentIndex = 0;
         uploadedGiftCount = 0; uploadedConstituentCount = 0;
 
         ['mappingSection','spotlightMappingSection','constituentMappingSection','giftTypeMappingSection',
          'pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection',
+         'managerSelectionSection',
          'categorySetup','allDoneCard','mappingBox','mappingBoxLabel','stepProgress'].forEach(function(id) {
             var el = document.getElementById(id); if (el) el.style.display = 'none';
         });
@@ -3009,6 +3137,18 @@
             +     '<input id="mapper-major-giving-threshold" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
             + '</div>'
+            // Both optional, and both drive one figure in Beyond the Totals on
+            // slide 4. Left empty, that figure is taken off the slide rather
+            // than estimated - the client knows what they spent and how many
+            // managers they have, and we do not.
+            + '<div class="mp-row2">'
+            +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
+            +     '<div class="mp-holder"><span class="mp-affix">$</span>'
+            +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
+            +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
+            +   '<div class="mp-f"><label for="mapper-relationship-managers"># of Relationship Managers</label>'
+            +     '<input id="mapper-relationship-managers" type="number" min="0" placeholder="Enter Number"></div>'
+            + '</div>'
             + '<div class="mp-sec">File Uploads</div>'
             + '<div class="mp-f"><label for="mapper-logo">Client Logo File Upload</label>'
             +   '<input id="mapper-logo" type="file" accept="image/png,image/jpeg,image/jpg,image/svg+xml">'
@@ -3038,8 +3178,10 @@
     // through here: parseFloat('1,000') is 1, and a threshold of 1 would mark
     // very nearly every donor in the file a major donor without anything looking
     // wrong. Returns NaN when the box is empty or holds no digits.
-    function thresholdValue() {
-        var el = document.getElementById('mapper-major-giving-threshold');
+    function thresholdValue() { return moneyValue('mapper-major-giving-threshold'); }
+
+    function moneyValue(id) {
+        var el = document.getElementById(id);
         if (!el) return NaN;
         var digits = String(el.value || '').replace(/[^0-9.]/g, '');
         if (!digits) return NaN;
@@ -3051,7 +3193,12 @@
     // then put it back after that many digits - it stays put on an edit in the
     // middle and rides along when a comma appears to its left.
     function wireThresholdField() {
-        var el = document.getElementById('mapper-major-giving-threshold');
+        wireMoneyField('mapper-major-giving-threshold');
+        wireMoneyField('mapper-fundraising-expenses');
+    }
+
+    function wireMoneyField(id) {
+        var el = document.getElementById(id);
         if (!el) return;
 
         function group(whole) {
@@ -3219,7 +3366,10 @@
     }
 
     function showAllDoneCard() {
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        // One question still to ask. Every mapping step ends here, so this is
+        // the only place that has to know.
+        if (!managerSelectionDone && relationshipManagers.length) { startManagerSelection(); return; }
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         var gts = document.getElementById('giftTypeMappingSection'); if (gts) gts.style.display = 'block';
         var h2 = gts ? gts.querySelector('h2') : null; if (h2) h2.style.display = 'none';
         var pc = gts ? gts.querySelector('.progress-container') : null; if (pc) pc.style.display = 'none';
@@ -3271,7 +3421,7 @@
         }
         updateStepTracker(getStepIndex('Gift Type Mapping')); giftTypeCurrentIndex = 0; giftTypeHasUsedPrevious = false;
         document.getElementById('giftTypeMappingSection').style.display = 'block'; showCurrentGiftType(); updateGiftTypeProgress();
-        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
+        ['mappingSection','spotlightMappingSection','pledgeStatusMappingSection','appealCategoryMappingSection','solicitorSelectionSection','managerSelectionSection','constituentMappingSection'].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display='none';});
         setTimeout(function() { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
     }
 
@@ -3384,6 +3534,8 @@
                     returnContact: opts.returnContact,
                     returnEmail: opts.returnEmail,
                     boardMemberNumber: opts.boardMemberNumber,
+                    fundraisingExpenses: opts.fundraisingExpenses,
+                    relationshipManagers: opts.relationshipManagers,
                     // The order the events were typed in, so slide 18 reports
                     // the first one entered. Without this the compute falls
                     // back to gift-row order, as LoadEventData did off the raw
@@ -3584,6 +3736,15 @@
                 var solVal = (cd2[p]['Solicitor'] || '').toString().trim();
                 if (solVal && selectedSolicitors[solVal] === false) cd2[p]['Solicitor'] = '';
             }
+            // A manager the consultant deselected is cleared from the cell, so
+            // the name is out of the file, the donor stops counting as being
+            // in a portfolio, and the manager stops counting as one. Done
+            // here, before anything reads the sheet, so the data file the
+            // client receives says the same as the deck.
+            if (cd2[p].hasOwnProperty('Relationship Manager')) {
+                var rmCell = (cd2[p]['Relationship Manager'] || '').toString().trim();
+                if (rmCell && activeManagers[rmCell] === false) cd2[p]['Relationship Manager'] = '';
+            }
         }
         if (Object.keys(unmatchedTypes).length > 0) console.warn('Unmatched constituent types:', Object.keys(unmatchedTypes));
 
@@ -3659,7 +3820,13 @@
                         // last, and including not at all. The compute reads only the first
                         // nine into the output sheet, so carrying it here suppresses the
                         // prospect flags without adding a column the macro is not expecting.
-                        r['Deceased?'] || r['Deceased'] || ''];
+                        r['Deceased?'] || r['Deceased'] || '',
+                        // Eleventh and twelfth, read by header name like the ten
+                        // before them, so a file that predates these columns simply
+                        // carries blanks and every metric that needs them stays off
+                        // the deck rather than being guessed at.
+                        r['Lifetime Giving'] || r['Lifetime Giving Total'] || r['Lifetime Value'] || '',
+                        r['Relationship Manager'] || r['Portfolio'] || r['In Portfolio?'] || ''];
                 });
                 // The compute keeps one row per Constituent ID. Say so when that
                 // actually removed something, because a file with a row per

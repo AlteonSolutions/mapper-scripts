@@ -94,6 +94,14 @@ Fill.hiddenShapes({
     CorporationRetention: '', OrganizationRetention: '',
 }).forEach(o => wanted.push({ slide: o.slide, shape: o.shape, kind: 'hidden' }));
 
+// Beyond the Totals is addressed by name like everything else: five figures,
+// five labels under them, and the heading and rule that go when none is left.
+Fill.beyondTheTotalsMetrics.forEach(m => {
+    wanted.push({ slide: SL.takeaways, shape: m.shape, kind: 'text' });
+    wanted.push({ slide: SL.takeaways, shape: m.label, kind: 'hidden' });
+});
+Fill.bttFrame.forEach(name => wanted.push({ slide: SL.takeaways, shape: name, kind: 'hidden' }));
+
 // The pictures fill() replaces or removes, which are named in its image pass.
 const S = Fill.slides;
 [[S.title, 'ClientLogo'], [S.maps.all, 'AllDonors'], [S.maps.major, 'MajorDonors'],

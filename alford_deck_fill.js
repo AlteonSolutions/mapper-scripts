@@ -96,29 +96,38 @@
     var PENDING = [];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
-    // The same rule one level down, for a panel on a slide that is otherwise
-    // filled. "Beyond the Totals" is five metrics the upload does not carry
-    // yet - cost to raise a dollar needs fundraising expense, recurring giving
-    // needs a flag on the gift, portfolio counts need a flag on the donor -
-    // and the template holds a worked example for each. Left alone they would
-    // go out reading as this client's numbers, so the panel comes off until
-    // the inputs exist.
+    var PENDING_SHAPES = [];
+
+    // "Beyond the Totals", slide 4's third column: five metrics, each drawn
+    // only where this client can supply what it needs. Three of the five rest
+    // on inputs the upload did not used to carry - fundraising expense, a
+    // count of relationship managers, and portfolio membership per donor - so
+    // a client who gives none of them sees the column it had before.
     //
-    // The headings and labels go with the values; a column of labels over
-    // nothing reads as a fault rather than an omission.
+    // Each entry is its value shape, the label under it, and the computed
+    // field. A metric with nothing behind it takes its own label off the slide
+    // with it: a label over a blank reads as a fault rather than an omission.
     //
-    // The designer's own note on this slide, removed during the template
-    // build, adds a rule for later: a client who tracks neither portfolios nor
-    // moves management loses the last two of these five.
-    var PENDING_SHAPES = [
-        { slide: 4, shape: 'TextBox 102' },              // "Beyond the Totals"
-        { slide: 4, shape: 'BTT_CostToRaiseDollar' },    { slide: 4, shape: 'TextBox 16' },
-        { slide: 4, shape: 'BTT_MedianLifetimeValue' },  { slide: 4, shape: 'TextBox 24' },
-        { slide: 4, shape: 'BTT_RecurringGiftPct' },     { slide: 4, shape: 'TextBox 54' },
-        { slide: 4, shape: 'BTT_RelationshipManagers' }, { slide: 4, shape: 'TextBox 67' },
-        { slide: 4, shape: 'BTT_DonorsInPortfolio' },    { slide: 4, shape: 'TextBox 61' },
-        { slide: 4, shape: 'Straight Connector 119' }    // the divider beside it
+    // The last two carry the designer's own rule, from the note removed during
+    // the template build - "if Clients don't track Portfolios or Moves
+    // Management, automatically delete the last two Beyond the Totals
+    // metrics". It needs no special case here: a client who tracks neither
+    // leaves both fields empty, and empty is already what removes a metric.
+    var BEYOND_THE_TOTALS = [
+        { shape: 'BTT_CostToRaiseDollar',    label: 'TextBox 16', key: 'BTTCostToRaiseDollar',
+          text: function (x) { return money2(x); } },
+        { shape: 'BTT_MedianLifetimeValue',  label: 'TextBox 24', key: 'BTTMedianLifetimeValue',
+          text: function (x) { return cur(x); } },
+        { shape: 'BTT_RecurringGiftPct',     label: 'TextBox 54', key: 'BTTRecurringGiftPct',
+          text: function (x) { return pct(x, 0); } },
+        { shape: 'BTT_RelationshipManagers', label: 'TextBox 67', key: 'BTTRelationshipManagers',
+          text: function (x) { return n0(x); } },
+        { shape: 'BTT_DonorsInPortfolio',    label: 'TextBox 61', key: 'BTTDonorsInPortfolio',
+          text: function (x) { return pct(x, 0); } }
     ];
+    // What goes when none of the five is left: the column's heading, and the
+    // rule that divides it from the panel beside it.
+    var BTT_FRAME = ['TextBox 102', 'Straight Connector 119'];
 
     function num(v) {
         if (v === null || v === undefined || v === '') return null;
@@ -980,6 +989,68 @@
         return { text: (shown > 0 ? '▲ ' : '▼ ') + Math.abs(shown) + '%', up: shown > 0 };
     }
 
+    // ---- Beyond the Totals --------------------------------------------------
+    // Write what this client can support and take the rest off the slide. A
+    // metric with no value loses its label too, and if none of the five
+    // survives, the column's heading and the rule beside it go as well -
+    // leaving the slide as the two columns it was before any of this.
+    function beyondTheTotals(deck, part, values) {
+        var log = { written: 0, removed: 0, moved: 0, missing: [] };
+        if (!part) return log;
+
+        // Each metric is a little group of its own - the figure and the label
+        // under it - and the group is what carries a position on the slide. A
+        // child's own <a:off> is in the group's child coordinate space, so
+        // writing slide coordinates into it puts the text somewhere else
+        // entirely; moving the group is the honest way to move a metric.
+        // Read before anything is removed, so the survivors can be centred.
+        var boxes = BEYOND_THE_TOTALS.map(function (m) {
+            var g = deck.groupContaining(part, m.shape);
+            return g ? { group: g, box: deck.shapeBox(part, g) } : null;
+        });
+
+        var kept = [];
+        BEYOND_THE_TOTALS.forEach(function (m, i) {
+            var text = m.text(values[m.key]);
+            if (text === '') {
+                // The group goes, and the label goes with it.
+                if (boxes[i] && deck.removeShape(part, boxes[i].group)) log.removed++;
+                else [m.shape, m.label].forEach(function (name) {
+                    if (deck.removeShape(part, name)) log.removed++;
+                });
+                return;
+            }
+            kept.push({ metric: m, from: i });
+            if (deck.setText(part, m.shape, text)) log.written++;
+            else log.missing.push(m.shape);
+        });
+
+        if (!kept.length) {
+            BTT_FRAME.forEach(function (name) {
+                if (deck.removeShape(part, name)) log.removed++;
+            });
+            return log;
+        }
+
+        // Keep the designer's pitch and centre what is left on the column, so
+        // two metrics sit in the middle of it rather than at the top with
+        // three empty slots underneath.
+        var first = boxes[0] && boxes[0].box, last = boxes[boxes.length - 1] && boxes[boxes.length - 1].box;
+        if (first && last && kept.length < boxes.length) {
+            var pitch = (last.y - first.y) / (boxes.length - 1);
+            var top = first.y + pitch * (boxes.length - kept.length) / 2;
+            kept.forEach(function (k, i) {
+                var was = boxes[k.from];
+                if (!was || !was.box) return;
+                var y = Math.round(top + i * pitch);
+                if (y === was.box.y) return;
+                if (deck.setShapeBox(part, was.group,
+                    { x: was.box.x, y: y, cx: was.box.cx, cy: was.box.cy })) log.moved++;
+            });
+        }
+        return log;
+    }
+
     function boardOps(deck, parts, values) {
         var log = { text: 0, figures: 0, added: 0, removed: 0, missing: [] };
         var part = parts[S.board - 1];
@@ -1284,6 +1355,13 @@
             if (part && deck.removeShape(part, s.shape)) log.pendingRemoved = (log.pendingRemoved || 0) + 1;
         });
 
+        if (!pending(S.takeaways)) {
+            var btt = beyondTheTotals(deck, partFor(S.takeaways), values);
+            if (btt.written) log.beyondTheTotals = btt.written;
+            if (btt.removed) log.beyondTheTotalsRemoved = btt.removed;
+            if (btt.missing.length) log.missing = log.missing.concat(btt.missing);
+        }
+
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
         return log;
     }
@@ -1293,5 +1371,6 @@
              tableOps: tableOps,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
              journeyOps: journeyOps, journeySentence: journeySentence, emphasise: emphasise, boardOps: boardOps,
+             beyondTheTotals: beyondTheTotals, beyondTheTotalsMetrics: BEYOND_THE_TOTALS, bttFrame: BTT_FRAME,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));
