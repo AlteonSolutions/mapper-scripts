@@ -340,7 +340,9 @@
         }
 
         function uniqueTagged(tagCol) {
-            var seen = {}, ids = [];
+            // Null-prototype: a constituent ID or tag of "constructor" or
+            // "toString" is truthy on a plain object and would be skipped.
+            var seen = Object.create(null), ids = [];
             for (var r = 0; r < gCid.length; r++) {
                 var tag = String(tagCol[r] === null || tagCol[r] === undefined ? '' : tagCol[r]).trim();
                 var id = String(gCid[r] === null || gCid[r] === undefined ? '' : gCid[r]).trim();
@@ -356,12 +358,27 @@
         // it mapped to one, so the distinct values are the events. They are taken
         // in the order they first appear, which is the order the reference run's
         // Setup had them in. Pass eventNames to override.
+        // The first `limit` distinct names, in the order Gift Data lists them.
+        //
+        // Case-folded, because LoadEventData and LoadSpotlightData key their
+        // Scripting.Dictionary with CompareMode = 1 - vbTextCompare - so
+        // "Spring Gala", "Spring gala" and "SPRING GALA" are one event to the
+        // macro and would otherwise take all three slide-18-to-20 slots here,
+        // showing the same event three times and dropping the real second and
+        // third. CRM exports spell a name inconsistently all the time.
+        //
+        // The first spelling seen is the one kept and the one every later
+        // SUMIFS/COUNTIFS is given - which is right, because Excel matches
+        // criteria case-insensitively too, so the variants all aggregate under
+        // it. uniqueTagged already folds constituent IDs the same way.
         function distinctIn(col, limit) {
-            var seen = {}, out = [];
+            var seen = Object.create(null), out = [];
             for (var i = 0; i < (col || []).length && out.length < limit; i++) {
                 var v = String(col[i] === null || col[i] === undefined ? '' : col[i]).trim();
-                if (!v || seen[v]) continue;
-                seen[v] = true; out.push(v);
+                if (!v) continue;
+                var k = v.toLowerCase();
+                if (seen[k]) continue;
+                seen[k] = true; out.push(v);
             }
             return out;
         }
@@ -447,10 +464,13 @@
         function spotlightConstituents(name) {
             if (!name) return 0;
             var ids = G.col('Constituent ID') || [], tags = G.col('Spotlights') || [];
-            var want = String(name).toLowerCase(), seen = {}, count = 0;
+            // COUNTIFS matches the ID case-insensitively, so two spellings of
+            // one ID are one constituent here as they are in uniqueTagged.
+            var want = String(name).trim().toLowerCase(), seen = Object.create(null), count = 0;
             for (var i = 0; i < ids.length; i++) {
-                if (String(tags[i] === null || tags[i] === undefined ? '' : tags[i]).toLowerCase() !== want) continue;
-                var k = String(ids[i]);
+                if (String(tags[i] === null || tags[i] === undefined ? '' : tags[i]).trim().toLowerCase() !== want) continue;
+                var k = String(ids[i] === null || ids[i] === undefined ? '' : ids[i]).trim().toLowerCase();
+                if (!k) continue;
                 if (!seen[k]) { seen[k] = 1; count++; }
             }
             return count;
@@ -545,7 +565,12 @@
                 var giving = C.col(String(yr)) || [];
                 out['DJYear' + y + 'Donors'] = countifs(giving, '>0', dj, 'Yes');
                 out['DJYear' + y + 'MG'] = countifs(giving, '>=' + (params.threshold || 0), dj, 'Yes');
-                out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes'), gt(giving, 0)]));
+                // Row 154 is MEDIAN(FILTER(col, dj="Yes")) with no ">0" - unlike
+                // the board median on row 343, which has one. So a journey donor
+                // with a recorded $0 gift counts toward this median. Blanks drop
+                // out either way, because Excel's MEDIAN ignores text and so does
+                // ours. Matching the sheet, asymmetry included.
+                out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes')]));
             })(y);
         }
         // Years 1 to 5 of the journey, every one of them measured against the
