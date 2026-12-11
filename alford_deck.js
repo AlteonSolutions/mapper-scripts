@@ -406,11 +406,34 @@
     }
 
     // data = { categories: [...], series: [{ name?, values: [...], labels?: [...] }, ...] }
+    // Series the designer hid with PowerPoint's chart filter, which the file
+    // keeps in an extension list with their cached numbers intact.
+    //
+    // This is how the designed deck built slides 8 and 9: copy slide 7's
+    // chart, filter out the other half of the constituent types. Slide 8's
+    // chart still carries Organization, Government, Foundation and Corporation
+    // - with the SAMPLE data - and slide 9's carries Individual, Estate and
+    // Family Foundation. Hidden is not gone: PowerPoint drew one of slide 8's
+    // back, so the Individual bar showed $1,441,020 in white and the sample
+    // Corporation's $339,192 in black further down the same bar. Neither
+    // LibreOffice nor anything that reads <c:ser> can see them, which is why
+    // the deck rendered correctly here and wrongly in PowerPoint.
+    //
+    // Nothing we generate wants them, so every chart we write loses them.
+    function dropFilteredSeries(xml) {
+        return xml.replace(/<c15:filtered[A-Za-z]*Series>[\s\S]*?<\/c15:filtered[A-Za-z]*Series>/g, '')
+                  // ...and the now-empty wrapper the extension sat in.
+                  .replace(/<c:ext\b[^>]*>\s*<\/c:ext>/g, '')
+                  .replace(/<c:extLst\b[^>]*>\s*<\/c:extLst>/g, '');
+    }
+
     Deck.prototype.setChartData = function (chartPart, data) {
         var xml = this.xml(chartPart);
         if (xml === null) return false;
         var cats = data.categories || null, series = data.series || [], si = -1;
         var changed = 0;
+
+        xml = dropFilteredSeries(xml);
 
         // byName: pair each spec with the chart's own series of that name
         // rather than with the one in that position.
@@ -693,7 +716,16 @@
     function stripPointLabels(xml, from, to) {
         return xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser, at) {
             if (at < from || at >= to) return ser;
-            return ser.replace(/<c:dLbl><c:idx val="\d+"\/>[\s\S]*?<\/c:dLbl>/g, '');
+            var out = ser.replace(/<c:dLbl><c:idx val="\d+"\/>[\s\S]*?<\/c:dLbl>/g, '');
+            // The series' own default has to come back to value-only too.
+            // Slide 9's Government series carries showSerName="1" there; while
+            // every point had an override it never showed, and clearing the
+            // overrides alone put the name back on all five bars instead of
+            // none. What is left after this is a plain figure inside the bar,
+            // and the lift is the only thing that adds a name.
+            // Every per-point label has just gone, so the only showSerName
+            // left in the series is the default's.
+            return out.replace(/<c:showSerName val="1"\/>/g, '<c:showSerName val="0"/>');
         });
     }
 
@@ -709,6 +741,42 @@
              + '<c:showPercent val="0"/><c:showBubbleSize val="0"/>'
              + '<c:separator> </c:separator></c:dLbl>';
     }
+
+    // Drop the label on any point worth nothing.
+    //
+    // An event that did not run until FY24 still has FY21, FY22 and FY23 on
+    // the axis, so the deck can be read year against year - but a bar of no
+    // height with "$0" written on the axis beside it is noise, and with two
+    // bands it is "$0" written twice in the same place. A deleted label is a
+    // dLbl carrying nothing but <c:delete/>, which is how PowerPoint records
+    // one its user has removed.
+    Deck.prototype.hideZeroLabels = function (chartPart) {
+        var xml = this.xml(chartPart);
+        if (xml === null) return 0;
+        var hidden = 0;
+        xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+            var block = /<c:val>[\s\S]*?<\/c:val>/.exec(ser);
+            if (!block || !/<c:dLbls>/.test(ser)) return ser;
+            var zeros = [], m, pt = /<c:pt idx="(\d+)"[^>]*><c:v>([^<]*)<\/c:v>/g;
+            while ((m = pt.exec(block[0]))) {
+                if (parseFloat(m[2]) === 0) zeros.push(Number(m[1]));
+            }
+            if (!zeros.length) return ser;
+            var out = ser;
+            zeros.sort(function (a, b) { return a - b; }).forEach(function (i) {
+                var made = '<c:dLbl><c:idx val="' + i + '"/><c:delete val="1"/></c:dLbl>';
+                // Two definitions of one label is what PowerPoint repairs, so
+                // an existing one for this point is replaced, not joined.
+                var existing = new RegExp('<c:dLbl><c:idx val="' + i + '"\\/>[\\s\\S]*?<\\/c:dLbl>');
+                out = existing.test(out) ? out.replace(existing, made)
+                                         : out.replace('<c:dLbls>', '<c:dLbls>' + made);
+                hidden++;
+            });
+            return out;
+        });
+        this.setXml(chartPart, xml);
+        return hidden;
+    };
 
     // Lift the labels of segments too short to hold them, out above the stack.
     //

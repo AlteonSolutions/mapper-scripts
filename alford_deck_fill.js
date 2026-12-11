@@ -558,7 +558,12 @@
                 // hundred against tens of thousands - and its label was being
                 // drawn across the top edge of the bar, cut in half. Lifted
                 // clear, the same as the constituency stacks.
-                liftLabels: true
+                liftLabels: true,
+                // An event that did not run until FY24 keeps FY21-FY23 on the
+                // axis so it can be read against the other events, but "$0" on
+                // the axis beside a bar of no height says nothing - and with
+                // two bands it says it twice in the same place.
+                hideZeroLabels: true
             });
         });
         (function () {
@@ -567,7 +572,8 @@
             chart(S.spotlights, 'S21_Chart', {
                 categories: b.categories.slice(from),
                 series: b.series.map(function (s) { return { values: s.values.slice(from) }; }),
-                fitLabels: true
+                fitLabels: true,
+                hideZeroLabels: true
             });
         })();
 
@@ -1215,6 +1221,11 @@
                 var up = deck.liftSmallBarLabels(cp, deck.shapeBox(part, o.shape),
                     { fontSize: sized || undefined });
                 if (up) log.lifted = (log.lifted || 0) + up;
+            }
+            // After the lift, which clears the template's own point labels.
+            if (o.data.hideZeroLabels) {
+                var gone = deck.hideZeroLabels(cp);
+                if (gone) log.zeroLabels = (log.zeroLabels || 0) + gone;
             }
             if (o.data.pieLabels) {
                 deck.setPieLabelOffsets(cp, deck.shapeBox(part, o.shape),
