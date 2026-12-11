@@ -1223,11 +1223,18 @@
         // sponsorship.
         (function () {
             var ev = G.col('Event') || [];
-            // A file mapped before the split existed has no such column. Its
-            // event revenue is all gift revenue rather than none of anything,
-            // so the chart still draws.
-            var hasKind = (G.columns || []).indexOf('Event Revenue Type') >= 0;
+            // A file whose event revenue was never split - mapped before the
+            // split existed, or on a run that did not offer it - is treated as
+            // all gift revenue rather than as none of anything, so the chart
+            // still draws.
+            //
+            // Tested on the values rather than on the column being there. The
+            // column is written for every client now; it is only filled in on
+            // the runs that asked, so its presence says nothing.
             var kind = G.col('Event Revenue Type') || [];
+            var hasKind = kind.some(function (x) {
+                return x !== null && x !== undefined && String(x).trim() !== '';
+            });
             var years = [];
             for (var y = endYear - 4; y <= endYear; y++) years.push(y);
             for (var n = 1; n <= 3; n++) {

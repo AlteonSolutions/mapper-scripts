@@ -2059,11 +2059,22 @@
         if (currentIndex >= giftAppeals.length) { container.innerHTML = ''; document.getElementById('completionCard').style.display = 'block'; document.getElementById('spotlightMappingSection').style.display = 'none'; document.getElementById('constituentMappingSection').style.display = 'none'; document.querySelector('#mappingSection .progress-container').style.display = 'none'; document.querySelector('#mappingSection h2').style.display = 'none'; return; }
         var appeal = giftAppeals[currentIndex]; var cm = mappings[appeal] || null;
         var html = '<div class="mapping-card"><div class="appeal-label">Gift Appeal ' + (currentIndex+1) + ' of ' + giftAppeals.length + '</div><div class="appeal-name">' + appeal + '</div><div style="text-align:center;margin-bottom:15px;color:#666;font-weight:600;">Select an event:</div><div class="category-buttons">';
-        // Two buttons an event: its gift revenue and its sponsorship revenue,
-        // which the deck stacks separately. Keyed by the event's position
-        // rather than its name, so an event called "Gala - Gift" cannot be
-        // mistaken for one half of another.
+        // On the 2.0 deck an event's revenue is stacked two ways, so each event
+        // offers two buttons - its gift revenue and its sponsorship revenue -
+        // keyed by the event's position rather than its name, so an event
+        // somebody calls "Gala - Gift" cannot be read as one half of another.
+        //
+        // Only on the pilot path. Every other run keeps the single button an
+        // event has always had: the split means nothing to a deck that does
+        // not stack it, and it would be two more decisions per appeal for
+        // every consultant on every client to no end.
         for (var i = 0; i < categories.length; i++) {
+            if (!CLOUD_DECK) {
+                html += '<button class="category-btn" data-appeal="' + appeal
+                     + '" data-category="e' + i + ':" data-mapping-type="event">'
+                     + categories[i] + '</button>';
+                continue;
+            }
             for (var k = 0; k < EVENT_REVENUE_KINDS.length; k++) {
                 var kind = EVENT_REVENUE_KINDS[k];
                 html += '<button class="category-btn" data-appeal="' + appeal
@@ -3418,8 +3429,12 @@
                 for (var i = 0; i < gd.length; i++) {
                     var raw = specialEventSkipped ? undefined : mappings[gd[i]['Gift Appeal']];
                     var ev = '', kind = '';
-                    var m = (raw && raw !== 'Skip') ? /^e(\d+):(.+)$/.exec(raw) : null;
+                    // "e2:Sponsorship" on the pilot path, "e2:" everywhere
+                    // else, and a bare event name from a session that began
+                    // before this existed.
+                    var m = (raw && raw !== 'Skip') ? /^e(\d+):(.*)$/.exec(raw) : null;
                     if (m) { ev = categories[Number(m[1])] || ''; kind = ev ? m[2] : ''; }
+                    else if (raw && raw !== 'Skip') { ev = raw; }
                     gd[i]['Event'] = ev;
                     gd[i]['Event Revenue Type'] = kind;
                     delete gd[i]['Gift Appeal'];

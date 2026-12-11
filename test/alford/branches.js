@@ -299,8 +299,14 @@ check('sponsorship only -> the sponsorship band, not the first one', b.bands, ['
 check('sponsorship only still carries its money', b.sponsorship[b.sponsorship.length - 1], 400);
 
 b = eventBands([['Gala', 100, 2026, '']], { noKindColumn: true });
-check('a file mapped before the split charts as gift revenue', b.bands, ['gift']);
+check('a file with no such column charts as gift revenue', b.bands, ['gift']);
 check('and keeps the money rather than losing it', b.gift[b.gift.length - 1], 100);
+
+// The column is written for every client now and only filled in on the runs
+// that asked, so an empty one has to fall back the same way a missing one does.
+b = eventBands([['Gala', 100, 2026, '']]);
+check('an empty column charts as gift revenue too', b.bands, ['gift']);
+check('and keeps its money as well', b.gift[b.gift.length - 1], 100);
 
 check('five years of categories, the same five as the rest of the deck',
   eventBands([['Gala', 100, 2026, 'Gift']]).categories.length, 5);
