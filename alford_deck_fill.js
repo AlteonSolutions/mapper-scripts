@@ -91,7 +91,7 @@
     var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
                               'Foundation', 'Corporation', 'Organization', 'Government'];
 
-    var PENDING = [26, 27, 28, 29];
+    var PENDING = [27, 28, 29];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -514,8 +514,16 @@
                      { values: c.slide16.recovered }, { values: c.slide16.total }]
         });
 
-        // Board giving's three cards carry their own small charts in 2.0, in
-        // place of the single bar chart on the old slide. boardOps writes them.
+        // Board giving's three cards each carry a sparkline behind the figure:
+        // six years, or the whole dataset where that is shorter. The figures,
+        // the change against last year and the row of people are boardOps.
+        if (c.board) {
+            [['chtTotal', c.board.total], ['chtMedian', c.board.median],
+             ['chtPctTotal', c.board.share]].forEach(function (p) {
+                chart(S.board, p[0], { categories: c.board.years, series: [{ values: p[1] }],
+                    highlightLast: true });
+            });
+        }
 
         // The event charts start at the first year with data, not at the first
         // column, so an event that began midway does not drag a flat line behind it.
@@ -875,6 +883,110 @@
         return log;
     }
 
+    // ---- board giving -------------------------------------------------------
+    // Three cards with a figure, a change against last year and six years of
+    // sparkline, and a row of people - one per board member, the ones who gave
+    // filled in and the ones who did not drawn as an outline.
+    //
+    // The template is built for a board of eighteen, twelve to a row. A real
+    // board is whatever the client typed, so the figures are added, removed,
+    // moved and shrunk to match it. One per member rather than a percentage
+    // bar: "16 of 18" is a room, and a room is the point.
+    var BOARD_FILL = 'C5DC24';
+    var BOARD_TEMPLATE_FIGURES = 18;
+    var BOARD_PER_ROW = 12;
+
+    function boardDelta(now, prior) {
+        if (prior === null || prior === undefined || prior === '' || !num(prior)) return null;
+        var change = (num(now) - num(prior)) / Math.abs(num(prior));
+        var shown = round(change * 100, 0);
+        if (shown === 0) return { text: 'Flat', up: null };
+        return { text: (shown > 0 ? '▲ ' : '▼ ') + Math.abs(shown) + '%', up: shown > 0 };
+    }
+
+    function boardOps(deck, parts, values) {
+        var log = { text: 0, figures: 0, added: 0, removed: 0, missing: [] };
+        var part = parts[S.board - 1];
+        var b = values.charts && values.charts.board;
+        if (!part || !b) return log;
+
+        function write(name, text) {
+            if (text === null) return;
+            if (deck.setText(part, name, text)) log.text++;
+            else log.missing.push(name);
+        }
+        var last = b.years.length - 1;
+        write('Text Placeholder 4', fy(values.LastFY) + ' Board Giving');
+
+        [['Total', cur(b.total[last]), b.total],
+         ['Median', cur(b.median[last]), b.median],
+         ['PctTotal', pct(b.share[last], 1), b.share]].forEach(function (card) {
+            write('txt' + card[0], card[1]);
+            var d = boardDelta(card[2][last], card[2][last - 1]);
+            write('txt' + card[0] + 'Delta', d === null ? null
+                : d.text + ' vs. ' + b.years[last - 1]);
+        });
+
+        write('txtParticipation', pct(b.participation, 0));
+        write('txtParticipationDetail', n0(b.gave) + ' of ' + n0(b.size)
+            + ' board member' + (b.size === 1 ? '' : 's') + ' gave');
+
+        // One figure per board member. Twelve to a row while they fit the
+        // card at the size the template draws them; past two full rows they
+        // are packed tighter and drawn smaller, which is the only way a board
+        // of forty stays one-to-one inside the same panel.
+        var n = b.size;
+        if (n > 0) {
+            var first = deck.shapeBox(part, 'pplHead01');
+            var firstBody = deck.shapeBox(part, 'pplBody01');
+            var second = deck.shapeBox(part, 'pplHead02');
+            var row2 = deck.shapeBox(part, 'pplHead13');
+            if (first && firstBody && second && row2) {
+                var step = second.x - first.x;
+                var rowStep = row2.y - first.y;
+                var rows = n <= BOARD_PER_ROW ? 1 : 2;
+                var cols = Math.ceil(n / rows);
+                var scale = cols <= BOARD_PER_ROW ? 1 : BOARD_PER_ROW / cols;
+                var dx = step * scale;
+
+                var name = function (kind, i) { return 'ppl' + kind + (i < 10 ? '0' : '') + i; };
+                // Grow the row by cloning the first figure, which carries the
+                // geometry and styling the rest are copies of anyway.
+                for (var add = BOARD_TEMPLATE_FIGURES + 1; add <= n; add++) {
+                    ['Head', 'Body'].forEach(function (kind) {
+                        if (!deck.copyShape(part, part, name(kind, 1))) return;
+                        if (deck.renameShapeAt(part, name(kind, 1), 1, name(kind, add))) log.added++;
+                    });
+                }
+                for (var cut = n + 1; cut <= BOARD_TEMPLATE_FIGURES; cut++) {
+                    ['Head', 'Body'].forEach(function (kind) {
+                        if (deck.removeShape(part, name(kind, cut))) log.removed++;
+                    });
+                }
+
+                for (var i = 1; i <= n; i++) {
+                    var r = Math.floor((i - 1) / cols), c = (i - 1) % cols;
+                    var x = first.x + c * dx, y = first.y + r * rowStep;
+                    deck.setShapeBox(part, name('Head', i),
+                        { x: x, y: y, cx: first.cx * scale, cy: first.cy * scale });
+                    deck.setShapeBox(part, name('Body', i), {
+                        x: x + (firstBody.x - first.x) * scale,
+                        y: y + (firstBody.y - first.y) * scale,
+                        cx: firstBody.cx * scale, cy: firstBody.cy * scale
+                    });
+                    var gave = i <= b.gave;
+                    ['Head', 'Body'].forEach(function (kind) {
+                        deck.setShapeFill(part, name(kind, i),
+                            gave ? BOARD_FILL : null,
+                            gave ? null : { color: BOARD_FILL, widthPt: 1 });
+                    });
+                    log.figures++;
+                }
+            }
+        }
+        return log;
+    }
+
     // ---- tables -------------------------------------------------------------
     // Slide 10 restates the constituency chart as a table: a header of fiscal
     // years, one row per constituent type in the deck's own order, and a
@@ -1013,6 +1125,14 @@
             jl.missing.forEach(function (m) { log.missing.push(S.journey[0] + '+:' + m); });
         }
 
+        if (!pending(S.board)) {
+            var bl = boardOps(deck, parts, values);
+            if (bl.text) log.boardText = bl.text;
+            if (bl.figures) log.boardFigures = bl.figures;
+            if (bl.added || bl.removed) log.boardResized = (bl.added || 0) + (bl.removed || 0);
+            bl.missing.forEach(function (m) { log.missing.push(S.board + ':' + m); });
+        }
+
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
             if (!part || pending(o.slide)) return;
@@ -1050,6 +1170,6 @@
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
              tableOps: tableOps,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
-             journeyOps: journeyOps, journeySentence: journeySentence,
+             journeyOps: journeyOps, journeySentence: journeySentence, boardOps: boardOps,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

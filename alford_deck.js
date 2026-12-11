@@ -442,6 +442,33 @@
         // them. The values stay in the elements they were written to, because
         // a series' colour travels with its element: moving the values instead
         // would hand each year the colour of a different one.
+        // A per-point format pinned to the last column of the sample data -
+        // the board slide picks out this year's bar in a darker green. The
+        // point it names is the sample's last, not the client's: a client
+        // with five years of data has no point 5, so the emphasis vanished.
+        // Moved to whatever the last point now is, and any other per-point
+        // format past the end dropped so it cannot colour a bar nobody has.
+        if (data.highlightLast && series.length && series[0] && series[0].values) {
+            var pointCount = series[0].values.length;
+            xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/, function (ser) {
+                var pts = ser.match(/<c:dPt>[\s\S]*?<\/c:dPt>/g) || [];
+                if (!pts.length) return ser;
+                var top = null, topIdx = -1;
+                pts.forEach(function (dp) {
+                    var i = Number((/<c:idx val="(\d+)"\/>/.exec(dp) || [])[1]);
+                    if (i > topIdx) { topIdx = i; top = dp; }
+                });
+                return ser.replace(/<c:dPt>[\s\S]*?<\/c:dPt>/g, function (dp) {
+                    var i = Number((/<c:idx val="(\d+)"\/>/.exec(dp) || [])[1]);
+                    if (dp === top) {
+                        return dp.replace(/<c:idx val="\d+"\/>/,
+                            '<c:idx val="' + Math.max(pointCount - 1, 0) + '"/>');
+                    }
+                    return i >= pointCount ? '' : dp;
+                });
+            });
+        }
+
         if (data.reversePlotOrder) {
             var sers = [];
             xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) { sers.push(ser); return ser; });
@@ -937,6 +964,28 @@
         return out;
     };
 
+    // Move and resize in one go. moveShape sets a corner; the board giving
+    // slide also has to shrink its figures, because a board of forty will not
+    // fit the card at the size a board of eighteen sits at.
+    Deck.prototype.setShapeBox = function (slidePart, shapeName, box) {
+        var xml = this.xml(slidePart);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var body = sh.xml;
+        if (box.x !== undefined && box.y !== undefined) {
+            body = body.replace(/<a:off x="-?\d+" y="-?\d+"\/>/,
+                '<a:off x="' + Math.round(box.x) + '" y="' + Math.round(box.y) + '"/>');
+        }
+        if (box.cx !== undefined && box.cy !== undefined) {
+            body = body.replace(/<a:ext cx="\d+" cy="\d+"\/>/,
+                '<a:ext cx="' + Math.round(box.cx) + '" cy="' + Math.round(box.cy) + '"/>');
+        }
+        if (body === sh.xml) return false;
+        this.setXml(slidePart, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
     // ---- recolouring a shape ------------------------------------------------
     // The donor journey paints a hundred little figures per slide, two shapes
     // each, in the colour of the status that slide's year puts them in - or no
@@ -962,8 +1011,16 @@
 
         // The outline carries a fill of its own, so it comes out first and the
         // fills are stripped from what is left.
+        //
+        // The element name is captured, because the backreference that closes
+        // it has to refer to something: with a non-capturing group here, \1
+        // matched nothing, the closing-tag branch never fired, and only the
+        // self-closing <a:noFill/> was ever removed. A shape repainted from a
+        // solid colour kept its old <a:solidFill> sitting after the new one,
+        // so every figure drew in whatever it had been before - which on the
+        // board slide meant ten solid people under the words "8 of 10".
         body = body.replace(/<a:ln\b[^>]*(?:\/>|>[\s\S]*?<\/a:ln>)/, '');
-        body = body.replace(/<a:(?:solidFill|noFill|gradFill|pattFill|blipFill|grpFill)\b[^>]*(?:\/>|>[\s\S]*?<\/a:\1>)/g, '');
+        body = body.replace(/<a:(solidFill|noFill|gradFill|pattFill|blipFill|grpFill)\b[^>]*(?:\/>|>[\s\S]*?<\/a:\1>)/g, '');
 
         var fillXml = fill ? '<a:solidFill><a:srgbClr val="' + fill + '"/></a:solidFill>'
                            : '<a:noFill/>';

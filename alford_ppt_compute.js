@@ -1168,6 +1168,45 @@
                 }, 0));
             }
             ch.slide17 = { categories: labels, share: share, participation: part, total: total };
+
+            // Analytics 2.0's board slide: three cards each with a figure, a
+            // change against last year and a sparkline behind it, and one
+            // person drawn per board member.
+            //
+            // Six years of sparkline, or the whole dataset where that is
+            // shorter - a client with four years gets four points rather than
+            // two empty ones.
+            var span = Math.min(dataYears || 0, 6);
+            var byYear = { years: [], total: [], median: [], share: [] };
+            for (var sy = endYear - span + 1; sy <= endYear; sy++) {
+                var c2 = giving(sy);
+                byYear.years.push(fyLabel(sy));
+                byYear.total.push(safe(function () { return sumifs(c2, board, 'Yes'); }, 0));
+                byYear.median.push((function () {
+                    var m = median(filterValues(c2, [eq(board, 'Yes'), gt(c2, 0)]));
+                    return m === '' ? 0 : m;
+                })());
+                byYear.share.push(safe(function () {
+                    var t2 = sum(c2);
+                    if (!t2) throw 0;
+                    return sumifs(c2, board, 'Yes') / t2;
+                }, 0));
+            }
+            // The board's size is typed in rather than derived, because a
+            // board member who gave nothing is still a board member and the
+            // file only knows the ones who gave. Without it there is no
+            // denominator and no row of people to draw.
+            var gave = countifs(board, 'Yes', giving(endYear), '>0');
+            ch.board = {
+                years: byYear.years, total: byYear.total,
+                median: byYear.median, share: byYear.share,
+                size: size || 0,
+                // A file naming more board donors than the board has is the
+                // typed-in number being wrong, not the file; showing more
+                // people than the board holds would be worse than capping.
+                gave: size ? Math.min(gave, size) : gave,
+                participation: size ? Math.min(gave, size) / size : ''
+            };
         })();
 
         // Slides 18-20 - one event's revenue over ten years. Years before the data

@@ -233,6 +233,28 @@ if (added !== 29) {
     });
 }
 
+// --------------------------------------------- slide 26 sparkline scaling
+// The three cards' sparklines carry a fixed axis maximum, left behind by the
+// sample data they were drawn from: 108537, 10328.4 and 0.216. Those are one
+// organisation's numbers. A client giving a tenth of that gets five bars of
+// nothing, which is how the slide first came out - every bar flat on the
+// floor under a figure of $1,546.
+//
+// Dropping the maximum lets the axis size itself to whatever is plotted. The
+// minimum stays at zero, so the shape of a run of years is still honest
+// rather than exaggerated by a floating baseline. Slide 24's chart also fixes
+// a maximum, at 1, which is a percentage axis and is left alone.
+console.log('\nslide 26 - sparkline axis scaling');
+['chtTotal', 'chtMedian', 'chtPctTotal'].forEach(function (name) {
+    const p = part(26);
+    const cp = deck.chartPartFor(p, name);
+    if (!cp) return fail(`slide 26: ${name} has no chart`);
+    const xml = deck.xml(cp);
+    if (!/<c:max val="/.test(xml)) return fail(`slide 26: ${name} has no fixed maximum to drop`);
+    deck.setXml(cp, xml.replace(/<c:max val="[^"]*"\/>/g, ''));
+    did(`slide 26: ${name} axis maximum dropped, so it scales to the client`);
+});
+
 // ------------------------------------------------ slide 12 explainer text
 // The two boxes under the bars described a measure the deck does not use.
 // They said "divided by the number of gifts" and "when all gifts are ranked
