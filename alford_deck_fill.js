@@ -139,9 +139,16 @@
                 if (i === 1) return;
                 op(6, 'TPRYear' + i + 'Change', function (v) {
                     var s = pct(v['TPRYear' + i + 'Change'], 1);
+                    // No change to report - the year before it raised nothing,
+                    // so the sheet's (this-last)/last is #DIV/0!. Leave the
+                    // shape as the template has it rather than write a lone
+                    // "+". The macro got a VBA type mismatch off the error cell
+                    // and produced no deck at all, so there is nothing to match.
+                    if (s === '') return null;
                     return s.charAt(0) === '-' ? s : '+' + s;
                 }, null, function (v) {
-                    return pct(v['TPRYear' + i + 'Change'], 1).charAt(0) === '-' ? RED : GREEN;
+                    var s = pct(v['TPRYear' + i + 'Change'], 1);
+                    return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
                 });
             })(i);
         }
@@ -351,6 +358,14 @@
          ['OrganizationsChart', 'Organization']].forEach(function (d) {
             var r = num(v[d[1] + 'Retention']);
             if (r === null) return;
+            // Rounded to a whole percent, because that is what reaches the
+            // chart. The macro formats the rate for the label first -
+            // IndividualsRate = FormatPercent(rate, 0) - and then writes that
+            // same string into the chart cell, where Excel reads "44%" back as
+            // 0.44. So the ring is drawn from the rounded figure, and it agrees
+            // with the label printed beside it rather than sitting a fraction
+            // of a percent off it.
+            r = round(r * 100, 0) / 100;
             // No categories: the macro only wrote the value, and the two the
             // template names - Retention and Fill - are what the ring means.
             chart(14, d[0], { series: [{ values: [r, 1 - r] }] });
@@ -493,9 +508,8 @@
 
     // ---- shapes that come off a slide --------------------------------------
     // The macro hid these rather than deleting them, then slid the survivors
-    // along to close the gap. Hiding and deleting look the same in the file; the
-    // sliding does not, and is not done here - with a type missing, the remaining
-    // dials stay where the template puts them instead of re-centring.
+    // along to close the gap. The hiding is here; the sliding is in reflow(),
+    // which fill() calls straight after with the set that came off.
     function hiddenShapes(v) {
         var out = [];
         var c = v.charts;
@@ -570,6 +584,48 @@
         // #REF! in the workbook, which is why these three go together.
         if ((num(v.DataYears) || 0) < 6) out.push(13, 12, 11);
         if (opts && opts.maps === false) out.push(25, 24, 23, 22);
+        return out;
+    }
+
+    // ---- the pictures -------------------------------------------------------
+    // ReplaceImage, both of its arms. Given a file it swaps the picture in,
+    // keeping the top-left corner and the height; given no file it DELETES the
+    // picture. That second arm is easy to miss and costly: a client who sends
+    // no logo otherwise gets the template's own Alford svg on their title
+    // slide, looking like their mark failed to load. Confirmed against a deck
+    // the flow produced for such a client - slide 1 has four shapes where the
+    // template has five.
+    //
+    // The same goes for each of the four maps. Slides 22-25 are dropped
+    // wholesale when there are no maps at all, but a run where the maps
+    // succeeded and one of the four came back empty - no major donor with an
+    // address, say - keeps its slide, and that placeholder has to come off.
+    //
+    // Separate from fill() so the no-file arms can be tested without a client.
+    function imageOps(deck, parts, opts) {
+        opts = opts || {};
+        var out = { images: 0, logoRemoved: false, mapsRemoved: 0 };
+        function partFor(n) { return parts[n - 1] || null; }
+
+        if (partFor(1)) {
+            if (opts.logo && opts.logo.bytes) {
+                if (deck.replaceImage(partFor(1), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) out.images++;
+            } else if (deck.removeShape(partFor(1), 'ClientLogo')) {
+                out.logoRemoved = true;
+            }
+        }
+
+        var maps = opts.maps || {};
+        [[22, 'AllDonors', maps.all], [23, 'MajorDonors', maps.major],
+         [24, 'RegionalDonors', maps.regional], [25, 'LocalDonors', maps.local]]
+            .forEach(function (m) {
+                if (!partFor(m[0])) return;
+                if (m[2]) {
+                    if (deck.replaceImage(partFor(m[0]), m[1], m[2], 'png')) out.images++;
+                } else if (deck.removeShape(partFor(m[0]), m[1])) {
+                    out.mapsRemoved++;
+                }
+            });
         return out;
     }
 
@@ -650,15 +706,10 @@
         log.moved = reflow(deck, partFor(4), partFor(14), hidden);
 
         if (opts.images !== false) {
-            if (opts.logo && opts.logo.bytes
-                && deck.replaceImage(partFor(1), 'ClientLogo', opts.logo.bytes, opts.logo.ext)) log.images++;
-            var maps = opts.maps || {};
-            [[22, 'AllDonors', maps.all], [23, 'MajorDonors', maps.major],
-             [24, 'RegionalDonors', maps.regional], [25, 'LocalDonors', maps.local]]
-                .forEach(function (m) {
-                    if (!m[2]) return;
-                    if (deck.replaceImage(partFor(m[0]), m[1], m[2], 'png')) log.images++;
-                });
+            var img = imageOps(deck, parts, opts);
+            log.images += img.images;
+            if (img.logoRemoved) log.logoRemoved = true;
+            if (img.mapsRemoved) log.mapsRemoved = img.mapsRemoved;
         }
 
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
@@ -666,6 +717,6 @@
     }
 
     return { fill: fill, textOps: textOps, chartOps: chartOps, hiddenShapes: hiddenShapes,
-             slidesToDelete: slidesToDelete,
+             slidesToDelete: slidesToDelete, imageOps: imageOps,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
 }));

@@ -69,6 +69,22 @@
         return lines.join('\n');
     }
 
+    // Could the service place any of these donors at all? It reads the street,
+    // city, state and ZIP at columns 2 to 5, and needs a street, or a ZIP, or a
+    // city and state together. This asks the same question of the whole table.
+    function hasAnyAddress(table) {
+        if (!table || !table.rows) return false;
+        for (var i = 0; i < table.rows.length; i++) {
+            var r = table.rows[i];
+            var street = String(r[2] == null ? '' : r[2]).trim();
+            var city = String(r[3] == null ? '' : r[3]).trim();
+            var state = String(r[4] == null ? '' : r[4]).trim();
+            var zip = String(r[5] == null ? '' : r[5]).trim();
+            if (street || zip || (city && state)) return true;
+        }
+        return false;
+    }
+
     // ---- base64 ------------------------------------------------------------
     // atob in the browser, Buffer under Node, so the tests and the real run
     // decode the same response the same way.
@@ -113,6 +129,20 @@
 
         var donors = toCsv(result && result.allDonors);
         if (!donors) return Promise.reject(new Error('there are no donor addresses to map'));
+
+        // A client whose export carries no address columns at all reaches here
+        // with a full donor list and nothing to place any of them by. Asking
+        // anyway costs a round trip - fifty seconds on one real client, most of
+        // it waking the service - to be told what is already visible here, and
+        // the answer comes back as "No valid addresses found", which reads like
+        // the service broke rather than like the data having no addresses in
+        // it. The service reads columns 2 to 5 and needs a street, a ZIP, or a
+        // city and state; if not one donor has any of those, say so and stop.
+        if (!hasAnyAddress(result.allDonors)) {
+            return Promise.reject(new Error(
+                'none of the ' + result.allDonors.rows.length
+                + ' donors have an address, so there is nothing to map'));
+        }
         var major = toCsv(result && result.majorDonors);
 
         var body = { donors_csv: donors };
