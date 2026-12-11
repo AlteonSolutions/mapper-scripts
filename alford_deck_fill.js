@@ -91,7 +91,9 @@
     var CONSTITUENCY_ORDER = ['Individual', 'Family Foundation', 'Estate',
                               'Foundation', 'Corporation', 'Organization', 'Government'];
 
-    var PENDING = [27, 28, 29];
+    // Nothing left: every slide 2.0 redesigned is built. The list stays
+    // because the next deck revision will want it again.
+    var PENDING = [];
     function pending(slide) { return PENDING.indexOf(slide) >= 0; }
 
     // The same rule one level down, for a panel on a slide that is otherwise
@@ -525,13 +527,24 @@
             });
         }
 
-        // The event charts start at the first year with data, not at the first
-        // column, so an event that began midway does not drag a flat line behind it.
+        // Each event's five years, stacked into gift revenue and sponsorship.
+        //
+        // Matched by name, so an event with only one of the two keeps that
+        // one's colour and place in the stack rather than taking the first
+        // series' - the unmatched band is dropped, which is what the slide
+        // should show for an event that is all sponsorship or all gift.
+        //
+        // 1.0 trimmed leading empty years so a young event did not drag a flat
+        // line behind it. 2.0 shows the same five years as the rest of the
+        // deck instead, so two events can be read against each other.
+        var BAND = { gift: 'Gift Revenue', sponsorship: 'Sponsorships' };
         S.events.forEach(function (slide, i) {
-            var b = c['slide' + (18 + i)], from = firstFilled(b.values);
-            if (from < 0) return;
+            var b = c['slide' + (18 + i)];
+            if (!b || !b.bands || !b.bands.length) return;
             chart(slide, 'S' + (18 + i) + '_Chart', {
-                categories: b.categories.slice(from), series: [{ values: b.values.slice(from) }],
+                categories: b.categories,
+                byName: true,
+                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
                 fitLabels: true
             });
         });

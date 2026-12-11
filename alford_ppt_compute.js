@@ -1209,29 +1209,60 @@
             };
         })();
 
-        // Slides 18-20 - one event's revenue over ten years. Years before the data
-        // starts are blank, not zero, so the line begins where the history does.
+        // One event a slide, its revenue over the last five fiscal years split
+        // into gift revenue and sponsorship - the two the 2.0 chart stacks.
+        //
+        // Five years, the same five the constituency slides show, rather than
+        // the ten 1.0 plotted and then trimmed back to wherever the event
+        // started. Two events on neighbouring slides now cover the same span
+        // and can be read against each other.
+        //
+        // An event with no sponsorship revenue, or none that was mapped as
+        // such, gets a chart of gift revenue alone rather than a flat second
+        // band; the same the other way round, for an event that is entirely
+        // sponsorship.
         (function () {
             var ev = G.col('Event') || [];
-            // Plain years, not FY labels: the row the macro copies into this
-            // chart holds the year numbers themselves, so the axis reads 2022
-            // where the rest of the deck reads FY22.
-            var year = [];
-            for (var y = endYear - 9; y <= endYear; y++) year.push(y);
+            // A file mapped before the split existed has no such column. Its
+            // event revenue is all gift revenue rather than none of anything,
+            // so the chart still draws.
+            var hasKind = (G.columns || []).indexOf('Event Revenue Type') >= 0;
+            var kind = G.col('Event Revenue Type') || [];
+            var years = [];
+            for (var y = endYear - 4; y <= endYear; y++) years.push(y);
             for (var n = 1; n <= 3; n++) {
                 (function (n) {
                     var name = v['Event' + n + 'Name'] || '';
+                    function band(which) {
+                        return years.map(function (y) {
+                            if (y < startYear) return '';
+                            // An unnamed event matches nothing. Zeros rather
+                            // than blanks, because the slide is dropped later
+                            // on the empty name and a blank series would read
+                            // as an event that simply raised nothing.
+                            if (!name) return 0;
+                            if (!hasKind) return which === 'Gift' ? sumifs(giftAmt, giftFY, y, ev, name) : 0;
+                            return sumifs(giftAmt, giftFY, y, ev, name, kind, which);
+                        });
+                    }
+                    var gift = band('Gift'), sponsor = band('Sponsorship');
+                    var any = function (a) { return a.some(function (x) { return num(x); }); };
                     ch['slide' + (17 + n)] = {
                         name: name,
-                        categories: year,
-                        values: year.map(function (y) {
-                            if (y < startYear) return '';
-                            // An unnamed event matches nothing: the sheet's criteria
-                            // is an empty cell, which Excel reads as 0, so the series
-                            // is zeros rather than blanks and the slide is dropped
-                            // later on the empty name.
-                            if (!name) return 0;
-                            return sumifs(giftAmt, giftFY, y, ev, name);
+                        categories: years.map(fyLabel),
+                        gift: gift,
+                        sponsorship: sponsor,
+                        // What the slide can actually show. Both where both
+                        // exist; the one that does where only one does; and
+                        // gift alone for an event whose revenue was never
+                        // split, so an older mapping still charts.
+                        bands: (any(gift) || !any(sponsor)) ? (any(sponsor) ? ['gift', 'sponsorship'] : ['gift'])
+                                                           : ['sponsorship'],
+                        // Kept for the per-event figures beside the chart,
+                        // which are about the event as a whole.
+                        values: years.map(function (y, i) {
+                            if (gift[i] === '' && sponsor[i] === '') return '';
+                            return (num(gift[i]) || 0) + (num(sponsor[i]) || 0);
                         })
                     };
                 })(n);

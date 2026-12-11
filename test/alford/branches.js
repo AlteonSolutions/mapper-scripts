@@ -262,6 +262,49 @@ check('the four figures are not the same for both spotlights',
    spot.S21_MultipleGifts1 === spot.S21_MultipleGifts2,
    spot.S21_TotalRevenue1 === spot.S21_TotalRevenue2], [false, false, false, false]);
 
+// ------------------------------------------ event revenue, gift vs sponsorship
+// Each event spotlight stacks two bands. An event with only one of them shows
+// only that one, and keeps its own colour by being matched to the chart series
+// by name rather than by position.
+console.log('\nevent revenue bands');
+function eventBands(rows, opts) {
+  const gift = {
+    columns: ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift FY', 'Gift Month',
+              'Event', 'Spotlights', 'Gift Source', 'National Breakdown', 'Gift Type']
+      .concat((opts || {}).noKindColumn ? [] : ['Event Revenue Type']),
+    rows: rows.map((r, i) => ['C' + i, 45000, r[1], r[2], 7, r[0], '', 'Event', 'Individuals', 'Cash']
+      .concat((opts || {}).noKindColumn ? [] : [r[3]])),
+  };
+  const cons = {
+    columns: ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
+              'Board Member?', 'Deceased?', 'Street Address', 'City', 'State', 'Zip Code',
+              'First Gift Date FY', 'Total Giving', '2025', '2026'],
+    rows: rows.map((r, i) => ['C' + i, 'N' + i, 'Individual', '', '', '', '', '', '', '',
+                              2025, r[1], r[2] === 2025 ? r[1] : 0, r[2] === 2026 ? r[1] : 0]),
+  };
+  const v = compute(gift, cons, { fyStartMonth: 'July', threshold: 10000 });
+  return v.charts.slide18;
+}
+
+let b = eventBands([['Gala', 100, 2026, 'Gift'], ['Gala', 400, 2026, 'Sponsorship']]);
+check('both kinds -> both bands, in stack order', b.bands, ['gift', 'sponsorship']);
+check('each band holds its own money',
+  [b.gift[b.gift.length - 1], b.sponsorship[b.sponsorship.length - 1]], [100, 400]);
+
+b = eventBands([['Gala', 100, 2026, 'Gift']]);
+check('gift only -> one band', b.bands, ['gift']);
+
+b = eventBands([['Gala', 400, 2026, 'Sponsorship']]);
+check('sponsorship only -> the sponsorship band, not the first one', b.bands, ['sponsorship']);
+check('sponsorship only still carries its money', b.sponsorship[b.sponsorship.length - 1], 400);
+
+b = eventBands([['Gala', 100, 2026, '']], { noKindColumn: true });
+check('a file mapped before the split charts as gift revenue', b.bands, ['gift']);
+check('and keeps the money rather than losing it', b.gift[b.gift.length - 1], 100);
+
+check('five years of categories, the same five as the rest of the deck',
+  eventBands([['Gala', 100, 2026, 'Gift']]).categories.length, 5);
+
 // --------------------------------------------------------- images on the deck
 // ReplaceImage lines 2913-2918: no file for a picture means the picture is
 // deleted, not left showing whatever the template put there.

@@ -1091,12 +1091,24 @@
                 }
                 if (want === '') return tc;
                 // Empty cell: the run properties are sitting in endParaRPr.
-                var end = /<a:endParaRPr\b[\s\S]*?(?:\/>|<\/a:endParaRPr>)/.exec(tc);
+                //
+                // Matched as either a self-closing tag or a properly closed
+                // pair, never as "anything up to the next />". endParaRPr
+                // carries children - a fill, an effect list, a typeface - and
+                // the first of those is itself self-closing, so a lazy match
+                // stopped inside the element and the <a:rPr> built from it was
+                // never closed. The cell then held unbalanced XML and
+                // PowerPoint called the file damaged.
+                var end = /<a:endParaRPr\b[^>]*\/>|<a:endParaRPr\b[^>]*>[\s\S]*?<\/a:endParaRPr>/.exec(tc);
                 var rPr = end
                     ? end[0].replace(/^<a:endParaRPr/, '<a:rPr').replace(/<\/a:endParaRPr>$/, '</a:rPr>')
                     : '<a:rPr lang="en-US"/>';
                 written++;
-                return tc.replace(/<\/a:p>/, '<a:r>' + rPr + '<a:t>' + xmlEsc(want) + '</a:t></a:r></a:p>');
+                var runXml = '<a:r>' + rPr + '<a:t>' + xmlEsc(want) + '</a:t></a:r>';
+                // endParaRPr has to stay the last thing in its paragraph, so
+                // the run goes in front of it rather than at the end.
+                return end ? tc.replace(end[0], runXml + end[0])
+                           : tc.replace(/<\/a:p>/, runXml + '</a:p>');
             });
         });
         if (!written) return false;

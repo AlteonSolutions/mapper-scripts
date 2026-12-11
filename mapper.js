@@ -583,6 +583,8 @@
     var spotlightSkipped = false;
     var constituentTypes = [];
     var spotlightSourceData = [];
+    // An event's revenue is split two ways on the 2.0 deck's spotlight slides.
+    var EVENT_REVENUE_KINDS = ['Gift', 'Sponsorship'];
     var categories = [];
     var mappings = {};
     var spotlightMappings = {};
@@ -873,7 +875,7 @@
                 out.push(dead ? 'Yes' : '');
                 return out;
             });
-            var giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights', 'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown'];
+            var giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights', 'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown', 'Event Revenue Type'];
             // Gifts older than the reported window are dropped from the OUTPUT only. The template
             // can only ever show `years` (10 FY max), so pre-window rows are pure file weight - on a
             // real client that was 33,684 of 44,488 rows (76%), and GenerateGivingCircles copies the
@@ -893,7 +895,10 @@
                 var t2 = consTypeMap[g.cid];
                 var nat = _TYPE_MAP.hasOwnProperty(t2) ? _TYPE_MAP[t2] : 'Individuals';
                 var raw = giftRows[idx];
-                return [raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], gpy, month, fy2, dj2, fgd2Serial, nat];
+                // raw[6] is the kind of event revenue - gift or sponsorship -
+                // which only means anything where raw[4] names an event.
+                return [raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], gpy, month, fy2, dj2, fgd2Serial, nat,
+                        raw[4] ? (raw[6] || '') : ''];
             }).filter(function(row, idx) {
                 // map is 1:1 with G, so idx still indexes G here.
                 var _fy = G[idx].fy;
@@ -2054,7 +2059,18 @@
         if (currentIndex >= giftAppeals.length) { container.innerHTML = ''; document.getElementById('completionCard').style.display = 'block'; document.getElementById('spotlightMappingSection').style.display = 'none'; document.getElementById('constituentMappingSection').style.display = 'none'; document.querySelector('#mappingSection .progress-container').style.display = 'none'; document.querySelector('#mappingSection h2').style.display = 'none'; return; }
         var appeal = giftAppeals[currentIndex]; var cm = mappings[appeal] || null;
         var html = '<div class="mapping-card"><div class="appeal-label">Gift Appeal ' + (currentIndex+1) + ' of ' + giftAppeals.length + '</div><div class="appeal-name">' + appeal + '</div><div style="text-align:center;margin-bottom:15px;color:#666;font-weight:600;">Select an event:</div><div class="category-buttons">';
-        for (var i = 0; i < categories.length; i++) html += '<button class="category-btn" data-appeal="' + appeal + '" data-category="' + categories[i] + '" data-mapping-type="event">' + categories[i] + '</button>';
+        // Two buttons an event: its gift revenue and its sponsorship revenue,
+        // which the deck stacks separately. Keyed by the event's position
+        // rather than its name, so an event called "Gala - Gift" cannot be
+        // mistaken for one half of another.
+        for (var i = 0; i < categories.length; i++) {
+            for (var k = 0; k < EVENT_REVENUE_KINDS.length; k++) {
+                var kind = EVENT_REVENUE_KINDS[k];
+                html += '<button class="category-btn" data-appeal="' + appeal
+                     + '" data-category="e' + i + ':' + kind + '" data-mapping-type="event">'
+                     + categories[i] + ' \u00b7 ' + kind + '</button>';
+            }
+        }
         html += '<button class="category-btn non-event-btn" data-appeal="' + appeal + '" data-category="Skip" data-mapping-type="event">Skip</button></div>';
         html += '<div class="navigation-buttons"><button class="nav-btn" data-action="previous" data-mapping-type="event"' + (currentIndex === 0 ? ' disabled' : '') + '>← Previous</button><button class="nav-btn" id="nextBtn" data-action="next" data-mapping-type="event"' + (!cm ? ' disabled' : '') + ' style="display:none;">Next →</button></div></div>';
         container.innerHTML = html;
@@ -3394,7 +3410,20 @@
             }
         } else {
             if (!isSimpleFlow) {
-                for (var i = 0; i < gd.length; i++) { var raw = specialEventSkipped ? undefined : mappings[gd[i]['Gift Appeal']]; var ev = raw === 'Skip' ? '' : (raw !== undefined ? raw : ''); gd[i]['Event'] = ev; delete gd[i]['Gift Appeal']; }
+                // The appeal was mapped to one event and one kind of revenue
+                // within it. The event's name goes in Event, as it always has;
+                // the kind goes beside it, because the 2.0 deck stacks gift
+                // revenue and sponsorship separately and one column cannot say
+                // both.
+                for (var i = 0; i < gd.length; i++) {
+                    var raw = specialEventSkipped ? undefined : mappings[gd[i]['Gift Appeal']];
+                    var ev = '', kind = '';
+                    var m = (raw && raw !== 'Skip') ? /^e(\d+):(.+)$/.exec(raw) : null;
+                    if (m) { ev = categories[Number(m[1])] || ''; kind = ev ? m[2] : ''; }
+                    gd[i]['Event'] = ev;
+                    gd[i]['Event Revenue Type'] = kind;
+                    delete gd[i]['Gift Appeal'];
+                }
             }
             if (isCampaignCounsel && Object.keys(pledgeStatusMappings).length > 0) {
                 for (var sc = 0; sc < gd.length; sc++) { var origStat = (gd[sc]['Status'] || '').toString().trim(); var mappedStat = pledgeStatusMappings[origStat]; if (mappedStat !== undefined) gd[sc]['Status'] = mappedStat; }
@@ -3547,7 +3576,8 @@
             }
             try {
                 var _ucGiftRows = gd.map(function(r) {
-                    return [r['Constituent ID'], r['Gift Date'], r['Gift Amount'], r['Gift Type'], r['Event'] || '', r['Spotlights'] || ''];
+                    return [r['Constituent ID'], r['Gift Date'], r['Gift Amount'], r['Gift Type'],
+                            r['Event'] || '', r['Spotlights'] || '', r['Event Revenue Type'] || ''];
                 });
                 var _ucGiftIds = {};
                 for (var _uci = 0; _uci < _ucGiftRows.length; _uci++) { var _ucGid = String(_ucGiftRows[_uci][0] || '').trim(); if (_ucGid) _ucGiftIds[_ucGid] = true; }
