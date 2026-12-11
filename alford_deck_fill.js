@@ -559,6 +559,12 @@
                 // drawn across the top edge of the bar, cut in half. Lifted
                 // clear, the same as the constituency stacks.
                 liftLabels: true,
+                // The constituency stacks can need six lifted labels over one
+                // bar and set them at 7pt to fit. An event has at most one -
+                // the sponsorship sliver - on a chart drawn nearly twice as
+                // wide, where 7pt reads as a footnote beside an 11pt figure
+                // inside the bar.
+                liftedSize: 9,
                 // An event that did not run until FY24 keeps FY21-FY23 on the
                 // axis so it can be read against the other events, but "$0" on
                 // the axis beside a bar of no height says nothing - and with
@@ -1219,7 +1225,7 @@
                 // which is the only place that knows what order the series
                 // ended up in once they were matched by name.
                 var up = deck.liftSmallBarLabels(cp, deck.shapeBox(part, o.shape),
-                    { fontSize: sized || undefined });
+                    { fontSize: sized || undefined, liftedSize: o.data.liftedSize });
                 if (up) log.lifted = (log.lifted || 0) + up;
             }
             // After the lift, which clears the template's own point labels.
