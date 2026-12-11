@@ -9,11 +9,19 @@
         return;
     }
     window.__mapperLoaded = true;
-    // Bumped by hand on every push. It has to be a constant baked in at build
-    // time, not a new Date() at load - a runtime clock reads "now" whichever
-    // build is being served, so it cannot tell a fresh file from a cached one.
-    var MAPPER_BUILD   = '2026-11-05 18:21 UTC';
-    var MAPPER_VERSION = '11.5.2026 STANDALONE s35';
+    // Stamped by tools/stamp_version.js, which is run before pushing. It has
+    // to be a constant baked in at build time, not a new Date() at load - a
+    // runtime clock reads "now" whichever build is being served, so it cannot
+    // tell a fresh file from a cached one.
+    //
+    // It used to say "bumped by hand on every push", which in practice meant
+    // it sat unchanged across fifteen commits. A diagnostics panel that
+    // reports a month-old build for today's file is worse than one that
+    // reports nothing: it cost a round trip working out whether a missing
+    // line in a summary meant a bug or a cached script. The serial counts
+    // commits touching this file, so it moves on its own.
+    var MAPPER_BUILD   = '2026-12-11 19:34 UTC';
+    var MAPPER_VERSION = 'STANDALONE s289';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
