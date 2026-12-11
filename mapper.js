@@ -2058,8 +2058,15 @@
         var container = document.getElementById('mappingContainer');
         if (currentIndex >= giftAppeals.length) { container.innerHTML = ''; document.getElementById('completionCard').style.display = 'block'; document.getElementById('spotlightMappingSection').style.display = 'none'; document.getElementById('constituentMappingSection').style.display = 'none'; document.querySelector('#mappingSection .progress-container').style.display = 'none'; document.querySelector('#mappingSection h2').style.display = 'none'; return; }
         var appeal = giftAppeals[currentIndex]; var cm = mappings[appeal] || null;
-        var html = '<div class="mapping-card"><div class="appeal-label">Gift Appeal ' + (currentIndex+1) + ' of ' + giftAppeals.length + '</div><div class="appeal-name">' + appeal + '</div><div style="text-align:center;margin-bottom:15px;color:#666;font-weight:600;">Select an event:</div><div class="category-buttons">';
-        // On the 2.0 deck an event's revenue is stacked two ways, so each event
+        // With the revenue split there are two buttons an event, and a single
+        // row of six reads as six unrelated choices. Laid out as a grid
+        // instead - an event to a column, gift revenue above sponsorship - so
+        // the pairing is visible and the column headings do the explaining.
+        var split = CLOUD_DECK && categories.length > 0;
+        var html = '<div class="mapping-card"><div class="appeal-label">Gift Appeal ' + (currentIndex+1) + ' of ' + giftAppeals.length + '</div><div class="appeal-name">' + appeal + '</div><div style="text-align:center;margin-bottom:15px;color:#666;font-weight:600;">Select an event:</div>'
+            + '<div class="category-buttons' + (split ? ' event-grid' : '') + '"'
+            + (split ? ' style="grid-template-columns:repeat(' + categories.length + ',1fr);"' : '') + '>';
+        // An event's revenue is stacked two ways on the 2.0 deck, so each event
         // offers two buttons - its gift revenue and its sponsorship revenue -
         // keyed by the event's position rather than its name, so an event
         // somebody calls "Gala - Gift" cannot be read as one half of another.
@@ -2068,22 +2075,35 @@
         // event has always had: the split means nothing to a deck that does
         // not stack it, and it would be two more decisions per appeal for
         // every consultant on every client to no end.
-        for (var i = 0; i < categories.length; i++) {
-            if (!CLOUD_DECK) {
-                html += '<button class="category-btn" data-appeal="' + appeal
-                     + '" data-category="e' + i + ':" data-mapping-type="event">'
-                     + categories[i] + '</button>';
-                continue;
+        function eventBtn(i, kind, label) {
+            return '<button class="category-btn" data-appeal="' + appeal
+                 + '" data-category="e' + i + ':' + kind + '" data-mapping-type="event">'
+                 + label + '</button>';
+        }
+        if (!split) {
+            for (var i = 0; i < categories.length; i++) {
+                html += eventBtn(i, '', categories[i]);
             }
+        } else {
+            // Rows of a kind rather than pairs of an event, so the grid reads
+            // down the columns: every gift button on one line, every
+            // sponsorship button under it.
             for (var k = 0; k < EVENT_REVENUE_KINDS.length; k++) {
-                var kind = EVENT_REVENUE_KINDS[k];
-                html += '<button class="category-btn" data-appeal="' + appeal
-                     + '" data-category="e' + i + ':' + kind + '" data-mapping-type="event">'
-                     + categories[i] + ' \u00b7 ' + kind + '</button>';
+                for (var e = 0; e < categories.length; e++) {
+                    html += eventBtn(e, EVENT_REVENUE_KINDS[k],
+                        categories[e] + '<span class="btn-kind">' + EVENT_REVENUE_KINDS[k] + '</span>');
+                }
             }
         }
-        html += '<button class="category-btn non-event-btn" data-appeal="' + appeal + '" data-category="Skip" data-mapping-type="event">Skip</button></div>';
-        html += '<div class="navigation-buttons"><button class="nav-btn" data-action="previous" data-mapping-type="event"' + (currentIndex === 0 ? ' disabled' : '') + '>← Previous</button><button class="nav-btn" id="nextBtn" data-action="next" data-mapping-type="event"' + (!cm ? ' disabled' : '') + ' style="display:none;">Next →</button></div></div>';
+        var skipBtn = '<button class="category-btn non-event-btn" data-appeal="' + appeal + '" data-category="Skip" data-mapping-type="event">Skip</button>';
+        // In the grid, Skip belongs with the navigation rather than as a
+        // seventh cell: it is not one of the events, and a cell of its own
+        // would stretch the grid to carry it.
+        html += (split ? '' : skipBtn) + '</div>';
+        html += '<div class="navigation-buttons"><div class="nav-left">'
+             + '<button class="nav-btn" data-action="previous" data-mapping-type="event"' + (currentIndex === 0 ? ' disabled' : '') + '>← Previous</button>'
+             + (split ? skipBtn : '')
+             + '</div><button class="nav-btn" id="nextBtn" data-action="next" data-mapping-type="event"' + (!cm ? ' disabled' : '') + ' style="display:none;">Next →</button></div></div>';
         container.innerHTML = html;
         if (cm) { var btns = container.querySelectorAll('.category-btn'); for (var j = 0; j < btns.length; j++) { if (btns[j].getAttribute('data-category') === cm) { btns[j].style.background = themeColor; btns[j].style.color = 'white'; btns[j].style.borderColor = themeColor; } } }
         var nb = container.querySelector('#nextBtn'); if (nb && hasUsedPrevious && cm) nb.style.display = 'block';
@@ -2428,6 +2448,15 @@
         // read as a way out rather than as one of the answers - and on these steps it
         // is often the right answer.
         '#mapper-container .category-btn.non-event-btn{flex:0 0 auto;width:auto;padding:15px 30px;}',
+        // An event to a column, its two kinds of revenue one above the other.
+        '#mapper-container .category-buttons.event-grid{display:grid;gap:12px;flex-wrap:initial;}',
+        '#mapper-container .event-grid .category-btn{flex:initial;display:flex;flex-direction:column;',
+        '  align-items:center;justify-content:center;gap:2px;padding:12px 10px;line-height:1.25;}',
+        '#mapper-container .event-grid .btn-kind{font-weight:400;font-size:.85em;opacity:.75;}',
+        // Skip sits beside Previous there, so the two ways out of a card are
+        // together instead of one being a seventh event.
+        '#mapper-container .nav-left{display:flex;gap:10px;align-items:center;}',
+        '#mapper-container .nav-left .category-btn.non-event-btn{padding:12px 25px;}',
         '#mapper-container .category-btn:hover{background:var(--theme-color);color:#fff;transform:translateY(-2px);',
         '  box-shadow:0 4px 12px ' + themeColorShadow + ';}',
         '#mapper-container .category-btn:active{transform:translateY(0);}',
