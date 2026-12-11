@@ -119,6 +119,40 @@ check('spotlight casing folds too',
 check('two distinct spotlights',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'Founders'])[1], ['Legacy Circle', 'Founders']);
 
+// ------------------------------------------------------- slot order and slots
+// presentInOrder decides which names fill slides 18 to 20 and which fill the
+// two halves of slide 21, and in what order. The macro took the first three
+// distinct values out of the Event column in gift-row order, which is
+// arbitrary; the mapper knows the order its user typed them and passes it.
+console.log('\nslot order (presentInOrder)');
+const { presentInOrder } = require(path.join(ROOT, 'alford_ppt_compute'))._internals;
+const col = (...v) => v;
+
+check('no preference keeps gift-row order',
+  presentInOrder(col('Gala', 'Walk', 'Gala', 'Auction'), null, 3), ['Gala', 'Walk', 'Auction']);
+check('typed order wins over data order',
+  presentInOrder(col('Event 3', 'Event 2', 'Event 1'), ['Event 1', 'Event 2', 'Event 3'], 3),
+  ['Event 1', 'Event 2', 'Event 3']);
+check('a typed event with no gifts is dropped, not charted empty',
+  presentInOrder(col('Gala', 'Auction'), ['Gala', 'Golf', 'Auction'], 3), ['Gala', 'Auction']);
+check('a value nobody typed is dropped',
+  presentInOrder(col('Gala', 'Mystery', 'Auction'), ['Gala', 'Auction'], 3), ['Gala', 'Auction']);
+check('limit still applies after reordering',
+  presentInOrder(col('D', 'C', 'B', 'A'), ['A', 'B', 'C', 'D'], 3), ['A', 'B', 'C']);
+check('blank column -> nothing, so the slides go',
+  presentInOrder(col('', '  ', ''), ['Gala'], 3), []);
+check('an empty preference list falls back to data order',
+  presentInOrder(col('Gala', 'Walk'), [], 3), ['Gala', 'Walk']);
+check('blanks in the preference are ignored',
+  presentInOrder(col('Gala', 'Walk'), ['', 'Walk', '', 'Gala'], 3), ['Walk', 'Gala']);
+check('preference matches case-insensitively, data spelling kept',
+  presentInOrder(col('Spring Gala', 'Walk'), ['walk', 'SPRING GALA'], 3), ['Walk', 'Spring Gala']);
+check('case variants in the column are one name',
+  presentInOrder(col('Gala', 'GALA', 'Walk'), null, 3), ['Gala', 'Walk']);
+check('two spotlights honour their order',
+  presentInOrder(col('Season Ticket Holders', 'Tickets'), ['Tickets', 'Season Ticket Holders'], 2),
+  ['Tickets', 'Season Ticket Holders']);
+
 // ------------------------------------------------- the two donor spotlights
 // Slide 21 reports four figures per spotlight. On the sheet, rows 383 to 386
 // are a copy of 377 to 379 that was never repointed, so Spotlight 2's four all
