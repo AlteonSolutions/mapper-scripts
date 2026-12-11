@@ -356,34 +356,9 @@
         // The Setup sheet held these as three typed-in names. They are already in
         // the data: the mapper writes a name into Gift Data[Event] for every gift
         // it mapped to one, so the distinct values are the events. They are taken
-        // in the order they first appear, which is the order the reference run's
-        // Setup had them in. Pass eventNames to override.
-        // The first `limit` distinct names, in the order Gift Data lists them.
-        //
-        // Case-folded, because LoadEventData and LoadSpotlightData key their
-        // Scripting.Dictionary with CompareMode = 1 - vbTextCompare - so
-        // "Spring Gala", "Spring gala" and "SPRING GALA" are one event to the
-        // macro and would otherwise take all three slide-18-to-20 slots here,
-        // showing the same event three times and dropping the real second and
-        // third. CRM exports spell a name inconsistently all the time.
-        //
-        // The first spelling seen is the one kept and the one every later
-        // SUMIFS/COUNTIFS is given - which is right, because Excel matches
-        // criteria case-insensitively too, so the variants all aggregate under
-        // it. uniqueTagged already folds constituent IDs the same way.
-        function distinctIn(col, limit) {
-            var seen = Object.create(null), out = [];
-            for (var i = 0; i < (col || []).length && out.length < limit; i++) {
-                var v = String(col[i] === null || col[i] === undefined ? '' : col[i]).trim();
-                if (!v) continue;
-                var k = v.toLowerCase();
-                if (seen[k]) continue;
-                seen[k] = true; out.push(v);
-            }
-            return out;
-        }
-
-        var eventNames = params.eventNames ? params.eventNames.slice(0, 3) : distinctIn(gEvt, 3);
+        // Which names fill the three event slots and the two spotlight slots,
+        // and in which order. See presentInOrder at the foot of the module.
+        var eventNames = presentInOrder(gEvt, params.eventNames, 3);
         var eventIds = uniqueTagged(gEvt);
         var eventRows = eventIds.map(function (id) {
             var row = { 'Constituent ID': id };
@@ -402,7 +377,7 @@
         out._eventData = eventRows;
         function evCol(name) { return eventRows.map(function (r) { return r[name]; }); }
 
-        var spotNames = params.spotlightNames ? params.spotlightNames.slice(0, 2) : distinctIn(gSpot, 2);
+        var spotNames = presentInOrder(gSpot, params.spotlightNames, 2);
         var spotIds = uniqueTagged(gSpot);
         var spotRows = spotIds.map(function (id) {
             var row = { 'Constituent ID': id };
@@ -1067,8 +1042,55 @@
         return ladder.length - 1;
     }
 
+    // Which names fill the event or spotlight slots, and in which order.
+    //
+    // Only names that reached a gift are eligible. That is the rule
+    // LoadEventData worked by - it read the Event column and took the first
+    // three distinct values it found - and it is what makes slides 18 to 21
+    // drop when there is nothing to put on them. A name with no gift behind it
+    // would otherwise keep its slide and chart a flat zero.
+    //
+    // Case-folded, because LoadEventData and LoadSpotlightData key their
+    // Scripting.Dictionary with CompareMode = 1, vbTextCompare, so "Spring
+    // Gala" and "SPRING GALA" are one event to the macro. The first spelling
+    // seen is the one kept and the one every later SUMIFS is given, which is
+    // right: Excel matches criteria case-insensitively too, so the variants
+    // aggregate under it. uniqueTagged folds constituent IDs the same way.
+    //
+    // `preferred` sets the order. Without it the names come back in gift-row
+    // order, which is what the macro did and is arbitrary - on one test file
+    // the three events sat in the data as 3, 2, 1, so the deck led with the
+    // third. The mapper has the order its user typed them in and passes it, so
+    // slide 18 is the first event they entered. Preferred names the data does
+    // not have are dropped, not charted empty; names the data has that are not
+    // preferred are dropped too, because the mapper wrote that column from the
+    // same list and anything else is not a name the user chose.
+    function presentInOrder(col, preferred, limit) {
+        var seen = Object.create(null), found = [];
+        for (var i = 0; i < (col || []).length; i++) {
+            var v = String(col[i] === null || col[i] === undefined ? '' : col[i]).trim();
+            if (!v) continue;
+            var k = v.toLowerCase();
+            if (seen[k]) continue;
+            seen[k] = true; found.push(v);
+        }
+        if (!preferred || !preferred.length) return found.slice(0, limit);
+
+        var rank = Object.create(null);
+        for (var p = 0; p < preferred.length; p++) {
+            var pk = String(preferred[p] === null || preferred[p] === undefined ? '' : preferred[p])
+                .trim().toLowerCase();
+            if (pk && rank[pk] === undefined) rank[pk] = p;
+        }
+        return found
+            .filter(function (v) { return rank[v.toLowerCase()] !== undefined; })
+            .sort(function (a, b) { return rank[a.toLowerCase()] - rank[b.toLowerCase()]; })
+            .slice(0, limit);
+    }
+
     return { compute: compute, computeCharts: computeCharts, Table: Table,
              _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
                            giftLevels: GIFT_LEVELS, levelsFor: levelsFor,
-                           thresholdLevelIndex: thresholdLevelIndex } };
+                           thresholdLevelIndex: thresholdLevelIndex,
+                           presentInOrder: presentInOrder } };
 }));

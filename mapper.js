@@ -3314,6 +3314,20 @@
                     returnContact: opts.returnContact,
                     returnEmail: opts.returnEmail,
                     boardMemberNumber: opts.boardMemberNumber,
+                    // The order the events were typed in, so slide 18 reports
+                    // the first one entered. Without this the compute falls
+                    // back to gift-row order, as LoadEventData did off the raw
+                    // appeals - on one test file the three sat in the data as
+                    // 3, 2, 1 and the deck led with the third. Names with no
+                    // gift behind them are still dropped and still take their
+                    // slide with them; that filtering is the compute's.
+                    //
+                    // Only for the flows that rewrote the Event column from
+                    // this list in the first place. The simple flows leave the
+                    // client's own values in it, so the names there are not
+                    // ours to put in an order.
+                    eventNames: (!isSimpleFlow && categories.length)
+                        ? categories.slice() : null,
                     logo: logo,
                     maps: mapsCfg
                 }, function (what) { MapperDiag.step('Pilot build', what); });
