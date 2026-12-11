@@ -500,6 +500,30 @@
         // them. The values stay in the elements they were written to, because
         // a series' colour travels with its element: moving the values instead
         // would hand each year the colour of a different one.
+        // Markers on the ends of a line and nowhere else.
+        //
+        // A sparkline with a dot on every year reads as six readings; with one
+        // at each end it reads as a span, which is what these cards are for.
+        // It cannot be set in the template because the template does not know
+        // how many years a client has - the last point is wherever their data
+        // stops.
+        //
+        // The series keeps its marker definition, moved onto two per-point
+        // overrides, and its own symbol is switched off. Order inside c:ser is
+        // fixed by the schema: marker, then dPt, then dLbls.
+        if (data.markersFirstLast && series.length && series[0] && series[0].values) {
+            var lastPoint = series[0].values.length - 1;
+            xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/, function (ser) {
+                var mk = /<c:marker>[\s\S]*?<\/c:marker>/.exec(ser);
+                if (!mk || lastPoint < 1) return ser;
+                var pts = [0, lastPoint].map(function (i) {
+                    return '<c:dPt><c:idx val="' + i + '"/>' + mk[0] + '<c:bubble3D val="0"/></c:dPt>';
+                }).join('');
+                var off = mk[0].replace(/<c:symbol val="[^"]*"\/>/, '<c:symbol val="none"/>');
+                return ser.replace(mk[0], off + pts);
+            });
+        }
+
         // A per-point format pinned to the last column of the sample data -
         // the board slide picks out this year's bar in a darker green. The
         // point it names is the sample's last, not the client's: a client
@@ -675,10 +699,12 @@
              + '<c:separator> </c:separator></c:dLbl>';
     }
 
-    // seriesValues: one array per bar series, in the order the chart has them,
-    // bottom of the stack first - which is the order setChartData left behind.
-    Deck.prototype.liftSmallBarLabels = function (chartPart, frame, seriesValues, opts) {
+    // Lift the labels of segments too short to hold them, out above the stack.
+    //
+    // The values come from the chart, not from the caller - see below.
+    Deck.prototype.liftSmallBarLabels = function (chartPart, frame, opts) {
         opts = opts || {};
+        var seriesValues;
         var xml = this.xml(chartPart);
         if (xml === null || !frame) return 0;
         var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
@@ -697,6 +723,27 @@
             var n = typeof v === 'number' ? v : parseFloat(String(v));
             return isFinite(n) ? n : null;
         };
+
+        // The values are read back out of the chart rather than taken from the
+        // caller, because only the chart knows what order its series ended up
+        // in. Matching series by name leaves them in the template's order,
+        // which is not the order the figures were computed in - on the
+        // institutional slide that put one constituency's money against
+        // another's bar, and the labels were lifted or left alone according to
+        // a segment that was not theirs. setChartData has already written
+        // every number here; this just asks what it wrote.
+        var seriesXml = [];
+        bar[0].replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) { seriesXml.push(ser); return ser; });
+        seriesValues = seriesXml.map(function (ser) {
+            var block = /<c:val>[\s\S]*?<\/c:val>/.exec(ser);
+            if (!block) return [];
+            var count = /<c:ptCount val="(\d+)"\/>/.exec(block[0]);
+            var out = new Array(count ? Number(count[1]) : 0);
+            var pt = /<c:pt idx="(\d+)"[^>]*><c:v>([^<]*)<\/c:v>/g, m;
+            while ((m = pt.exec(block[0]))) out[Number(m[1])] = num(m[2]);
+            return out;
+        });
+
         var cats = 0;
         seriesValues.forEach(function (s) { cats = Math.max(cats, (s || []).length); });
         if (!cats) return 0;
@@ -759,10 +806,20 @@
             bi++;
             var mine = moves[bi];
             if (!mine || !Object.keys(mine).length) return ser;
-            var add = Object.keys(mine).sort(function (a, b) { return a - b; })
-                .map(function (ci) { return dLblXml(ci, 0, mine[ci], liftedPt); }).join('');
-            if (/<c:dLbls>/.test(ser)) return ser.replace('<c:dLbls>', '<c:dLbls>' + add);
-            return ser;
+            if (!/<c:dLbls>/.test(ser)) return ser;
+            // One label per point. The template already defines a dLbl for
+            // every point of some series, and adding another for the same
+            // index left two definitions of one label - different size,
+            // different position - with nothing to say which wins. The
+            // existing one is replaced where there is one.
+            var out = ser;
+            Object.keys(mine).sort(function (a, b) { return a - b; }).forEach(function (ci) {
+                var made = dLblXml(ci, 0, mine[ci], liftedPt);
+                var existing = new RegExp('<c:dLbl><c:idx val="' + ci + '"\\/>[\\s\\S]*?<\\/c:dLbl>');
+                if (existing.test(out)) out = out.replace(existing, made);
+                else out = out.replace('<c:dLbls>', '<c:dLbls>' + made);
+            });
+            return out;
         });
 
         // HasLeaderLines = False. Without it PowerPoint draws a line from each

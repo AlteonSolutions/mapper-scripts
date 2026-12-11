@@ -316,6 +316,90 @@ tokenizeRun(4, 'Net Donor Loss', 2, '98', 'AAA');
                 + (s[0] === 2 ? ' ' : ''));
     });
 
+// ------------------------------------------- hand-placed chart data labels
+// On the stacked charts the designer nudged individual labels into place by
+// hand - Government has a manual offset on four of its five years on the
+// institutional slide. Those offsets were measured against the sample
+// client's numbers. A real client's bars are different heights, so the nudge
+// that cleared a sliver there drops a label into the middle of a tall band
+// here, and the slide reads as though the labels were scattered.
+//
+// Cleared, so every label starts where the chart puts it and only the
+// automation moves one - which it does for exactly the segments too short to
+// hold their own label, and for no others.
+//
+// Only the charts whose labels the fill manages. Everything else keeps the
+// placement it was drawn with.
+console.log('\nhand-placed data labels');
+[[7, 'RevenuebyConstituency'], [8, 'RevenuebyConstituency'], [9, 'RevenuebyConstituency'],
+ [27, 'S18_Chart'], [28, 'S19_Chart'], [29, 'S20_Chart']].forEach(function (pair) {
+    const cp = deck.chartPartFor(part(pair[0]), pair[1]);
+    if (!cp) return fail(`slide ${pair[0]}: ${pair[1]} has no chart`);
+    const xml = deck.xml(cp);
+    let cleared = 0;
+    const cut = xml.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, function (lbl) {
+        const out = lbl.replace(/<c:layout>[\s\S]*?<\/c:layout>/, '<c:layout/>');
+        if (out !== lbl) cleared++;
+        return out;
+    });
+    if (cleared) deck.setXml(cp, cut);
+    did(`slide ${pair[0]}: ${cleared} hand-placed label${cleared === 1 ? '' : 's'} reset on ${pair[1]}`);
+});
+
+// ----------------------------------------------------- notes and comments
+// The designed deck carries the conversation that produced it: twenty-five
+// speaker-notes pages and two comments, among them "Duplicative slide with no
+// outlier" and "Add a map for MGT Portfolio analysis". None of that is for a
+// client, and a notes page travels with the file whether or not anybody opens
+// the notes pane.
+//
+// Taken out here rather than in PowerPoint, so a later revision of the
+// designed deck cannot reintroduce them by being saved with the notes still
+// in it. collectGarbage drops the parts once nothing points at them.
+console.log('\nnotes and comments');
+(function () {
+    let notes = 0, comments = 0;
+
+    deck.slideParts().forEach(function (p) {
+        // A comment thread is anchored in the slide body as well as named in
+        // its relationships - <p188:commentRel r:id="..."/> inside the
+        // slide's extension list. Dropping only the relationship leaves the
+        // slide pointing at an id that no longer exists, which is a broken
+        // package rather than a tidy one.
+        const body = deck.xml(p);
+        if (body !== null) {
+            const cleaned = body.replace(
+                /<p:ext uri="\{6950BFC3-D8DA-4A85-94F7-54DA5524770B\}">[\s\S]*?<\/p:ext>/g, '')
+                .replace(/<p:extLst><\/p:extLst>/g, '');
+            if (cleaned !== body) deck.setXml(p, cleaned);
+        }
+
+        const relsPart = 'ppt/slides/_rels/' + p.split('/').pop() + '.rels';
+        const rels = deck.xml(relsPart);
+        if (rels === null) return;
+        // A slide reaches its notes page, and its comments, through its own
+        // relationships; cutting those is what orphans the parts.
+        const cut = rels.replace(
+            /<Relationship\b[^>]*Type="[^"]*\/(?:notesSlide|comments|modernComments)"[^>]*\/>/g,
+            function (m) {
+                if (/notesSlide/.test(m)) notes++; else comments++;
+                return '';
+            });
+        if (cut !== rels) deck.setXml(relsPart, cut);
+    });
+
+    // The presentation itself names the comment authors.
+    const presRels = 'ppt/_rels/presentation.xml.rels';
+    const pr = deck.xml(presRels);
+    if (pr !== null) {
+        const cut = pr.replace(
+            /<Relationship\b[^>]*Type="[^"]*\/(?:commentAuthors|authors)"[^>]*\/>/g, '');
+        if (cut !== pr) deck.setXml(presRels, cut);
+    }
+
+    did(`${notes} notes pages and ${comments} comment threads detached`);
+})();
+
 // ------------------------------------------------------------------ check
 // Nothing we fill may carry a name twice. Slides past the last automated one
 // are the static closing slides - Key Findings, Takeaways, Thank You - and are

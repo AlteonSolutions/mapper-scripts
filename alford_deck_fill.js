@@ -446,13 +446,16 @@
             chart(p[0], 'Distribution by Gift Level', giftLevelBlock(p[1], c.slide8.years));
         });
 
-        // The trend chart's template carries two series over the same numbers, a
-        // filled area and a line. SetSourceData narrowed the chart to the line
-        // alone, so the area series is dropped here rather than left showing the
-        // template's placeholder values behind the real ones.
+        // One series. 1.0's chart carried two over the same numbers - a filled
+        // area and a line - and the first was dropped, which is what
+        // SetSourceData did. The 2.0 chart has only the line, so dropping the
+        // first dropped the only one there was and the slide came out with no
+        // chart at all. Written by name so it cannot happen again whichever
+        // way the chart is next rebuilt.
         chart(S.retention, 'RetentionRateTrend', {
             categories: c.slide14.categories,
-            series: [null, { values: c.slide14.values }]
+            byName: true,
+            series: [{ name: 'Line', values: c.slide14.values }]
         });
         // The five donut charts are each a single percentage against its remainder,
         // so the ring reads as a share of the whole.
@@ -520,10 +523,15 @@
         // six years, or the whole dataset where that is shorter. The figures,
         // the change against last year and the row of people are boardOps.
         if (c.board) {
-            [['chtTotal', c.board.total], ['chtMedian', c.board.median],
-             ['chtPctTotal', c.board.share]].forEach(function (p) {
-                chart(S.board, p[0], { categories: c.board.years, series: [{ values: p[1] }],
-                    highlightLast: true });
+            // The bar card picks out this year's column; the two line cards
+            // mark the ends of their run and leave the years between plain.
+            [['chtTotal', c.board.total, 'bar'], ['chtMedian', c.board.median, 'line'],
+             ['chtPctTotal', c.board.share, 'line']].forEach(function (p) {
+                chart(S.board, p[0], {
+                    categories: c.board.years, series: [{ values: p[1] }],
+                    highlightLast: p[2] === 'bar',
+                    markersFirstLast: p[2] === 'line'
+                });
             });
         }
 
@@ -545,7 +553,12 @@
                 categories: b.categories,
                 byName: true,
                 series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
-                fitLabels: true
+                fitLabels: true,
+                // Sponsorship beside gift revenue is often a sliver - a few
+                // hundred against tens of thousands - and its label was being
+                // drawn across the top edge of the bar, cut in half. Lifted
+                // clear, the same as the constituency stacks.
+                liftLabels: true
             });
         });
         (function () {
@@ -1131,6 +1144,13 @@
             ['Distribution by Gift Level', 'Legend'].forEach(function (name) {
                 [S.giftLevelMajor, S.giftLevelBelow].forEach(function (n) {
                     if (!partFor(n) || pending(n)) return;
+                    // Only where the slide has none of its own. In 1.0 these
+                    // two were bare but for a title and the macro pasted the
+                    // chart across from the first; the 2.0 template draws all
+                    // three, so copying put a second chart on top of the one
+                    // already there - two charts, two legends, two sets of
+                    // year labels, each drawn over the other.
+                    if (deck.findShapes(partFor(n), name).length) return;
                     if (deck.copyShape(partFor(S.giftLevelAll), partFor(n), name)) log.copied = (log.copied || 0) + 1;
                     else log.missing.push(n + ':' + name + ' (copy)');
                 });
@@ -1156,8 +1176,10 @@
                 if (sized) log.sized = (log.sized || 0) + 1;
             }
             if (o.data.liftLabels) {
+                // No values passed: it reads them back out of the chart,
+                // which is the only place that knows what order the series
+                // ended up in once they were matched by name.
                 var up = deck.liftSmallBarLabels(cp, deck.shapeBox(part, o.shape),
-                    live.map(function (s) { return s.values; }),
                     { fontSize: sized || undefined });
                 if (up) log.lifted = (log.lifted || 0) + up;
             }
