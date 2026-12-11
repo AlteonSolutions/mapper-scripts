@@ -172,7 +172,8 @@
 
     // ---- the values --------------------------------------------------------
     // params: { fyStartMonth, threshold, clientName, returnContact, returnEmail,
-    //           boardMemberNumber, eventNames: [], spotlightNames: [] }
+    //           boardMemberNumber, fundraisingExpenses, relationshipManagers,
+    //           eventNames: [], spotlightNames: [] }
     function compute(giftTable, consTable, params) {
         var G = giftTable instanceof Table ? giftTable : new Table(giftTable.columns, giftTable.rows);
         var C = consTable instanceof Table ? consTable : new Table(consTable.columns, consTable.rows);
@@ -318,6 +319,104 @@
         var gCid = G.col('Constituent ID') || [], gFy = G.col('Gift FY') || [],
             gAmt = G.col('Gift Amount') || [], gEvt = G.col('Event') || [],
             gSpot = G.col('Spotlights') || [];
+
+        // ---- Beyond the Totals (slide 4, third column) --------------------
+        // Five figures the deck draws only where the client can actually
+        // supply them. Each is null when its input is missing, and the fill
+        // takes a null metric off the slide rather than printing a guess.
+        (function () {
+            var ltg = C.col('Lifetime Giving') || [];
+            var mgr = C.col('Relationship Manager') || [];
+            var cIds = C.col('Constituent ID') || [];
+
+            // Fundraising expenses over what the year raised. The client's
+            // figure; nothing in the gift data can stand in for it.
+            out.BTTCostToRaiseDollar = safe(function () {
+                var spend = num(params.fundraisingExpenses);
+                var raised = num(out.LYTotalRaised);
+                if (spend === null || !raised) throw 0;
+                return spend / raised;
+            });
+
+            // The median of each donor's lifetime giving. Lifetime means the
+            // client's whole database, which can reach back decades further
+            // than the ten years this analysis covers - so their own figure is
+            // used where they gave one, and the total of the gifts in this
+            // file stands in donor by donor where they did not.
+            out.BTTMedianLifetimeValue = safe(function () {
+                var v = [];
+                for (var i = 0; i < total.length; i++) {
+                    var own = num(ltg[i]);
+                    var x = own === null ? num(total[i]) : own;
+                    if (x !== null && x > 0) v.push(x);
+                }
+                if (!v.length) throw 0;
+                v.sort(function (a, b) { return a - b; });
+                var n = v.length, h = n >> 1;
+                return n % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
+            });
+
+            // Share of the year's gifts that came from a donor who also gave
+            // the year before. Not a monthly-giving plan, despite the label:
+            // the metric is how much of the year's activity came from the
+            // people the organisation had already kept.
+            out.BTTRecurringGiftPct = safe(function () {
+                var retained = {};
+                for (var i = 0; i < lastRet.length; i++) {
+                    if (/^Retained/.test(String(lastRet[i] || ''))) retained[String(cIds[i])] = true;
+                }
+                var seen = 0, from = 0;
+                for (var r = 0; r < gCid.length; r++) {
+                    if (num(gFy[r]) !== endYear) continue;
+                    seen++;
+                    if (retained[String(gCid[r])]) from++;
+                }
+                if (!seen) throw 0;
+                return from / seen;
+            });
+
+            // How many people carry a portfolio. The intake figure where it
+            // was given; failing that, the number of distinct names in the
+            // Relationship Manager column - which only answers when the client
+            // put names there rather than a flag, so one distinct value is
+            // read as a flag and left alone.
+            out.BTTRelationshipManagers = safe(function () {
+                var given = num(params.relationshipManagers);
+                if (given !== null && given > 0) return given;
+                var distinct = {}, n = 0;
+                for (var i = 0; i < mgr.length; i++) {
+                    var k = String(mgr[i] === null || mgr[i] === undefined ? '' : mgr[i]).trim();
+                    if (!k || distinct[k]) continue;
+                    distinct[k] = true; n++;
+                }
+                if (n < 2) throw 0;
+                return n;
+            });
+
+            // Any entry at all means the donor sits in somebody's portfolio -
+            // a name, a "Yes", a code - because which of those a database
+            // exports is its own business. A column with nothing in it is a
+            // client who does not track portfolios, and that is what takes
+            // this metric and the one above off the slide.
+            out.BTTPortfolioTracked = safe(function () {
+                for (var i = 0; i < mgr.length; i++) {
+                    if (String(mgr[i] === null || mgr[i] === undefined ? '' : mgr[i]).trim()) return true;
+                }
+                return false;
+            });
+            out.BTTDonorsInPortfolio = safe(function () {
+                if (out.BTTPortfolioTracked !== true) throw 0;
+                var held = 0, donors = 0;
+                for (var i = 0; i < total.length; i++) {
+                    var t = num(total[i]);
+                    if (t === null || !(t > 0)) continue;
+                    donors++;
+                    if (String(mgr[i] === null || mgr[i] === undefined ? '' : mgr[i]).trim()) held++;
+                }
+                if (!donors) throw 0;
+                return held / donors;
+            });
+        })();
 
         // Sum a gift column for one constituent in one FY, optionally restricted to
         // (or excluded from) a named Event or Spotlight - the SUMIFS the sheet ran

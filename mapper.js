@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-11 20:36 UTC';
-    var MAPPER_VERSION = 'STANDALONE s330';
+    var MAPPER_BUILD   = '2026-12-11 22:05 UTC';
+    var MAPPER_VERSION = 'STANDALONE s331';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -806,6 +806,12 @@
             var consCols = ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date', 'Board Member?', 'Street Address', 'City', 'State', 'Zip Code', 'First Gift Date FY', 'Total Giving'];
             for (var yi = 0; yi < years.length; yi++) { consCols.push(String(years[yi])); if (yi > 0) consCols.push(years[yi] + ' Retention', years[yi] + ' Lift/Loss'); }
             consCols.push('Consecutive Year Donor', 'Donor Journey Donor', 'Renewals', 'Major Gift Prospect', 'Lapsed Major Donors', 'Mid-Level Giving Prospect', 'Planned Giving Prospect', 'Deceased?');
+            // Last, so every index counted forward from column A still lands where
+            // it did. Both pass through in the client's own words: Lifetime Giving
+            // may reach back further than the window this file covers, which is why
+            // it is worth asking for, and Relationship Manager is a name, a "Yes" or
+            // a code - only blank-or-not is ever read.
+            consCols.push('Lifetime Giving', 'Relationship Manager');
             // Drop constituents absent from Gift Data. Ports the DeleteExtraConstituents
             // macro's =COUNTIF('Gift Data'!$A:$A,A2)=0 -> delete rule. That macro ran on the
             // data file *after* this script produced it, so the gift-side aggregates above
@@ -881,6 +887,7 @@
                 // Reported as Yes or blank rather than echoing the cell, so it matches
                 // every other flag here and says plainly why a row carries none.
                 out.push(dead ? 'Yes' : '');
+                out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
                 return out;
             });
             var giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights', 'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown', 'Event Revenue Type'];
@@ -1448,6 +1455,8 @@
                 var fyMonth     = (document.getElementById('mapper-fy-start-month')          || {}).value || '';
                 var threshold   = thresholdValue();
                 var boardMembers = (document.getElementById('mapper-board-members')          || {}).value || '';
+                var expenses    = moneyValue('mapper-fundraising-expenses');
+                var relManagers = (document.getElementById('mapper-relationship-managers')   || {}).value || '';
 
                 // These come from the panel at the top of the page, not from anything
                 // on this card - so name what is missing and point back up there.
@@ -1554,6 +1563,8 @@
                             fyStartMonth: fyMonth,
                             threshold: threshold,
                             boardMemberNumber: boardMembers ? Number(boardMembers) : '',
+                            fundraisingExpenses: isNaN(expenses) ? '' : expenses,
+                            relationshipManagers: relManagers ? Number(relManagers) : '',
                             logoFile: logoFile
                         });
                     }
@@ -1574,6 +1585,8 @@
                                 'Fiscal Year Start Month': fyMonth,
                                 'Major Giving Threshold':  threshold,
                                 '# of Board Members':      boardMembers || '',
+                                'Fundraising Expenses':    isNaN(expenses) ? '' : expenses,
+                                '# of Relationship Managers': relManagers || '',
                                 'Industry Type':           selectedIndustryType || '',
                                 form_source:               formSource,
                                 analysis_type:             analysisType,
@@ -3009,6 +3022,18 @@
             +     '<input id="mapper-major-giving-threshold" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
             + '</div>'
+            // Both optional, and both drive one figure in Beyond the Totals on
+            // slide 4. Left empty, that figure is taken off the slide rather
+            // than estimated - the client knows what they spent and how many
+            // managers they have, and we do not.
+            + '<div class="mp-row2">'
+            +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
+            +     '<div class="mp-holder"><span class="mp-affix">$</span>'
+            +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
+            +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
+            +   '<div class="mp-f"><label for="mapper-relationship-managers"># of Relationship Managers</label>'
+            +     '<input id="mapper-relationship-managers" type="number" min="0" placeholder="Enter Number"></div>'
+            + '</div>'
             + '<div class="mp-sec">File Uploads</div>'
             + '<div class="mp-f"><label for="mapper-logo">Client Logo File Upload</label>'
             +   '<input id="mapper-logo" type="file" accept="image/png,image/jpeg,image/jpg,image/svg+xml">'
@@ -3038,8 +3063,10 @@
     // through here: parseFloat('1,000') is 1, and a threshold of 1 would mark
     // very nearly every donor in the file a major donor without anything looking
     // wrong. Returns NaN when the box is empty or holds no digits.
-    function thresholdValue() {
-        var el = document.getElementById('mapper-major-giving-threshold');
+    function thresholdValue() { return moneyValue('mapper-major-giving-threshold'); }
+
+    function moneyValue(id) {
+        var el = document.getElementById(id);
         if (!el) return NaN;
         var digits = String(el.value || '').replace(/[^0-9.]/g, '');
         if (!digits) return NaN;
@@ -3051,7 +3078,12 @@
     // then put it back after that many digits - it stays put on an edit in the
     // middle and rides along when a comma appears to its left.
     function wireThresholdField() {
-        var el = document.getElementById('mapper-major-giving-threshold');
+        wireMoneyField('mapper-major-giving-threshold');
+        wireMoneyField('mapper-fundraising-expenses');
+    }
+
+    function wireMoneyField(id) {
+        var el = document.getElementById(id);
         if (!el) return;
 
         function group(whole) {
@@ -3384,6 +3416,8 @@
                     returnContact: opts.returnContact,
                     returnEmail: opts.returnEmail,
                     boardMemberNumber: opts.boardMemberNumber,
+                    fundraisingExpenses: opts.fundraisingExpenses,
+                    relationshipManagers: opts.relationshipManagers,
                     // The order the events were typed in, so slide 18 reports
                     // the first one entered. Without this the compute falls
                     // back to gift-row order, as LoadEventData did off the raw
@@ -3659,7 +3693,13 @@
                         // last, and including not at all. The compute reads only the first
                         // nine into the output sheet, so carrying it here suppresses the
                         // prospect flags without adding a column the macro is not expecting.
-                        r['Deceased?'] || r['Deceased'] || ''];
+                        r['Deceased?'] || r['Deceased'] || '',
+                        // Eleventh and twelfth, read by header name like the ten
+                        // before them, so a file that predates these columns simply
+                        // carries blanks and every metric that needs them stays off
+                        // the deck rather than being guessed at.
+                        r['Lifetime Giving'] || r['Lifetime Giving Total'] || r['Lifetime Value'] || '',
+                        r['Relationship Manager'] || r['Portfolio'] || r['In Portfolio?'] || ''];
                 });
                 // The compute keeps one row per Constituent ID. Say so when that
                 // actually removed something, because a file with a row per

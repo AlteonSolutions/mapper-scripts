@@ -363,6 +363,86 @@ if (!fs.existsSync(TEMPLATE)) {
 
   r = imagePass({ logo: { bytes: PNG, ext: 'png' }, maps: {} });
   check('maps object empty -> all four placeholders deleted', r.maps, [false, false, false, false]);
+
+  // ------------------------------------------- Beyond the Totals (slide 4)
+  // Each of the five is drawn only where the client supplied what it needs.
+  // The designer's note - "if Clients don't track Portfolios or Moves
+  // Management, automatically delete the last two" - needs no rule of its own:
+  // a client who tracks neither leaves both fields empty.
+  console.log('\nBeyond the Totals (slide 4)');
+  const BTT = Fill.beyondTheTotalsMetrics;
+
+  function bttPass(values) {
+    const deck = new Deck(new Uint8Array(bytes));
+    const parts = deck.slideParts();
+    const part = parts[SL.takeaways - 1];
+    const was = BTT.map(m => {
+      const g = deck.groupContaining(part, m.shape);
+      return g ? deck.shapeBox(part, g).y : null;
+    });
+    const log = Fill.beyondTheTotals(deck, part, values);
+    const now = BTT.map(m => {
+      const g = deck.groupContaining(part, m.shape);
+      return g ? deck.shapeBox(part, g).y : null;
+    });
+    return {
+      log: log,
+      shown: BTT.map(m => has(deck, parts, SL.takeaways, m.shape)),
+      labels: BTT.map(m => has(deck, parts, SL.takeaways, m.label)),
+      text: BTT.map(m => deck.shapeText(part, m.shape)),
+      frame: Fill.bttFrame.map(n => has(deck, parts, SL.takeaways, n)),
+      // Is what is left centred on the column the five used to fill?
+      centred: (function () {
+        const live = now.filter(y => y !== null);
+        if (!live.length || was.some(y => y === null)) return null;
+        const span = was[was.length - 1] - was[0];
+        const mid = was[0] + span / 2;
+        return Math.abs((live[0] + live[live.length - 1]) / 2 - mid) <= 1;
+      })(),
+    };
+  }
+
+  const ALL = {
+    BTTCostToRaiseDollar: 0.21, BTTMedianLifetimeValue: 2850, BTTRecurringGiftPct: 0.0951,
+    BTTRelationshipManagers: 6, BTTPortfolioTracked: true, BTTDonorsInPortfolio: 0.25,
+  };
+  let b = bttPass(ALL);
+  check('everything supplied -> all five drawn', b.shown, [true, true, true, true, true]);
+  check('everything supplied -> all five labelled', b.labels, [true, true, true, true, true]);
+  check('everything supplied -> the figures read right', b.text,
+    ['$0.21', '$2,850', '10%', '6', '25%']);
+  check('everything supplied -> nothing moves', b.log.moved, 0);
+  check('everything supplied -> heading and rule kept', b.frame, [true, true]);
+
+  b = bttPass(Object.assign({}, ALL, { BTTCostToRaiseDollar: '' }));
+  check('no expenses -> cost to raise a dollar goes', b.shown, [false, true, true, true, true]);
+  check('no expenses -> its label goes with it', b.labels, [false, true, true, true, true]);
+  check('no expenses -> the other four are centred', b.centred, true);
+
+  b = bttPass(Object.assign({}, ALL, {
+    BTTRelationshipManagers: '', BTTPortfolioTracked: false, BTTDonorsInPortfolio: '' }));
+  check('no portfolios or moves management -> the last two go', b.shown,
+    [true, true, true, false, false]);
+  check('no portfolios -> the first three are centred', b.centred, true);
+  check('no portfolios -> heading and rule kept', b.frame, [true, true]);
+
+  b = bttPass({ BTTCostToRaiseDollar: '', BTTMedianLifetimeValue: 100,
+                BTTRecurringGiftPct: 0.0951, BTTRelationshipManagers: '',
+                BTTPortfolioTracked: false, BTTDonorsInPortfolio: '' });
+  check('only what the gifts can answer -> two drawn', b.shown,
+    [false, true, true, false, false]);
+  check('only two -> they are centred', b.centred, true);
+
+  b = bttPass({});
+  check('nothing supplied -> no metric drawn', b.shown, [false, false, false, false, false]);
+  check('nothing supplied -> no label left over', b.labels, [false, false, false, false, false]);
+  check('nothing supplied -> heading and rule go too', b.frame, [false, false]);
+
+  // A zero is a figure, not a missing input: a client that raised nothing from
+  // a portfolio should read 0%, not lose the metric.
+  b = bttPass(Object.assign({}, ALL, { BTTDonorsInPortfolio: 0 }));
+  check('zero donors in portfolio -> still drawn', b.shown[4], true);
+  check('zero donors in portfolio -> reads 0%', b.text[4], '0%');
 }
 
 console.log('\n%d checked, %d failing', pass + fail, fail);

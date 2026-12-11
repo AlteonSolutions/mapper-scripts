@@ -1416,6 +1416,33 @@
         return out;
     };
 
+    // The name of the innermost group a shape sits in, or null if it sits
+    // loose on the slide.
+    //
+    // It matters for moving one. A child of a group carries its position in
+    // the group's own child coordinate space - <a:chOff>/<a:chExt> on the
+    // parent map that space onto the slide - so writing slide coordinates into
+    // a child's <a:off> puts it somewhere else entirely. The group's own
+    // <a:off> IS in slide coordinates, so moving the group is the honest way
+    // to move what is in it.
+    Deck.prototype.groupContaining = function (part, shapeName) {
+        var xml = this.xml(part);
+        if (xml === null) return null;
+        var sh = this.findShapes(part, shapeName)[0];
+        if (!sh) return null;
+        var found = null;
+        var re = /<p:grpSp\b/g, m;
+        while ((m = re.exec(xml))) {
+            var end = shapeEnd(xml, 'grpSp', m.index);
+            if (end < 0 || m.index > sh.start || end < sh.end) continue;
+            // Innermost wins: a later start that still contains the shape is
+            // nested deeper than one before it.
+            var nm = /<p:cNvPr[^>]*name="([^"]*)"/.exec(xml.slice(m.index, end));
+            if (nm) found = nm[1];
+        }
+        return found;
+    };
+
     // The text of one shape, joined across runs. For asserting that the shape
     // about to be renamed is the one meant.
     Deck.prototype.shapeText = function (part, name, occurrence) {

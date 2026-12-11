@@ -115,7 +115,8 @@
 
     // result  what computeAnalytics returned
     // params  { fyStartMonth, threshold, clientName, returnContact, returnEmail,
-    //           boardMemberNumber, logo: {bytes, ext}, now,
+    //           boardMemberNumber, fundraisingExpenses, relationshipManagers,
+    //           logo: {bytes, ext}, now,
     //           maps: {url, orgName, centerCity, ...} or absent for no maps }
     // onStep  optional progress callback, so the caller can show what is happening
     //
