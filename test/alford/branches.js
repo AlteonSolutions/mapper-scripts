@@ -119,6 +119,66 @@ check('spotlight casing folds too',
 check('two distinct spotlights',
   namesFor(['Gala', 'Gala'], ['Legacy Circle', 'Founders'])[1], ['Legacy Circle', 'Founders']);
 
+// ------------------------------------------------- the two donor spotlights
+// Slide 21 reports four figures per spotlight. On the sheet, rows 383 to 386
+// are a copy of 377 to 379 that was never repointed, so Spotlight 2's four all
+// read Spotlight 1's columns - except E385's denominator, which was moved. So
+// each spotlight here must report its own numbers, and the multiple-gift rate
+// must take its numerator and denominator from the same one.
+//
+// Two spotlights built to disagree on all four. "Legacy" first in gift order,
+// so it takes slot 1.
+//
+//   Legacy    L1  FY25 100, FY26 300   retained
+//             L2  FY25   -, FY26 500   recovered, so not in the numerator but
+//                                      not in the ">0 last year" denominator either
+//   Founders  F1  FY25 1000, FY26 2000 retained
+//             F2  FY25 2000, FY26   -  lost
+//             F3  FY25  500, FY26  700 retained
+//
+//   average gift (this FY, >0)   Legacy (300+500)/2 = 400   Founders (2000+700)/2 = 1350
+//   retention (retained / >0 last year)      1/1 = 1              2/3
+//   multiple gifts (retained with gifts / tagged constituents)  1/2       2/3
+//   share of 3500 raised              800/3500             2700/3500
+console.log('\ndonor spotlights (For PPT rows 374-386)');
+const GIFTS = [
+  ['L1', 100, 2025, 'Legacy'], ['L1', 300, 2026, 'Legacy'], ['L2', 500, 2026, 'Legacy'],
+  ['F1', 1000, 2025, 'Founders'], ['F1', 2000, 2026, 'Founders'],
+  ['F2', 2000, 2025, 'Founders'],
+  ['F3', 500, 2025, 'Founders'], ['F3', 700, 2026, 'Founders'],
+];
+const CONS = [['L1', '', 300], ['L2', '', 500], ['F1', 1000, 2000], ['F2', 2000, ''], ['F3', 500, 700]];
+const spot = compute({
+  columns: ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift FY', 'Gift Month',
+            'Event', 'Spotlights', 'Gift Source', 'National Breakdown', 'Gift Type'],
+  rows: GIFTS.map(g => [g[0], 45000, g[1], g[2], 7, '', g[3], 'Non-Event', 'Individuals', 'Cash']),
+}, {
+  columns: ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
+            'Board Member?', 'Deceased?', 'Street Address', 'City', 'State', 'Zip Code',
+            'First Gift Date FY', 'Total Giving', '2025', '2026'],
+  rows: CONS.map(c => [c[0], 'N' + c[0], 'Individual', '', '', '', '', '', '', '',
+                       2025, (c[1] || 0) + (c[2] || 0), c[1], c[2]]),
+}, { fyStartMonth: 'July', threshold: 10000 });
+
+const r3 = x => x === '' ? '' : Math.round(x * 1000) / 1000;
+check('slot order follows gift order',
+  [spot.S21_Spotlight1Name, spot.S21_Spotlight2Name], ['Legacy', 'Founders']);
+check('average gift is each spotlight\'s own',
+  [r3(spot.S21_AverageGift1), r3(spot.S21_AverageGift2)], [400, 1350]);
+check('retention is each spotlight\'s own',
+  [r3(spot.S21_Retention1), r3(spot.S21_Retention2)], [1, 0.667]);
+check('revenue share is each spotlight\'s own',
+  [r3(spot.S21_TotalRevenue1), r3(spot.S21_TotalRevenue2)], [r3(800 / 3500), r3(2700 / 3500)]);
+// The one that was half-fixed on the sheet: numerator from Spotlight 1,
+// denominator from Spotlight 2. Both now come from the same spotlight.
+check('multiple gifts takes both halves from one spotlight',
+  [r3(spot.S21_MultipleGifts1), r3(spot.S21_MultipleGifts2)], [0.5, 0.667]);
+check('the four figures are not the same for both spotlights',
+  [spot.S21_AverageGift1 === spot.S21_AverageGift2,
+   spot.S21_Retention1 === spot.S21_Retention2,
+   spot.S21_MultipleGifts1 === spot.S21_MultipleGifts2,
+   spot.S21_TotalRevenue1 === spot.S21_TotalRevenue2], [false, false, false, false]);
+
 // --------------------------------------------------------- images on the deck
 // ReplaceImage lines 2913-2918: no file for a picture means the picture is
 // deleted, not left showing whatever the template put there.
