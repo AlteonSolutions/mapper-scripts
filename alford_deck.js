@@ -500,6 +500,30 @@
         // them. The values stay in the elements they were written to, because
         // a series' colour travels with its element: moving the values instead
         // would hand each year the colour of a different one.
+        // Markers on the ends of a line and nowhere else.
+        //
+        // A sparkline with a dot on every year reads as six readings; with one
+        // at each end it reads as a span, which is what these cards are for.
+        // It cannot be set in the template because the template does not know
+        // how many years a client has - the last point is wherever their data
+        // stops.
+        //
+        // The series keeps its marker definition, moved onto two per-point
+        // overrides, and its own symbol is switched off. Order inside c:ser is
+        // fixed by the schema: marker, then dPt, then dLbls.
+        if (data.markersFirstLast && series.length && series[0] && series[0].values) {
+            var lastPoint = series[0].values.length - 1;
+            xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/, function (ser) {
+                var mk = /<c:marker>[\s\S]*?<\/c:marker>/.exec(ser);
+                if (!mk || lastPoint < 1) return ser;
+                var pts = [0, lastPoint].map(function (i) {
+                    return '<c:dPt><c:idx val="' + i + '"/>' + mk[0] + '<c:bubble3D val="0"/></c:dPt>';
+                }).join('');
+                var off = mk[0].replace(/<c:symbol val="[^"]*"\/>/, '<c:symbol val="none"/>');
+                return ser.replace(mk[0], off + pts);
+            });
+        }
+
         // A per-point format pinned to the last column of the sample data -
         // the board slide picks out this year's bar in a darker green. The
         // point it names is the sample's last, not the client's: a client

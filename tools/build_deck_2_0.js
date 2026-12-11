@@ -316,6 +316,60 @@ tokenizeRun(4, 'Net Donor Loss', 2, '98', 'AAA');
                 + (s[0] === 2 ? ' ' : ''));
     });
 
+// ----------------------------------------------------- notes and comments
+// The designed deck carries the conversation that produced it: twenty-five
+// speaker-notes pages and two comments, among them "Duplicative slide with no
+// outlier" and "Add a map for MGT Portfolio analysis". None of that is for a
+// client, and a notes page travels with the file whether or not anybody opens
+// the notes pane.
+//
+// Taken out here rather than in PowerPoint, so a later revision of the
+// designed deck cannot reintroduce them by being saved with the notes still
+// in it. collectGarbage drops the parts once nothing points at them.
+console.log('\nnotes and comments');
+(function () {
+    let notes = 0, comments = 0;
+
+    deck.slideParts().forEach(function (p) {
+        // A comment thread is anchored in the slide body as well as named in
+        // its relationships - <p188:commentRel r:id="..."/> inside the
+        // slide's extension list. Dropping only the relationship leaves the
+        // slide pointing at an id that no longer exists, which is a broken
+        // package rather than a tidy one.
+        const body = deck.xml(p);
+        if (body !== null) {
+            const cleaned = body.replace(
+                /<p:ext uri="\{6950BFC3-D8DA-4A85-94F7-54DA5524770B\}">[\s\S]*?<\/p:ext>/g, '')
+                .replace(/<p:extLst><\/p:extLst>/g, '');
+            if (cleaned !== body) deck.setXml(p, cleaned);
+        }
+
+        const relsPart = 'ppt/slides/_rels/' + p.split('/').pop() + '.rels';
+        const rels = deck.xml(relsPart);
+        if (rels === null) return;
+        // A slide reaches its notes page, and its comments, through its own
+        // relationships; cutting those is what orphans the parts.
+        const cut = rels.replace(
+            /<Relationship\b[^>]*Type="[^"]*\/(?:notesSlide|comments|modernComments)"[^>]*\/>/g,
+            function (m) {
+                if (/notesSlide/.test(m)) notes++; else comments++;
+                return '';
+            });
+        if (cut !== rels) deck.setXml(relsPart, cut);
+    });
+
+    // The presentation itself names the comment authors.
+    const presRels = 'ppt/_rels/presentation.xml.rels';
+    const pr = deck.xml(presRels);
+    if (pr !== null) {
+        const cut = pr.replace(
+            /<Relationship\b[^>]*Type="[^"]*\/(?:commentAuthors|authors)"[^>]*\/>/g, '');
+        if (cut !== pr) deck.setXml(presRels, cut);
+    }
+
+    did(`${notes} notes pages and ${comments} comment threads detached`);
+})();
+
 // ------------------------------------------------------------------ check
 // Nothing we fill may carry a name twice. Slides past the last automated one
 // are the static closing slides - Key Findings, Takeaways, Thank You - and are
