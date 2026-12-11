@@ -28,8 +28,11 @@ const DeckMod = require(path.join(ROOT, 'alford_deck'));
 const { Deck } = DeckMod;
 const Fill = require(path.join(ROOT, 'alford_deck_fill'));
 
+// The template the fill map names. The 1.0 deck is still in the repository
+// for the regression diffs against Power Automate, and can be passed as an
+// argument, but it is no longer what the map is aimed at.
 const TEMPLATE = process.argv[2]
-    || path.join(ROOT, 'templates/alford/Alford_Analytics_Deck.pptx');
+    || path.join(ROOT, 'templates/alford/Alford_Analytics_Deck_2.0.pptx');
 
 const deck = new Deck(new Uint8Array(fs.readFileSync(TEMPLATE)));
 const parts = deck.slideParts();
@@ -40,11 +43,12 @@ console.log('%s — %d slides\n', path.basename(TEMPLATE), parts.length);
 // data. So the copy happens here too, or those four shapes read as missing
 // when they are about to be created. This is the state fill() actually works
 // on, which is the state worth checking.
-const COPIED = [8, 9, 10];
+const SL = Fill.slides;
 ['Distribution by Gift Level', 'Legend'].forEach(name => {
-    [9, 10].forEach(n => {
-        if (!parts[n - 1] || !parts[7]) return;
-        if (!deck.findShapes(parts[n - 1], name).length) deck.copyShape(parts[7], parts[n - 1], name);
+    const src = parts[SL.giftLevelAll - 1];
+    [SL.giftLevelMajor, SL.giftLevelBelow].forEach(n => {
+        if (!parts[n - 1] || !src) return;
+        if (!deck.findShapes(parts[n - 1], name).length) deck.copyShape(src, parts[n - 1], name);
     });
 });
 
@@ -90,19 +94,20 @@ Fill.hiddenShapes({
 }).forEach(o => wanted.push({ slide: o.slide, shape: o.shape, kind: 'hidden' }));
 
 // The pictures fill() replaces or removes, which are named in its image pass.
-[[1, 'ClientLogo'], [22, 'AllDonors'], [23, 'MajorDonors'],
- [24, 'RegionalDonors'], [25, 'LocalDonors']]
+const S = Fill.slides;
+[[S.title, 'ClientLogo'], [S.maps.all, 'AllDonors'], [S.maps.major, 'MajorDonors'],
+ [S.maps.regional, 'RegionalDonors'], [S.maps.local, 'LocalDonors']]
     .forEach(([slide, shape]) => wanted.push({ slide, shape, kind: 'image' }));
-// Copied from slide 8 onto 9 and 10 before either is filled.
-[8, 9, 10].forEach(slide => {
+// Copied from the first gift-level slide onto the two beneath it.
+[S.giftLevelAll, S.giftLevelMajor, S.giftLevelBelow].forEach(slide => {
     wanted.push({ slide, shape: 'Distribution by Gift Level', kind: 'copy' });
     wanted.push({ slide, shape: 'Legend', kind: 'copy' });
 });
 // Read for their geometry when a hidden neighbour has to be closed up.
-wanted.push({ slide: 14, shape: 'ChartFrame', kind: 'geometry' });
-for (let i = 1; i <= 7; i++) wanted.push({ slide: 4, shape: 'GiftType' + i, kind: 'geometry' });
+wanted.push({ slide: S.retention, shape: 'ChartFrame', kind: 'geometry' });
+for (let i = 1; i <= 7; i++) wanted.push({ slide: S.avgMedianGift, shape: 'GiftType' + i, kind: 'geometry' });
 ['Individuals', 'Family Foundations', 'Foundations', 'Corporations', 'Organizations']
-    .forEach(shape => wanted.push({ slide: 14, shape, kind: 'geometry' }));
+    .forEach(shape => wanted.push({ slide: S.retention, shape, kind: 'geometry' }));
 
 // ---- check ---------------------------------------------------------------
 const seen = new Set();

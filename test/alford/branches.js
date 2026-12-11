@@ -21,7 +21,7 @@ const { Deck } = DeckMod;
 const Fill = require(path.join(ROOT, 'alford_deck_fill'));
 const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
-const TEMPLATE = path.join(ROOT, 'templates/alford/Alford_Analytics_Deck.pptx');
+const TEMPLATE = path.join(ROOT, 'templates/alford/Alford_Analytics_Deck_2.0.pptx');
 
 let pass = 0, fail = 0;
 function check(name, got, want) {
@@ -33,29 +33,38 @@ function check(name, got, want) {
 // ---------------------------------------------------------------- slide gates
 // FinishUp lines 2851-2873. Each gate is checked alone, then all together.
 console.log('\nslide deletion (FinishUp)');
+const SL = Fill.slides;
 const base = {
   S21_Spotlight1Name: 'A', S21_Spotlight2Name: 'B',
   S18_EventName: 'E1', S19_EventName: 'E2', S20_EventName: 'E3',
   BoDCheck: '', DataYears: 10,
 };
+// slideGates is the macro's rules on their own. slidesToDelete adds every
+// slide 2.0 cannot fill yet, which would mask most of these - the event and
+// journey slides are on that list for now - so the gates are asked directly.
 const gate = (over, maps) =>
-  Fill.slidesToDelete(Object.assign({}, base, over), maps === undefined ? {} : { maps: maps })
+  Fill.slideGates(Object.assign({}, base, over), maps === undefined ? {} : { maps: maps })
     .slice().sort((a, b) => a - b);
 
 check('nothing missing',            gate({}), []);
-check('no maps -> 22,23,24,25',     gate({}, false), [22, 23, 24, 25]);
-check('spotlight 1 blank -> 21',    gate({ S21_Spotlight1Name: '' }), [21]);
-check('spotlight 2 blank -> 21',    gate({ S21_Spotlight2Name: '' }), [21]);
-check('event 3 blank -> 20',        gate({ S20_EventName: '' }), [20]);
-check('event 2 blank -> 19',        gate({ S19_EventName: '' }), [19]);
-check('event 1 blank -> 18',        gate({ S18_EventName: '' }), [18]);
-check('BoDCheck Skip -> 17',        gate({ BoDCheck: 'Skip' }), [17]);
-check('5 years -> 11,12,13',        gate({ DataYears: 5 }), [11, 12, 13]);
-check('6 years -> journey stays',   gate({ DataYears: 6 }), []);
+check('no maps -> the four map slides', gate({}, false),
+  [SL.maps.all, SL.maps.major, SL.maps.regional, SL.maps.local].sort((a, b) => a - b));
+check('spotlight 1 blank -> spotlights go', gate({ S21_Spotlight1Name: '' }), [SL.spotlights]);
+check('spotlight 2 blank -> spotlights go', gate({ S21_Spotlight2Name: '' }), [SL.spotlights]);
+check('event 3 blank -> third event goes', gate({ S20_EventName: '' }), [SL.events[2]]);
+check('event 2 blank -> second event goes', gate({ S19_EventName: '' }), [SL.events[1]]);
+check('event 1 blank -> first event goes', gate({ S18_EventName: '' }), [SL.events[0]]);
+check('BoDCheck Skip -> board goes', gate({ BoDCheck: 'Skip' }), [SL.board]);
+// The journey runs a base year plus as many follow-ups as there are.
+check('5 years -> the sixth journey slide goes', gate({ DataYears: 5 }), [SL.journey[5]]);
+check('3 years -> the last three go', gate({ DataYears: 3 }), SL.journey.slice(3));
+check('1 year -> no journey at all', gate({ DataYears: 1 }), SL.journey.slice());
+check('6 years -> journey stays', gate({ DataYears: 6 }), []);
 check('everything missing', gate({
   S21_Spotlight1Name: '', S21_Spotlight2Name: '', S18_EventName: '',
   S19_EventName: '', S20_EventName: '', BoDCheck: 'Skip', DataYears: 3,
-}, false), [11, 12, 13, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+}, false), [].concat(SL.journey.slice(3), [SL.board], SL.events, [SL.spotlights],
+  [SL.maps.all, SL.maps.major, SL.maps.regional, SL.maps.local]).sort((a, b) => a - b));
 
 // ------------------------------------------------------------- hidden shapes
 // GeneratePPT lines 1966-1971 (GiftType) and 2372-2479 (retention dials).
@@ -69,17 +78,17 @@ function hiddenFor(avg, med, blankTypes) {
 const seven = n => new Array(7).fill(n);
 check('all gift types give -> none hidden', hiddenFor(seven(100), seven(50)), []);
 check('type 3 silent -> GiftType3 hidden',
-  hiddenFor([1, 1, 0, 1, 1, 1, 1], [1, 1, 0, 1, 1, 1, 1]), ['4:GiftType3']);
+  hiddenFor([1, 1, 0, 1, 1, 1, 1], [1, 1, 0, 1, 1, 1, 1]), [SL.avgMedianGift + ':GiftType3']);
 check('average alone keeps the label',
-  hiddenFor([0, 0, 5, 0, 0, 0, 0], seven(0)), ['4:GiftType1', '4:GiftType2',
-    '4:GiftType4', '4:GiftType5', '4:GiftType6', '4:GiftType7']);
+  hiddenFor([0, 0, 5, 0, 0, 0, 0], seven(0)), [1, 2, 4, 5, 6, 7].map(n => SL.avgMedianGift + ':GiftType' + n));
 check('blank cells count as silent',
-  hiddenFor(['', 1, 1, 1, 1, 1, 1], ['', 1, 1, 1, 1, 1, 1]), ['4:GiftType1']);
+  hiddenFor(['', 1, 1, 1, 1, 1, 1], ['', 1, 1, 1, 1, 1, 1]), [SL.avgMedianGift + ':GiftType1']);
 check('no corporations -> dial hidden',
-  hiddenFor(seven(1), seven(1), ['Corporation']), ['14:Corporations']);
+  hiddenFor(seven(1), seven(1), ['Corporation']), [SL.retention + ':Corporations']);
 check('only individuals -> four dials hidden',
   hiddenFor(seven(1), seven(1), ['FamilyFoundation', 'Foundation', 'Corporation', 'Organization']),
-  ['14:Family Foundations', '14:Foundations', '14:Corporations', '14:Organizations']);
+  ['Family Foundations', 'Foundations', 'Corporations', 'Organizations']
+    .map(n => SL.retention + ':' + n));
 check('a zero rate is not a blank one', hiddenFor(seven(1), seven(1), []), []);
 
 // ------------------------------------------------------- event name selection
@@ -244,18 +253,18 @@ if (!fs.existsSync(TEMPLATE)) {
     const log = Fill.imageOps(deck, parts, opts);
     return {
       log: log,
-      logo: has(deck, parts, 1, 'ClientLogo'),
-      maps: [has(deck, parts, 22, 'AllDonors'), has(deck, parts, 23, 'MajorDonors'),
-             has(deck, parts, 24, 'RegionalDonors'), has(deck, parts, 25, 'LocalDonors')],
+      logo: has(deck, parts, SL.title, 'ClientLogo'),
+      maps: [has(deck, parts, SL.maps.all, 'AllDonors'), has(deck, parts, SL.maps.major, 'MajorDonors'),
+             has(deck, parts, SL.maps.regional, 'RegionalDonors'), has(deck, parts, SL.maps.local, 'LocalDonors')],
     };
   }
 
-  const all = { all: PNG, major: PNG, regional: PNG, local: PNG };
-  let r = imagePass({ logo: { bytes: PNG, ext: 'png' }, maps: all });
+  const every = { all: PNG, major: PNG, regional: PNG, local: PNG };
+  let r = imagePass({ logo: { bytes: PNG, ext: 'png' }, maps: every });
   check('logo supplied -> ClientLogo kept', r.logo, true);
   check('four maps supplied -> four kept', r.maps, [true, true, true, true]);
 
-  r = imagePass({ maps: all });
+  r = imagePass({ maps: every });
   check('no logo -> ClientLogo deleted', r.logo, false);
   check('no logo -> maps untouched', r.maps, [true, true, true, true]);
 

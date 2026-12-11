@@ -89,6 +89,36 @@ function renameAfterDivider(slide, dividerText, name, newName) {
     did(`slide ${slide}: "${name}" past "${dividerText}" -> ${newName} (${JSON.stringify(textOf(after[0].sh))})`);
 }
 
+// Put a placeholder back where the designed deck carries a sample value.
+//
+// 1.0's template held tokens - "AAA", "xxx" - and the fill map replaces them,
+// which splices across runs and leaves the run's own formatting alone. The
+// redesign typed real sample numbers in their place, so there was nothing to
+// replace and fourteen values went nowhere. The runs are whole sentences, so
+// each is rewritten in full against the text it is expected to hold.
+function tokenizeRun(slide, shape, runIndex, wantText, newText) {
+    const p = part(slide);
+    const xml = deck.xml(p);
+    const sh = deck.findShapes(p, shape)[0];
+    if (!sh) return fail(`slide ${slide}: no shape "${shape}"`);
+    const runs = [];
+    const re = /<a:t>([\s\S]*?)<\/a:t>/g;
+    let m;
+    while ((m = re.exec(sh.xml))) {
+        runs.push({ start: m.index + 5, end: m.index + m[0].length - 6, text: m[1] });
+    }
+    const r = runs[runIndex];
+    if (!r) return fail(`slide ${slide}: ${shape} has no run ${runIndex} (${runs.length} runs)`);
+    if (r.text !== wantText) {
+        return fail(`slide ${slide}: ${shape} run ${runIndex} reads ${JSON.stringify(r.text)}, `
+            + `expected ${JSON.stringify(wantText)}`);
+    }
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const body = sh.xml.slice(0, r.start) + esc(newText) + sh.xml.slice(r.end);
+    deck.setXml(p, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+    did(`slide ${slide}: ${shape} run ${runIndex} -> ${JSON.stringify(newText)}`);
+}
+
 function renameOnly(slide, name, newName) {
     const p = part(slide);
     const all = deck.findShapes(p, name);
@@ -107,6 +137,32 @@ console.log('\nslide 4 - Beyond the Totals panel');
  ['Small Gift Percentage', 'BTT_RelationshipManagers'],
  ['5 Year Donors',         'BTT_DonorsInPortfolio']]
     .forEach(([from, to]) => renameAfterDivider(4, 'Beyond the Totals', from, to));
+
+// The design note stuck to slide 4. It reads "If Clients don't track
+// Portfolios or Moves Management - automatically delete the last two Beyond
+// the Totals metrics", which is an instruction to whoever wires the slide up,
+// not something a client should ever read. Recorded here and taken off the
+// slide: the two it means are BTT_RelationshipManagers and
+// BTT_DonorsInPortfolio, and the rule belongs in the fill map when that panel
+// is built.
+console.log('\nslide 4 - design note');
+(function () {
+    const p = part(4);
+    const note = deck.findShapes(p, 'Rectangle: Folded Corner 1');
+    if (note.length !== 1) return fail(`slide 4: expected one folded-corner note, found ${note.length}`);
+    if (!/Beyond the Totals/.test(textOf(note[0]))) {
+        return fail('slide 4: the folded-corner shape is not the note we expected');
+    }
+    if (deck.removeShape(p, 'Rectangle: Folded Corner 1')) did('slide 4: design note removed');
+    else fail('slide 4: could not remove the design note');
+})();
+
+// ---------------------------------------------------------------- slide 24
+// The retention-by-gift-level chart came back from the redesign as "Chart 3",
+// PowerPoint's own default name. Everything is addressed by name, so it needs
+// the one it had.
+console.log('\nslide 24 - retention by gift level');
+renameOnly(24, 'Chart 3', 'RetentionByAmount');
 
 // ---------------------------------------------------------------- slide 12
 // Eight label rows now - an "Overall" row above the seven constituent types,
@@ -176,6 +232,46 @@ if (added !== 29) {
         else fail(`slide 29: rename ${n} failed`);
     });
 }
+
+// ------------------------------------------------------- restoring tokens
+// Fourteen values had nowhere to land because the designed deck carries
+// sample text where 1.0 held placeholders.
+console.log('\nplaceholders the redesign typed over');
+
+// Title slide: the contact name and email.
+tokenizeRun(1, 'ContactInfo', 1, 'Duke Bonaventura ', 'xxx ');
+tokenizeRun(1, 'ContactInfo', 2, ' |  duke@getdatabasey.com', ' |  yyy');
+
+// Takeaways: the donor counts sit in their own emphasised run.
+tokenizeRun(4, 'Net Donor Gain', 2, '68', 'AAA');
+tokenizeRun(4, 'Net Donor Loss', 2, '98', 'AAA');
+
+// Donor spotlights: four sentences each, one per run, and the fiscal year in
+// the third of them moves with the client. The spotlight names stay as the
+// template has them - they come from a fixed list per client type, which is
+// how 1.0 carried them too.
+[[1, 'Season Ticket Holder', 'Season Ticket Holders', '$3,598', '15%', '25%', '5%',
+  ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']],
+ [2, 'Ticket', 'Ticket', '$2,470', '5%', '28%', '8%',
+  ['FFF', 'GGG', 'HHH', 'III', 'JJJ']]]
+    .forEach(function (s) {
+        var base = s[0] === 1 ? 1 : 6;      // run 0 and run 5 are the names
+        var one = s[1], many = s[2], avg = s[3], ret = s[4], mult = s[5], rev = s[6], t = s[7];
+        tokenizeRun(30, 'S21_FindingsBox', base,
+            'Average ' + one + ' revenue is ' + avg + '.',
+            'Average ' + one + ' revenue is ' + t[0] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 1,
+            'Retention rate for ' + many + ' donors is ' + ret + '.',
+            'Retention rate for ' + many + ' donors is ' + t[1] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 2,
+            mult + ' of retained ' + one + ' donors gave multiple gifts in FY25.',
+            t[2] + ' of retained ' + one + ' donors gave multiple gifts in ' + t[3] + '.');
+        tokenizeRun(30, 'S21_FindingsBox', base + 3,
+            one + ' revenue accounts for ' + rev + ' of total philanthropic revenue.'
+                + (s[0] === 2 ? ' ' : ''),
+            one + ' revenue accounts for ' + t[4] + ' of total philanthropic revenue.'
+                + (s[0] === 2 ? ' ' : ''));
+    });
 
 // ------------------------------------------------------------------ check
 // Nothing we fill may carry a name twice. Slides past the last automated one

@@ -140,7 +140,7 @@
 
             step('Fetching the deck template');
             return Promise.all([
-                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck.pptx'),
+                fetchBytes(BASE + 'templates/alford/Alford_Analytics_Deck_2.0.pptx'),
                 fetchBytes(BASE + 'templates/alford/Alford_Analytics_Macro.xlsm'),
                 mapsJob
             ]).then(function (got) {

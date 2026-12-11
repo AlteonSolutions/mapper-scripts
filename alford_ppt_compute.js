@@ -27,6 +27,27 @@
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
                   'July', 'August', 'September', 'October', 'November', 'December'];
 
+    // ---- the national figures, updated once a year --------------------------
+    // Both of these describe the sector rather than the client, come out once a
+    // year, and are read off a published source. They are kept together so the
+    // yearly update is one place rather than a hunt.
+    //
+    // When these change, the slides that carry the same figures as artwork
+    // change with them: the National Landscape image, and the line under the
+    // retention dials that reads "Retention Rate National Average: 45.3% per
+    // the Fundraising Effectiveness Project (AFP Global & GivingTuesday)".
+    // Those are typed into the template, so this and the deck have to be
+    // stepped together or the deck will quietly disagree with itself.
+    var NATIONAL = {
+        // The fiscal year the Giving USA breakdown on the landscape slides
+        // describes. The client's own year is whatever their data says; this
+        // one is fixed until the next report.
+        landscapeFY: 2025,
+        // Fundraising Effectiveness Project, AFP Global and GivingTuesday.
+        // The donor journey quotes it rounded, as "about 45".
+        retentionBenchmark: 45.3
+    };
+
     // ---- small helpers over a {columns, rows} table ------------------------
     function Table(columns, rows) {
         this.columns = columns || [];
@@ -177,6 +198,8 @@
         out.ReturnContact = params.returnContact || '';
         out.ReturnEmail = params.returnEmail || '';
         out.MajorContributionThreshold = params.threshold === undefined ? '' : params.threshold;
+        out.LandscapeFY = NATIONAL.landscapeFY;
+        out.RetentionBenchmark = NATIONAL.retentionBenchmark;
         out.CurrentBoardMembers = params.boardMemberNumber === undefined ? '' : params.boardMemberNumber;
 
         // TEXT(DATE(EndYear, FYStartMonthNumber, 1),"mmmm") & " - " & the month before.
@@ -545,6 +568,15 @@
                 out['DJYear' + y + 'Median'] = median(filterValues(giving, [eq(dj, 'Yes')]));
             })(y);
         }
+        // NOT CURRENTLY READ BY THE DECK. Analytics 2.0 replaced the three
+        // donor journey slides with six that measure something else: each year
+        // partitions the base cohort into five statuses summing to exactly
+        // 100, where these are shares of the Year 0 count that can and do
+        // exceed 100%. Kept because the new measure is built from the same
+        // retention column and the same cohort, and because the figures below
+        // are still the ones the old decks carry; it goes when the 2.0 journey
+        // lands.
+        //
         // Years 1 to 5 of the journey, every one of them measured against the
         // Year 0 cohort.
         //

@@ -353,13 +353,46 @@
         if (xml === null) return false;
         var cats = data.categories || null, series = data.series || [], si = -1;
         var changed = 0;
+
+        // byName: pair each spec with the chart's own series of that name
+        // rather than with the one in that position.
+        //
+        // Analytics 2.0 plots the same seven constituent types in three
+        // different orders - slide 7 runs Individual, Family Foundation,
+        // Estate, Foundation, Corporation, Organization, Government, and
+        // slides 8 and 9 each lead with the types they show and park the rest
+        // at the end. A series carries its own colour in the template, so
+        // writing by position would put Estate's revenue in Government's
+        // colour. Matching on the name the template already gave the series
+        // means the order is the designer's business and not ours.
+        //
+        // A series the caller named nothing for is dropped, which is how a
+        // slide showing three of the seven types is built: hand it three.
+        var byName = null;
+        if (data.byName) {
+            byName = Object.create(null);
+            series.forEach(function (s) {
+                if (s && s.name !== undefined && s.name !== null) {
+                    byName[String(s.name).trim().toLowerCase()] = s;
+                }
+            });
+        }
+
         xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
             si++;
-            // An explicit null drops that series; with truncate, so does running
-            // off the end of the list, which is how a chart built for seven
-            // constituent types ends up showing only the six that gave anything.
-            if (series[si] === null || (data.truncate && si >= series.length)) { changed++; return ''; }
-            var spec = series[si];
+            var spec;
+            if (byName) {
+                var had = /<c:tx>[\s\S]*?<c:strCache>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(ser);
+                spec = had ? byName[had[1].trim().toLowerCase()] : undefined;
+                if (!spec) { changed++; return ''; }
+            } else {
+                // An explicit null drops that series; with truncate, so does
+                // running off the end of the list, which is how a chart built
+                // for seven constituent types ends up showing only the six
+                // that gave anything.
+                if (series[si] === null || (data.truncate && si >= series.length)) { changed++; return ''; }
+                spec = series[si];
+            }
             if (!spec) return ser;
             var out = ser;
 
