@@ -38,17 +38,22 @@ const STAND_DOWN = 'Bo Lindqvist';
 
 (function fixture() {
     const gift = [['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Appeal', 'Gift Type']];
+    // The template's own order: the two new columns sit with the other facts
+    // about a donor, straight after First Gift Date, not out past the address.
+    // The mapper reads these by header name, and this is the shape a client
+    // will actually send.
     const cons = [['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
-                   'Board Member?', 'Street Address', 'City', 'State', 'Zip Code', 'Deceased?',
-                   'Lifetime Giving', 'Relationship Manager']];
+                   'Lifetime Giving', 'Relationship Manager', 'Board Member?',
+                   'Street Address', 'City', 'State', 'Zip Code', 'Deceased?']];
     for (let i = 1; i <= 60; i++) {
         const id = 'C' + i;
         // Six fiscal years at least, which is what the upload check asks for.
         for (const y of [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]) {
             gift.push([id, new Date(Date.UTC(y, 5, 15)), 100 + (i * 37) % 900, '', 'Cash']);
         }
-        cons.push([id, 'Donor ' + i, 'Individual', '', '', '', '', '', '', '',
-                   1000 * i, (i % 5 === 0) ? '' : MANAGERS[i % MANAGERS.length]]);
+        cons.push([id, 'Donor ' + i, 'Individual', '',
+                   1000 * i, (i % 5 === 0) ? '' : MANAGERS[i % MANAGERS.length],
+                   '', '', '', '', '', '']);
     }
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(gift), 'Gift Data');

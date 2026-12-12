@@ -20,7 +20,7 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-11 22:32 UTC';
+    var MAPPER_BUILD   = '2026-12-12 02:11 UTC';
     var MAPPER_VERSION = 'STANDALONE s332';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
