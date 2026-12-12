@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-12 02:11 UTC';
-    var MAPPER_VERSION = 'STANDALONE s332';
+    var MAPPER_BUILD   = '2026-12-12 04:14 UTC';
+    var MAPPER_VERSION = 'STANDALONE s333';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -1486,7 +1486,6 @@
                 var threshold   = thresholdValue();
                 var boardMembers = (document.getElementById('mapper-board-members')          || {}).value || '';
                 var expenses    = moneyValue('mapper-fundraising-expenses');
-                var relManagers = (document.getElementById('mapper-relationship-managers')   || {}).value || '';
 
                 // These come from the panel at the top of the page, not from anything
                 // on this card - so name what is missing and point back up there.
@@ -1594,7 +1593,6 @@
                             threshold: threshold,
                             boardMemberNumber: boardMembers ? Number(boardMembers) : '',
                             fundraisingExpenses: isNaN(expenses) ? '' : expenses,
-                            relationshipManagers: relManagers ? Number(relManagers) : '',
                             logoFile: logoFile
                         });
                     }
@@ -1616,7 +1614,6 @@
                                 'Major Giving Threshold':  threshold,
                                 '# of Board Members':      boardMembers || '',
                                 'Fundraising Expenses':    isNaN(expenses) ? '' : expenses,
-                                '# of Relationship Managers': relManagers || '',
                                 'Industry Type':           selectedIndustryType || '',
                                 form_source:               formSource,
                                 analysis_type:             analysisType,
@@ -3137,17 +3134,19 @@
             +     '<input id="mapper-major-giving-threshold" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
             + '</div>'
-            // Both optional, and both drive one figure in Beyond the Totals on
-            // slide 4. Left empty, that figure is taken off the slide rather
-            // than estimated - the client knows what they spent and how many
-            // managers they have, and we do not.
+            // Optional, and it drives one figure in Beyond the Totals on slide
+            // 4. Left empty, that figure is taken off the slide rather than
+            // estimated - the client knows what they spent and we do not.
+            //
+            // There was a box for the number of relationship managers here
+            // too. It is gone: the count is the names left standing after the
+            // Relationship Managers step, which is the same question answered
+            // against the file rather than from memory.
             + '<div class="mp-row2">'
             +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
             +     '<div class="mp-holder"><span class="mp-affix">$</span>'
             +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
-            +   '<div class="mp-f"><label for="mapper-relationship-managers"># of Relationship Managers</label>'
-            +     '<input id="mapper-relationship-managers" type="number" min="0" placeholder="Enter Number"></div>'
             + '</div>'
             + '<div class="mp-sec">File Uploads</div>'
             + '<div class="mp-f"><label for="mapper-logo">Client Logo File Upload</label>'
@@ -3535,7 +3534,6 @@
                     returnEmail: opts.returnEmail,
                     boardMemberNumber: opts.boardMemberNumber,
                     fundraisingExpenses: opts.fundraisingExpenses,
-                    relationshipManagers: opts.relationshipManagers,
                     // The order the events were typed in, so slide 18 reports
                     // the first one entered. Without this the compute falls
                     // back to gift-row order, as LoadEventData did off the raw

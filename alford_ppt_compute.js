@@ -172,7 +172,7 @@
 
     // ---- the values --------------------------------------------------------
     // params: { fyStartMonth, threshold, clientName, returnContact, returnEmail,
-    //           boardMemberNumber, fundraisingExpenses, relationshipManagers,
+    //           boardMemberNumber, fundraisingExpenses,
     //           eventNames: [], spotlightNames: [] }
     function compute(giftTable, consTable, params) {
         var G = giftTable instanceof Table ? giftTable : new Table(giftTable.columns, giftTable.rows);
@@ -376,15 +376,14 @@
             });
 
             // How many people carry a portfolio: the distinct names left in
-            // the Relationship Manager column.
+            // the Relationship Manager column, and nothing else.
             //
-            // The names win over the figure typed on the intake panel, because
-            // by the time this runs the consultant has been through every name
+            // There was a box on the intake panel for this, and it is gone.
+            // By the time this runs the consultant has been through every name
             // in the file and said which are still current - the ones who are
-            // not have already been cleared out of these cells. That is a more
-            // considered answer than a number typed before the file was read.
-            // The intake figure is what answers for a client who tracks
-            // portfolios some other way and has no names to give.
+            // not have already been cleared out of these cells. Asking the same
+            // question twice only invites the two answers to disagree, and the
+            // one taken against the file is the one worth having.
             out.BTTRelationshipManagers = safe(function () {
                 var distinct = {}, n = 0;
                 for (var i = 0; i < mgr.length; i++) {
@@ -392,10 +391,8 @@
                     if (!k || distinct[k]) continue;
                     distinct[k] = true; n++;
                 }
-                if (n) return n;
-                var given = num(params.relationshipManagers);
-                if (given === null || !(given > 0)) throw 0;
-                return given;
+                if (!n) throw 0;
+                return n;
             });
 
             // Any entry at all means the donor sits in somebody's portfolio -
