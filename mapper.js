@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-12 04:14 UTC';
-    var MAPPER_VERSION = 'STANDALONE s333';
+    var MAPPER_BUILD   = '2026-12-14 14:21 UTC';
+    var MAPPER_VERSION = 'STANDALONE s334';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -2495,19 +2495,29 @@
         '#customSubmitBtn{display:none;}',
 
         '#mapper-container .step-progress{display:none;padding:20px;margin:20px 0;}',
+        // Sized for five steps, not four. Relationship Managers made it five,
+        // and the labels were being broken inside words - "Constituen t Type
+        // Mapping" - because each step had about sixty pixels to write in.
+        // The items take the width and the connectors take what is left,
+        // rather than every one of the nine sharing equally.
         '#mapper-container .step-tracker{display:flex;flex-direction:row;justify-content:center;',
-        '  align-items:flex-start;max-width:560px;margin:0 auto;}',
-        '#mapper-container .step-item{display:flex;flex-direction:column;align-items:center;flex:1;min-width:0;}',
+        '  align-items:flex-start;max-width:700px;margin:0 auto;}',
+        '#mapper-container .step-item{display:flex;flex-direction:column;align-items:center;',
+        '  flex:1 1 104px;min-width:0;}',
         '#mapper-container .step-circle{width:40px;height:40px;border-radius:50%;background:#e0e0e0;',
         '  border:3px solid #e0e0e0;display:flex;align-items:center;justify-content:center;font-weight:bold;',
         '  font-size:1em;color:#999;transition:all .3s ease;z-index:2;position:relative;flex-shrink:0;}',
         '#mapper-container .step-circle.active{background:var(--theme-color);border-color:var(--theme-color);',
         '  color:#fff;box-shadow:0 2px 8px ' + themeColorShadow + ';}',
         '#mapper-container .step-circle.completed{background:var(--theme-color);border-color:var(--theme-color);color:#fff;}',
-        '#mapper-container .step-label{margin-top:8px;font-size:.75em;text-align:center;color:#666;',
-        '  font-weight:600;line-height:1.2;word-break:break-word;}',
+        // overflow-wrap, not word-break: word-break splits inside a word even
+        // where there is a space to wrap at, which is what put the "t" of
+        // "Constituent" on its own line.
+        '#mapper-container .step-label{margin-top:8px;font-size:.72em;text-align:center;color:#666;',
+        '  font-weight:600;line-height:1.25;overflow-wrap:break-word;hyphens:auto;}',
         '#mapper-container .step-item.active .step-label{color:var(--theme-color);font-weight:700;}',
-        '#mapper-container .step-connector{flex:1;height:3px;background:#e0e0e0;margin-top:20px;min-width:10px;}',
+        '#mapper-container .step-connector{flex:0 1 32px;height:3px;background:#e0e0e0;',
+        '  margin-top:20px;min-width:8px;}',
         '@media (max-width:500px){',
         '  #mapper-container .step-tracker{flex-direction:column;align-items:flex-start;max-width:200px;padding-left:4px;}',
         '  #mapper-container .step-item{flex-direction:row;align-items:center;flex:none;width:100%;gap:12px;padding:4px 0;}',
