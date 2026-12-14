@@ -360,6 +360,15 @@
             // the year before. Not a monthly-giving plan, despite the label:
             // the metric is how much of the year's activity came from the
             // people the organisation had already kept.
+            //
+            // Settled rather than assumed. The other reading on the table was
+            // the share of DONORS who gave in both years - which is the
+            // retention rate, already on this slide, so the panel would have
+            // printed one figure twice. On the first real client the two came
+            // out at 36% and 9%: only nine per cent of last year's donors came
+            // back, and they brought thirty-six per cent of this year's gifts.
+            // That gap is the thing worth showing, and it is only visible if
+            // the two metrics are allowed to differ.
             out.BTTRecurringGiftPct = safe(function () {
                 var retained = {};
                 for (var i = 0; i < lastRet.length; i++) {
