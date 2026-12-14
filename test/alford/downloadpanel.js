@@ -80,7 +80,13 @@ function check(name, got, want) {
     else { fail++; console.log('  FAIL ' + name + '\n         got  ' + g + '\n         want ' + w); }
 }
 
-(async () => {
+// Run the whole flow once with the submission accepted and once with it
+// refused. The files are built before the submission is even sent, so a run
+// that cannot reach the flow must still hand them over - they used to download
+// themselves and were never at the submission's mercy.
+async function run(SUBMIT_STATUS) {
+    console.log('\n=== submission returns ' + SUBMIT_STATUS
+        + (SUBMIT_STATUS === 200 ? '' : ' (the flow is unreachable)'));
     await new Promise(r => server.listen(0, r));
     const port = server.address().port;
     const base = 'http://localhost:' + port;
@@ -98,18 +104,23 @@ function check(name, got, want) {
         window.fetch = function (url, opts) {
             const u = String(url && url.url ? url.url : url);
             if (opts && opts.method === 'POST' && /powerplatform\.com/.test(u)) {
-                // The original upload is archived with its own POST to the same
-                // host, carrying the file as a blob. The submission is the one
-                // with a JSON body, so wait for that rather than the first.
+                // The archive posts the uploaded file as a blob; the submission
+                // is the one with a JSON body. Only the submission's status is
+                // under the test's control - the archive always 503s here, as
+                // it would with no flow reachable.
                 let parsed = null;
                 try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
-                if (parsed && parsed.file_content) window.__submitted = parsed;
-                return Promise.resolve(new Response('{"caught":true}', { status: 503 }));
+                if (!parsed || !parsed.file_content) {
+                    return Promise.resolve(new Response('{"no flow":1}', { status: 503 }));
+                }
+                window.__submitted = parsed;
+                return Promise.resolve(new Response('{"caught":true}', { status: window.__submitStatus }));
             }
             return real(url, opts);
         };
         window.alert = function () {};
     });
+    await page.evaluate(s => { window.__submitStatus = s; }, SUBMIT_STATUS);
 
     // A sector first, then the file.
     await page.waitForSelector('.category-btn-icon', { timeout: 20000 });
@@ -163,7 +174,7 @@ function check(name, got, want) {
     check('three files are listed', names.length, 3);
     check('named for the client', names[0], 'Panel Test Analytics.pptx');
     check('nothing downloaded on its own', await page.evaluate(() => window.__dl), 0);
-    check('the submission still went', await page.evaluate(() => window.__submitted !== null), true);
+    check('the submission was attempted', await page.evaluate(() => window.__submitted !== null), true);
     check('the page did not navigate away', /test-upload-local/.test(page.url()), true);
     check('the diagnostics are still open', await page.isVisible('#mapperDiag, .mapper-diag, [id*=iag]'), true);
 
@@ -176,13 +187,28 @@ function check(name, got, want) {
     const zip = require(path.join(ROOT, 'node_modules/fflate')).unzipSync(new Uint8Array(fs.readFileSync(zipTo)));
     check('the zip holds all three', Object.keys(zip).sort(), names.slice().sort());
     console.log('   zip ' + (fs.statSync(zipTo).size / 1048576).toFixed(1) + ' MB');
-    await page.screenshot({ path: path.join(TMP, 'panel.png'), fullPage: true });
+    await page.screenshot({ path: path.join(TMP, 'panel-' + SUBMIT_STATUS + '.png'), fullPage: true });
 
     if (errors.length) { fail++; console.log('  FAIL page errors:\n    ' + errors.join('\n    ')); }
     await browser.close();
-    server.close();
-    console.log('\npanel screenshot: ' + path.join(TMP, 'panel.png'));
+    await new Promise(r => server.close(r));
+    console.log('   panel screenshot: ' + path.join(TMP, 'panel-' + SUBMIT_STATUS + '.png'));
+}
 
+(async () => {
+    await run(200);
+    await run(503);
+    // The fixture goes; the screenshots are the thing worth looking at, so
+    // they are moved somewhere that survives.
+    const kept = [];
+    for (const f of fs.readdirSync(TMP)) {
+        if (!/^panel-.*\.png$/.test(f)) continue;
+        const to = path.join(require('os').tmpdir(), f);
+        fs.copyFileSync(path.join(TMP, f), to);
+        kept.push(to);
+    }
+    fs.rmSync(TMP, { recursive: true, force: true });
+    if (kept.length) console.log('\nscreenshots: ' + kept.join(', '));
     console.log('\n%d checked, %d failing', pass + fail, fail);
     process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

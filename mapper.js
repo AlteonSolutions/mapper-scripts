@@ -1695,7 +1695,21 @@
                                 MapperDiag.fail('Upload failed', err && err.message ? err.message : String(err));
                                 btn.disabled = false;
                                 btn.innerHTML = originalHTML;
-                                alert('Submission failed — please try again or contact support.\n\nError: ' + err.message);
+                                // The files are built and in hand either way.
+                                // They used to download themselves the moment
+                                // they existed, so a failed submission never
+                                // cost anybody their deck; listing them instead
+                                // quietly made them hostage to it. The
+                                // submission is the archive copy and the record
+                                // that a run happened - worth saying loudly
+                                // when it fails, but not worth withholding an
+                                // hour of somebody's work over.
+                                if (pendingDeliverables) {
+                                    showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
+                                }
+                                alert('Submission failed — please try again or contact support.'
+                                    + (pendingDeliverables ? '\n\nYour files were still built and are on the page below.' : '')
+                                    + '\n\nError: ' + err.message);
                             });
                         };
                         reader.onerror = function() {
