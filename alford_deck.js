@@ -651,8 +651,62 @@
         var plotPt = frame.cx * wFrac / 12700;
         var barPt = (plotPt / cats) * (100 / (100 + gap));
         var usable = barPt * 0.95;
-        var size = ceiling;
-        while (longest * size * 0.6 > usable && size > 7) size -= 0.5;
+        var fits = function (chars, pt) { return chars * pt * 0.6 <= usable; };
+        var sizeFor = function (chars) {
+            var s = ceiling;
+            while (!fits(chars, s) && s > 7) s -= 0.5;
+            return s;
+        };
+        var size = sizeFor(longest);
+
+        // Where seven point still will not do, shorten the label rather than
+        // the type.
+        //
+        // Ten years of a spotlight puts the bars at a third of the width five
+        // years gives them, and "$1,374,567" is ten characters however small
+        // it is set: at the floor it was still half as wide again as the bar
+        // it sat in, and the figures ran into each other across the chart.
+        // Thousands reads it as "$1,375K" - seven characters, and the same
+        // number. Only the data labels are restyled; the axis keeps the format
+        // it was drawn with.
+        //
+        // Not where it would cost the reader the figure: a scale is only taken
+        // if the smallest thing on the chart still rounds to something, so a
+        // $400 sponsorship never reads "$0K".
+        var scale = null;
+        if (!fits(longest, size)) {
+            var values = [];
+            var gi = -1;
+            xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, function (ser) {
+                gi++;
+                if (!isBar[gi]) return ser;
+                var block = /<c:val>[\s\S]*?<\/c:val>/.exec(ser);
+                if (block) {
+                    var m, pt = /<c:pt idx="\d+"[^>]*><c:v>([^<]*)<\/c:v>/g;
+                    while ((m = pt.exec(block[0]))) {
+                        var v = Math.abs(parseFloat(m[1]));
+                        if (isFinite(v) && v > 0) values.push(v);
+                    }
+                }
+                return ser;
+            });
+            var smallest = values.length ? Math.min.apply(Math, values) : 0;
+            var biggest = values.length ? Math.max.apply(Math, values) : 0;
+            var SCALES = [
+                { div: 1e3, code: '"$"#,##0,"K";\\-"$"#,##0,"K";""', decimals: 0 },
+                { div: 1e6, code: '"$"#,##0.0,,"M";\\-"$"#,##0.0,,"M";""', decimals: 1 },
+            ];
+            for (var s = 0; s < SCALES.length; s++) {
+                var sc = SCALES[s];
+                if (!(smallest / sc.div >= (sc.decimals ? 0.05 : 0.5))) continue;
+                var chars = (Math.round(biggest / sc.div * (sc.decimals ? 10 : 1))
+                    / (sc.decimals ? 10 : 1)).toLocaleString('en-US',
+                    { minimumFractionDigits: sc.decimals, maximumFractionDigits: sc.decimals });
+                var len = chars.length + 2;              // the $ and the K or M
+                var trySize = sizeFor(len);
+                if (fits(len, trySize)) { scale = sc; size = trySize; break; }
+            }
+        }
 
         // apply it to every label on every bar series, as the third pass did
         var si = -1, changed = 0;
@@ -661,7 +715,18 @@
             if (!isBar[si]) return ser;
             changed++;
             return ser.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/g, function (block) {
-                return block.replace(/\bsz="\d+"/g, 'sz="' + Math.round(size * 100) + '"');
+                var out = block.replace(/\bsz="\d+"/g, 'sz="' + Math.round(size * 100) + '"');
+                if (scale) {
+                    // A replacement function, not a string: the format code
+                    // escapes to ...&quot;$&quot;..., and "$&" in a
+                    // replacement string means "the whole match", which spliced
+                    // the old format back into the middle of the new one.
+                    var code = scale.code.replace(/"/g, '&quot;');
+                    out = out.replace(/(<c:numFmt formatCode=")[^"]*(")/, function (m, a, b) {
+                        return a + code + b;
+                    });
+                }
+                return out;
             });
         });
         this.setXml(chartPart, xml);

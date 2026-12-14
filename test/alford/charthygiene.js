@@ -64,8 +64,33 @@ function seriesOf(xml) {
             const at = block[0].lastIndexOf('</c:dLbl>');
             defaultNamed = /<c:showSerName val="1"\/>/.test(at < 0 ? block[0] : block[0].slice(at));
         }
-        return { name: tx ? tx[1] : '?', values, labels, defaultNamed };
+        // What the data labels are set in, and the format they are written in:
+        // both live on the series' own <c:dLbls>, not on the cached numbers.
+        let labelPt = 0, labelFormat = '';
+        if (block) {
+            const szs = [...block[0].matchAll(/\bsz="(\d+)"/g)].map(m => Number(m[1]) / 100);
+            labelPt = szs.length ? Math.max(...szs) : 0;
+            const nf = /<c:numFmt formatCode="([^"]*)"/.exec(block[0]);
+            labelFormat = nf ? nf[1].replace(/&quot;/g, '"') : '';
+        }
+        return { name: tx ? tx[1] : '?', values, labels, defaultNamed, labelPt, labelFormat };
     });
+}
+
+// The longest label a series will draw, as the number format writes it.
+function widest(values, format) {
+    const thousands = /,"K"/.test(format);
+    const millions = /,,"M"/.test(format);
+    let longest = '';
+    for (const k of Object.keys(values)) {
+        const v = Math.abs(values[k]);
+        if (!(v > 0)) continue;                      // a zero prints as nothing
+        const text = millions ? '$' + (v / 1e6).toFixed(1) + 'M'
+                   : thousands ? '$' + Math.round(v / 1e3).toLocaleString('en-US') + 'K'
+                   : '$' + Math.round(v).toLocaleString('en-US');
+        if (text.length > longest.length) longest = text;
+    }
+    return longest;
 }
 
 function check(file) {
@@ -74,7 +99,7 @@ function check(file) {
     let charts = 0;
 
     // which graphic frame each chart part hangs off, for naming in the report
-    const frameOf = {};
+    const frameOf = {}, frameW = {};
     for (const p of Object.keys(zip)) {
         const m = /^ppt\/slides\/_rels\/(slide\d+\.xml)\.rels$/.exec(p);
         if (!m) continue;
@@ -87,6 +112,10 @@ function check(file) {
             const frame = new RegExp('<p:graphicFrame>[\\s\\S]*?r:id="' + id + '"').exec(slide);
             const nm = frame && /name="([^"]*)"/.exec(frame[0]);
             frameOf['ppt/charts/' + t[1]] = nm ? nm[1] : t[1];
+            // ...and how wide it is drawn, which is what decides whether a
+            // label fits inside a bar.
+            const ext = frame && /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(frame[0]);
+            if (ext) frameW['ppt/charts/' + t[1]] = Number(ext[1]);
         }
     }
 
@@ -104,6 +133,37 @@ function check(file) {
             });
             problems.push(where + ': ' + hidden + ' hidden series still in the file ('
                 + names.join(', ') + ')');
+        }
+
+        // A label wider than the bar it sits in. Ten years of a spotlight
+        // leaves each bar a third of the width five years gives it, and
+        // "$1,374,567" is ten characters however small it is set - the
+        // figures ran into each other right across the chart. The arithmetic
+        // here is deliberately its own, from the frame on the slide rather
+        // than from anything the fitter recorded.
+        const bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        if (bar && /<c:barDir val="col"\/>/.test(bar[0]) && frameW[p]) {
+            const lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+            const wm = lay && /<c:w val="([^"]+)"\/>/.exec(lay[0]);
+            const gap = Number((/<c:gapWidth val="(\d+)"/.exec(bar[0]) || [, '150'])[1]);
+            // From the categories, not the first ptCount in the chart: that
+            // one belongs to the series name's cache and is always 1, which
+            // made every bar look a whole plot wide.
+            const catBlock = /<c:cat>[\s\S]*?<\/c:cat>/.exec(bar[0]);
+            const cats = catBlock
+                ? Number((/<c:ptCount val="(\d+)"\/>/.exec(catBlock[0]) || [, '0'])[1]) : 0;
+            const plotPt = frameW[p] / 12700 * (wm ? Number(wm[1]) : 0.95);
+            const usable = cats ? (plotPt / cats) * (100 / (100 + gap)) * 0.95 : 0;
+            for (const s of seriesOf(xml)) {
+                if (!usable || !s.labelPt) continue;
+                const text = widest(s.values, s.labelFormat);
+                if (text.length * s.labelPt * 0.6 > usable + 0.5) {
+                    problems.push(where + ': "' + s.name + '" labels do not fit their bars - "'
+                        + text + '" at ' + s.labelPt + 'pt needs '
+                        + (text.length * s.labelPt * 0.6).toFixed(0) + 'pt of a '
+                        + usable.toFixed(0) + 'pt bar');
+                }
+            }
         }
 
         for (const s of seriesOf(xml)) {
