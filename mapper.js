@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-14 16:16 UTC';
-    var MAPPER_VERSION = 'STANDALONE s337';
+    var MAPPER_BUILD   = '2026-12-14 16:37 UTC';
+    var MAPPER_VERSION = 'STANDALONE s338';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -49,6 +49,10 @@
     //   21.7MB an SW-scale file would otherwise cost
     //
     // Everything needed to file it lands in headers, since the body is the file.
+    // Where a run that went wrong is sent. Only ever used from the failure
+    // panel, and only when somebody presses the button.
+    var SUPPORT_EMAIL = 'duke@getdatabasey.com';
+
     var PA_ORIGINAL_URL = 'https://defaulted5c7128d9ed46fb9e402a0fae8db2.22.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/29/workflows/c431f3f9f23d41a2ab3481a8fdabe84b/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=0PlDvEuSVDHipptJMC8V1ZOT9VnjmwnZT5xDeb5MEtA';
 
     // The donor-map service, for the cloud pilot. The URL is not a secret: the
@@ -486,6 +490,62 @@
         // A clean run has nothing worth reading, so it redirects on its own. A run
         // that recorded a warning waits for a click instead, so whoever submitted
         // can read the note - or copy it - before the page goes away.
+        // What a run that stopped puts in front of the person it stopped for.
+        //
+        // The panel on its own is a wall of timings, and "use Copy diagnostics
+        // and send it to support" leaves them to work out who support is and
+        // what to paste. One button copies the report and opens a message
+        // already addressed, so the only thing left to do is paste and send.
+        //
+        // The clipboard write has to happen inside the click, or Safari and
+        // Firefox refuse it; the mail window is opened after, for the same
+        // reason - a popup not tied to a gesture is blocked.
+        function offerToSend() {
+            if (!ensureBox() || box.querySelector('#mapperDiagSend')) return;
+            var bar = document.createElement('div');
+            bar.style.cssText = 'margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb;';
+            bar.innerHTML =
+                '<div style="font-size:13px;color:#b45309;margin-bottom:10px;line-height:1.5;">'
+                + 'Something went wrong, and nothing was sent. Press the button below and we will '
+                + 'look at it - it copies the detail and opens a message to '
+                + '<strong>' + SUPPORT_EMAIL + '</strong> for you to send.</div>'
+                + '<button type="button" id="mapperDiagSend" style="border:0;background:' + themeColor
+                + ';color:#fff;border-radius:6px;padding:9px 20px;font-size:13px;font-weight:600;'
+                + 'cursor:pointer;">Send diagnostics</button>';
+            box.appendChild(bar);
+            box.querySelector('#mapperDiagSend').addEventListener('click', function () {
+                var btn = this, txt = report();
+                copyText(txt);
+                var subject = 'Mapper diagnostics - ' + (isSW ? 'SW' : isHF ? 'HF' : isAlford ? 'Alford' : 'Databasey')
+                    + ' - ' + MAPPER_VERSION;
+                // The report goes in the body where it fits, and is on the
+                // clipboard regardless: a mailto long enough to carry a full
+                // run is silently truncated by some mail clients, and a
+                // truncated diagnostic is worse than none.
+                var body = 'The detail is on my clipboard - pasting it below.\n\n';
+                window.location.href = 'mailto:' + SUPPORT_EMAIL
+                    + '?subject=' + encodeURIComponent(subject)
+                    + '&body=' + encodeURIComponent(body);
+                btn.textContent = 'Copied - paste it into the message';
+                btn.disabled = true;
+                btn.style.opacity = '.75';
+            });
+        }
+
+        // Clipboard, with the fallback the copy button already needed.
+        function copyText(txt) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(txt).catch(stuffIntoTextarea);
+            } else stuffIntoTextarea();
+            function stuffIntoTextarea() {
+                var ta = document.createElement('textarea');
+                ta.value = txt; ta.style.cssText = 'position:fixed;top:-1000px;';
+                document.body.appendChild(ta); ta.select();
+                try { document.execCommand('copy'); } catch (e) {}
+                document.body.removeChild(ta);
+            }
+        }
+
         function holdForContinue(onContinue) {
             reveal();
             if (!ensureBox()) { onContinue(); return; }
@@ -506,8 +566,9 @@
             ok:    function(label, detail) { done = true; add(label, detail); setStatus(label, 'info'); },
             warn:  function(label, detail) { add(label, detail, 'warn'); reveal(); setStatus(label, 'warn'); },
             fail:  function(label, detail) { done = true; add(label, detail, 'error'); reveal();
-                     setStatus('Stopped — ' + label + '. Use "Copy diagnostics" and send it to support.', 'error');
+                     setStatus('Stopped — ' + label + '.', 'error');
                      persist();
+                     offerToSend();
                      // The panel is the message once something has gone wrong; leaving
                      // a cheerful "Uploading…" pulsing above it reads as still running.
                      try { MapperStatus.hide(); } catch (e) {} },
@@ -1743,7 +1804,12 @@
                                     MapperDiag.persist();
                                     MapperStatus.done(handing ? 'Ready to download' : 'Submitted');
                                     if (handing) {
-                                        if (held) MapperDiag.reveal();
+                                        // Only a run with something wrong with
+                                        // it opens the panel. warn() and fail()
+                                        // open it themselves, so a clean run
+                                        // simply never does - the files are the
+                                        // message, not the timings.
+                                        if (MapperDiag.hasWarnings()) MapperDiag.reveal();
                                         // The button was left spinning because
                                         // the page used to navigate away from
                                         // it. Staying put means it sits there
@@ -1775,9 +1841,11 @@
                                 if (pendingDeliverables) {
                                     showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
                                 }
-                                alert('Submission failed — please try again or contact support.'
-                                    + (pendingDeliverables ? '\n\nYour files were still built and are on the page below.' : '')
-                                    + '\n\nError: ' + err.message);
+                                // Short, because the panel below now says what
+                                // to do about it and offers the button to do it.
+                                alert('Submission failed.'
+                                    + (pendingDeliverables ? ' Your files were still built and are on the page below.' : '')
+                                    + '\n\nThere are details and a "Send diagnostics" button under the form.');
                             });
                         };
                         reader.onerror = function() {
