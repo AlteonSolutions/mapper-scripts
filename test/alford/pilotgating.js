@@ -95,16 +95,38 @@ async function run(c, port) {
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q,
                     { waitUntil: 'load' });
+    // A pilot run never submits, so its data file has to be read out of the
+    // archive instead. Capture both, and keep the bytes of anything archived.
     await page.evaluate(() => {
         window.__submitted = null;
+        window.__archived = [];
         const real = window.fetch.bind(window);
-        window.fetch = function (url, opts) {
+        window.fetch = async function (url, opts) {
             const u = String(url && url.url ? url.url : url);
             if (opts && opts.method === 'POST' && /powerplatform\.com/.test(u)) {
                 let parsed = null;
                 try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
-                if (parsed && parsed.file_content) window.__submitted = parsed;
-                return Promise.resolve(new Response('{"ok":1}', { status: 200 }));
+                if (parsed && parsed.file_content) {
+                    window.__submitted = parsed;
+                } else {
+                    const h = opts.headers || {};
+                    let b64 = null;
+                    const body = opts.body;
+                    const buf = body && body.arrayBuffer ? await body.arrayBuffer()
+                              : body && body.byteLength != null ? body : null;
+                    if (buf) {
+                        const u8 = new Uint8Array(buf.buffer || buf);
+                        let bin = '';
+                        for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+                        b64 = btoa(bin);
+                    }
+                    window.__archived.push({
+                        name: decodeURIComponent(h['x-original-filename'] || ''),
+                        kind: h['x-archive-kind'] || 'upload',
+                        b64: b64
+                    });
+                }
+                return new Response('{"ok":1}', { status: 200 });
             }
             return real(url, opts);
         };
@@ -149,9 +171,24 @@ async function run(c, port) {
     await page.fill('#mapper-first-name', 'Mary');
     await page.fill('#mapper-last-name', 'Petersen');
     await page.click('#customSubmitBtn');
-    await page.waitForFunction(() => window.__submitted !== null, null, { timeout: 300000 });
 
-    const b64 = await page.evaluate(() => window.__submitted.file_content);
+    // The pilot hands the files over on the page and posts nothing to the
+    // analytics flow. Everyone else submits, exactly as they always have.
+    let b64;
+    if (c.pilot) {
+        await page.waitForSelector('#mapperFiles', { state: 'visible', timeout: 300000 });
+        check('nothing reaches the analytics flow',
+            await page.evaluate(() => window.__submitted), null);
+        b64 = await page.evaluate(() => {
+            const f = window.__archived.filter(a => / Data File\.xlsx$/.test(a.name));
+            return f.length === 1 ? f[0].b64 : null;
+        });
+        check('the data file is archived, once', typeof b64, 'string');
+    } else {
+        await page.waitForFunction(() => window.__submitted !== null, null, { timeout: 300000 });
+        b64 = await page.evaluate(() => window.__submitted.file_content);
+    }
+
     const out = XLSX.read(Buffer.from(b64, 'base64'), { type: 'buffer' });
     const cols = XLSX.utils.sheet_to_json(out.Sheets['Constituent Data'], { header: 1 })[0];
     check(says(c, 'the data file ends where it always did',
