@@ -52,6 +52,16 @@
     // Where a run that went wrong is sent. Only ever used from the failure
     // panel, and only when somebody presses the button.
     var SUPPORT_EMAIL = 'duke@getdatabasey.com';
+    // HTTP-trigger flow that emails the diagnostics report. Its body is the
+    // report, as plain text; x-subject carries a ready-made subject line, and
+    // the rest of the headers are there so the flow can file or filter without
+    // reading the body.
+    //
+    // Empty until that flow exists, and empty is not broken: the button then
+    // does what it did before, copying the report and opening a message for
+    // the person to send. Filling it in is the only change needed to turn a
+    // report somebody has to remember to send into one that is already sent.
+    var PA_DIAG_URL = '';
 
     var PA_ORIGINAL_URL = 'https://defaulted5c7128d9ed46fb9e402a0fae8db2.22.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/29/workflows/c431f3f9f23d41a2ab3481a8fdabe84b/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=0PlDvEuSVDHipptJMC8V1ZOT9VnjmwnZT5xDeb5MEtA';
 
@@ -72,6 +82,50 @@
     // generated - so leaving it blank is a safe default, not a broken one.
     var MAPS_API_URL   = 'https://donormaps.gentletree-33baead1.eastus2.azurecontainerapps.io';
     var MAPS_API_TOKEN = '1ce6019dca2be8b32f2abd181fce8e1b2d30f4f5b765366979f444d0b7840909';
+
+    // ---- where a run's files belong in the archive -------------------------
+    // The flow used to decide, and it decided once: everything landed in a
+    // folder called Original Data Files. That was true when the only thing
+    // archived was the client's upload. It now also holds three deliverables
+    // and the processed data file, none of which are original data files, all
+    // of them named after a client whose other runs sit in the same flat list.
+    //
+    // Deciding it here instead means the shape of the archive is a line of
+    // JavaScript rather than an expression buried in a flow, and a run's files
+    // are sent a folder to go in rather than a kind to be sorted by. The flow
+    // needs one change for this and then never again: file into
+    // x-archive-folder instead of a hardcoded path.
+    //
+    // SharePoint refuses " * : < > ? / \ | in a name, trims leading and
+    // trailing spaces and dots, and will not take a segment opening with a
+    // tilde, so each part is cleaned before it goes in.
+    function folderSafe(s) {
+        var out = String(s == null ? '' : s)
+            .replace(/["*:<>?\/\\|#%]/g, '-')
+            .replace(/\s+/g, ' ')
+            .replace(/^[\s.~]+/, '')
+            .replace(/[\s.]+$/, '')
+            .slice(0, 80)
+            .replace(/[\s.]+$/, '');
+        return out || 'Unnamed';
+    }
+
+    // Every file of one run shares a folder, whether it is posted the second
+    // Submit is pressed or three minutes later when the deck is built, so the
+    // stamp comes off the submission id rather than off the clock. The two
+    // flows stamping their own times is exactly what this avoids.
+    function runStamp(submissionId) {
+        var ms = Number(String(submissionId || '').split('-')[0]);
+        var d = isFinite(ms) && ms > 0 ? new Date(ms) : new Date();
+        var p = function (n) { return (n < 10 ? '0' : '') + n; };
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+             + ' ' + p(d.getHours()) + p(d.getMinutes());
+    }
+
+    function archiveFolder(meta) {
+        return 'Analytics Runs/' + folderSafe(meta.clientName)
+             + '/' + runStamp(meta.submissionId);
+    }
 
     // Post one of the files a run produced to the same archive flow.
     //
@@ -100,6 +154,7 @@
                 'x-form-source': meta.formSource || '',
                 'x-analysis-type': meta.analysisType || '',
                 'x-original-filename': encodeURIComponent(file.name || 'file'),
+                'x-archive-folder': encodeURIComponent(archiveFolder(meta)),
                 'x-archive-kind': 'deliverable'
             },
             body: file.bytes
@@ -146,7 +201,9 @@
                 'x-contact-email': encodeURIComponent(meta.email || ''),
                 'x-form-source': meta.formSource || '',
                 'x-analysis-type': meta.analysisType || '',
-                'x-original-filename': encodeURIComponent(uploadedFile.name || 'upload.xlsx')
+                'x-original-filename': encodeURIComponent(uploadedFile.name || 'upload.xlsx'),
+                'x-archive-folder': encodeURIComponent(archiveFolder(meta)),
+                'x-archive-kind': 'upload'
             },
             body: uploadedFile
         }).then(function(res) {
@@ -496,12 +553,12 @@
         //
         // The panel on its own is a wall of timings, and "use Copy diagnostics
         // and send it to support" leaves them to work out who support is and
-        // what to paste. One button copies the report and opens a message
-        // already addressed, so the only thing left to do is paste and send.
+        // what to paste. One button sends it instead.
         //
-        // The clipboard write has to happen inside the click, or Safari and
-        // Firefox refuse it; the mail window is opened after, for the same
-        // reason - a popup not tied to a gesture is blocked.
+        // It is still a button rather than an automatic post. A run that
+        // stopped belongs to the person in front of it, and a client who has
+        // just watched their donor file fail should be the one who decides
+        // that an account of it leaves their browser.
         function offerToSend() {
             if (!ensureBox() || box.querySelector('#mapperDiagSend')) return;
             var bar = document.createElement('div');
@@ -509,28 +566,56 @@
             bar.innerHTML =
                 '<div style="font-size:13px;color:#b45309;margin-bottom:10px;line-height:1.5;">'
                 + 'Something went wrong, and nothing was sent. Press the button below and we will '
-                + 'look at it - it copies the detail and opens a message to '
-                + '<strong>' + SUPPORT_EMAIL + '</strong> for you to send.</div>'
+                + 'look at it - it sends the detail to <strong>' + SUPPORT_EMAIL + '</strong>.'
+                + (PA_DIAG_URL ? '' : ' It copies the detail and opens a message for you to send.')
+                + '</div>'
                 + '<button type="button" id="mapperDiagSend" style="border:0;background:' + themeColor
                 + ';color:#fff;border-radius:6px;padding:9px 20px;font-size:13px;font-weight:600;'
                 + 'cursor:pointer;">Send diagnostics</button>';
             box.appendChild(bar);
             box.querySelector('#mapperDiagSend').addEventListener('click', function () {
                 var btn = this, txt = report();
-                copyText(txt);
-                var subject = 'Mapper diagnostics - ' + (isSW ? 'SW' : isHF ? 'HF' : isAlford ? 'Alford' : 'Databasey')
-                    + ' - ' + MAPPER_VERSION;
-                // The report goes in the body where it fits, and is on the
-                // clipboard regardless: a mailto long enough to carry a full
-                // run is silently truncated by some mail clients, and a
-                // truncated diagnostic is worse than none.
-                var body = 'The detail is on my clipboard - pasting it below.\n\n';
-                window.location.href = 'mailto:' + SUPPORT_EMAIL
-                    + '?subject=' + encodeURIComponent(subject)
-                    + '&body=' + encodeURIComponent(body);
-                btn.textContent = 'Copied - paste it into the message';
+                var brand = isSW ? 'SW' : isHF ? 'HF' : isAlford ? 'Alford' : 'Databasey';
+                var subject = 'Mapper diagnostics - ' + brand + ' - ' + MAPPER_VERSION;
+                var spent = function (label) {
+                    btn.textContent = label;
+                    btn.disabled = true;
+                    btn.style.opacity = '.75';
+                };
+                // Handing it over by hand: the clipboard write has to happen
+                // inside the click or Safari and Firefox refuse it, and the
+                // mail window is opened after for the same reason. The report
+                // goes on the clipboard rather than into the mailto because a
+                // mailto long enough to carry a full run is silently truncated
+                // by some mail clients, and a truncated diagnostic is worse
+                // than none.
+                var byHand = function (why) {
+                    copyText(txt);
+                    window.location.href = 'mailto:' + SUPPORT_EMAIL
+                        + '?subject=' + encodeURIComponent(subject + (why ? ' (' + why + ')' : ''))
+                        + '&body=' + encodeURIComponent('The detail is on my clipboard - pasting it below.\n\n');
+                    spent('Copied - paste it into the message');
+                };
+                if (!PA_DIAG_URL) return byHand('');
+                btn.textContent = 'Sending…';
                 btn.disabled = true;
-                btn.style.opacity = '.75';
+                fetch(PA_DIAG_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'text/plain;charset=utf-8',
+                        'x-subject': encodeURIComponent(subject),
+                        'x-form-source': brand,
+                        'x-mapper-version': MAPPER_VERSION
+                    },
+                    body: txt
+                }).then(function (res) {
+                    if (res.ok) spent('Sent - thank you');
+                    // A failed send is the one thing that must not end here:
+                    // the run has already gone wrong, and losing the account of
+                    // why is the whole cost. Falls back to the hand route, and
+                    // says in the subject that it had to.
+                    else { btn.disabled = false; byHand('send failed, HTTP ' + res.status); }
+                }, function () { btn.disabled = false; byHand('send failed'); });
             });
         }
 
