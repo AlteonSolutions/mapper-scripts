@@ -1683,6 +1683,13 @@
                                     MapperStatus.done(handing ? 'Ready to download' : 'Submitted');
                                     if (handing) {
                                         if (held) MapperDiag.reveal();
+                                        // The button was left spinning because
+                                        // the page used to navigate away from
+                                        // it. Staying put means it sits there
+                                        // reading "Working..." over a finished
+                                        // run, with the files listed below it.
+                                        btn.disabled = true;
+                                        btn.innerHTML = 'Submitted';
                                         showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
                                     } else if (held) MapperDiag.holdForContinue(goToConfirmation);
                                     else setTimeout(goToConfirmation, 2500);

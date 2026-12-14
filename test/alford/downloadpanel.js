@@ -177,6 +177,20 @@ async function run(SUBMIT_STATUS) {
     check('the submission was attempted', await page.evaluate(() => window.__submitted !== null), true);
     check('the page did not navigate away', /test-upload-local/.test(page.url()), true);
     check('the diagnostics are still open', await page.isVisible('#mapperDiag, .mapper-diag, [id*=iag]'), true);
+    // The page used to navigate away from this button, so nobody saw it
+    // afterwards. Staying put, a spinner over a finished run reads as
+    // still running.
+    const submitBtn = await page.evaluate(() => {
+        const b = document.getElementById('customSubmitBtn');
+        return b ? { text: b.textContent.trim(), disabled: b.disabled } : null;
+    });
+    check('the submit button is not left spinning', /working|\.\.\./i.test(submitBtn.text), false);
+    // A run that went through is done, and pressing it again would send the
+    // same thing twice. A run whose submission failed is not done - the files
+    // are in hand either way, but the archive copy never arrived, so the
+    // button stays live to try again.
+    check('the submit button matches whether the run finished',
+        submitBtn.disabled, SUBMIT_STATUS === 200);
 
     const one = await Promise.all([page.waitForEvent('download'), page.click('#mapperFiles .mf-row .mf-btn')]);
     check('a single file downloads', one[0].suggestedFilename(), names[0]);
