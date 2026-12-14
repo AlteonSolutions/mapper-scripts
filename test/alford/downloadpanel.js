@@ -80,13 +80,11 @@ function check(name, got, want) {
     else { fail++; console.log('  FAIL ' + name + '\n         got  ' + g + '\n         want ' + w); }
 }
 
-// Run the whole flow once with the submission accepted and once with it
-// refused. The files are built before the submission is even sent, so a run
-// that cannot reach the flow must still hand them over - they used to download
-// themselves and were never at the submission's mercy.
-async function run(SUBMIT_STATUS) {
-    console.log('\n=== submission returns ' + SUBMIT_STATUS
-        + (SUBMIT_STATUS === 200 ? '' : ' (the flow is unreachable)'));
+// One run. A pilot run no longer posts to the analytics flow at all, so there
+// is no submission left to succeed or fail - what used to be two cases is one.
+// The submission path still has a test: pilotgating.js submits for every brand
+// that is not the pilot and reads the data file that arrives.
+async function run() {
     await new Promise(r => server.listen(0, r));
     const port = server.address().port;
     const base = 'http://localhost:' + port;
@@ -121,13 +119,15 @@ async function run(SUBMIT_STATUS) {
                     return Promise.resolve(new Response('{"no flow":1}', { status: 503 }));
                 }
                 window.__submitted = parsed;
-                return Promise.resolve(new Response('{"caught":true}', { status: window.__submitStatus }));
+                // Nothing should reach here on a pilot run; recorded so the
+                // test can say so rather than simply not noticing.
+                return Promise.resolve(new Response('{"caught":true}', { status: 200 }));
             }
             return real(url, opts);
         };
         window.alert = function () {};
     });
-    await page.evaluate(s => { window.__submitStatus = s; }, SUBMIT_STATUS);
+
 
     // A sector first, then the file.
     await page.waitForSelector('.category-btn-icon', { timeout: 20000 });
@@ -181,7 +181,11 @@ async function run(SUBMIT_STATUS) {
     check('three files are listed', names.length, 3);
     check('named for the client', names[0], 'Panel Test Analytics.pptx');
     check('nothing downloaded on its own', await page.evaluate(() => window.__dl), 0);
-    check('the submission was attempted', await page.evaluate(() => window.__submitted !== null), true);
+    // A pilot run no longer posts to the analytics flow: it has already built
+    // a deck, and that flow's job is to build one. What it still does is
+    // archive - the upload, the deliverables, and the processed data file.
+    check('nothing was posted to the analytics flow',
+        await page.evaluate(() => window.__submitted), null);
     check('the page did not navigate away', /test-upload-local/.test(page.url()), true);
     // The panel opens for a run with something wrong with it and stays shut
     // otherwise. Both runs here warn - no map service is reachable from a
@@ -190,8 +194,9 @@ async function run(SUBMIT_STATUS) {
     // offline, because the maps always fail here.
     check('the diagnostics panel is open, because this run warned',
         await page.isVisible('#mapperDiagBox'), true);
-    check('the Send diagnostics button belongs to the failed run only',
-        await page.evaluate(() => !!document.getElementById('mapperDiagSend')), SUBMIT_STATUS !== 200);
+    // A warning opens the panel; only a run that stopped offers the button.
+    check('no Send diagnostics button, because nothing failed',
+        await page.evaluate(() => !!document.getElementById('mapperDiagSend')), false);
     // The page used to navigate away from this button, so nobody saw it
     // afterwards. Staying put, a spinner over a finished run reads as
     // still running.
@@ -200,27 +205,29 @@ async function run(SUBMIT_STATUS) {
         return b ? { text: b.textContent.trim(), disabled: b.disabled } : null;
     });
     check('the submit button is not left spinning', /working|\.\.\./i.test(submitBtn.text), false);
-    // A run that went through is done, and pressing it again would send the
-    // same thing twice. A run whose submission failed is not done - the files
-    // are in hand either way, but the archive copy never arrived, so the
-    // button stays live to try again.
-    check('the submit button matches whether the run finished',
-        submitBtn.disabled, SUBMIT_STATUS === 200);
+    check('the submit button says the run is over', submitBtn.text, 'Finished');
+    check('the submit button cannot be pressed again', submitBtn.disabled, true);
 
     // The three deliverables go to the archive flow too, one call each. The
     // interactive map does not - it is not built here anyway, but the rule is
     // asserted rather than assumed.
-    await page.waitForFunction(() => window.__archived.length >= 4, null, { timeout: 30000 })
+    await page.waitForFunction(() => window.__archived.length >= 5, null, { timeout: 30000 })
         .catch(() => {});
     const archived = await page.evaluate(() => window.__archived);
     const sentNames = archived.map(a => a.name).sort();
     check('the uploaded file is archived as before',
         archived.filter(a => a.kind === '').map(a => a.name), ['panel.xlsx']);
+    // The three on the panel, and the processed data file, which is archived
+    // under the same kind but was never one of the files handed over.
     check('each deliverable is archived, one call each',
-        archived.filter(a => a.kind === 'deliverable').map(a => a.name).sort(), names.slice().sort());
+        archived.filter(a => a.kind === 'deliverable').map(a => a.name).sort(),
+        names.concat(['Panel Test Data File.xlsx']).sort());
     check('no map is archived', sentNames.some(n => /\.html$/.test(n)), false);
     check('they all carry one submission id',
         new Set(archived.map(a => a.id)).size, 1);
+    // It was built for the analytics flow and now has nowhere else to go.
+    check('the processed data file is archived too',
+        sentNames.some(n => / Data File\.xlsx$/.test(n)), true);
 
     const one = await Promise.all([page.waitForEvent('download'), page.click('#mapperFiles .mf-row .mf-btn')]);
     check('a single file downloads', one[0].suggestedFilename(), names[0]);
@@ -231,22 +238,21 @@ async function run(SUBMIT_STATUS) {
     const zip = require(path.join(ROOT, 'node_modules/fflate')).unzipSync(new Uint8Array(fs.readFileSync(zipTo)));
     check('the zip holds all three', Object.keys(zip).sort(), names.slice().sort());
     console.log('   zip ' + (fs.statSync(zipTo).size / 1048576).toFixed(1) + ' MB');
-    await page.screenshot({ path: path.join(TMP, 'panel-' + SUBMIT_STATUS + '.png'), fullPage: true });
+    await page.screenshot({ path: path.join(TMP, 'panel.png'), fullPage: true });
 
     if (errors.length) { fail++; console.log('  FAIL page errors:\n    ' + errors.join('\n    ')); }
     await browser.close();
     await new Promise(r => server.close(r));
-    console.log('   panel screenshot: ' + path.join(TMP, 'panel-' + SUBMIT_STATUS + '.png'));
+    console.log('   panel screenshot: ' + path.join(TMP, 'panel.png'));
 }
 
 (async () => {
-    await run(200);
-    await run(503);
+    await run();
     // The fixture goes; the screenshots are the thing worth looking at, so
     // they are moved somewhere that survives.
     const kept = [];
     for (const f of fs.readdirSync(TMP)) {
-        if (!/^panel-.*\.png$/.test(f)) continue;
+        if (!/^panel.*\.png$/.test(f)) continue;
         const to = path.join(require('os').tmpdir(), f);
         fs.copyFileSync(path.join(TMP, f), to);
         kept.push(to);
