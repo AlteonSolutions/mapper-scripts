@@ -393,6 +393,145 @@ console.log('\ncurrency formats');
     did(`${fixed} two-decimal currency format${fixed === 1 ? '' : 's'} squared off on ${charts} chart${charts === 1 ? '' : 's'}`);
 })();
 
+// --------------------------------------------- slide 12 squared up
+// Average and Median Gift are a mirror pair with a column of type labels down
+// the middle, and in the designed deck nothing about them is symmetrical.
+//
+// The two chart frames are different widths (3.65" against 3.41"), so the
+// plots inside them are different widths too; the label column sits 0.17" left
+// of the middle of the gap it is supposed to divide; and the pair as a whole
+// is centred on 4.97" of a 10" slide rather than on 5". Separately, the median
+// chart keeps only 0.35" outside its bars for a value label where the average
+// keeps 0.57" - enough room for "$818" and not for "$13,989", so the longest
+// median label on a client with big foundation gifts runs out of frame.
+//
+// Everything here is derived from two things the designer did choose - the
+// left margin, and the breathing room either side of the label column - and
+// then mirrored about the centre of the slide, so the result is symmetrical by
+// construction rather than by arithmetic that has to be checked.
+//
+// The description boxes below take the same column as the chart above them,
+// which is what makes "right aligned with the chart" true for the Average text
+// and "left aligned" true for the Median; they are centred vertically on their
+// own accent lines, so the two blocks sit level with each other whatever
+// number of lines a client's text runs to.
+console.log('\nslide 12 squared up');
+(function () {
+    const p = part(12);
+    const SLIDE_W = Number((deck.xml('ppt/presentation.xml')
+        .match(/<p:sldSz[^>]*cx="(\d+)"/) || [])[1]);
+    if (!SLIDE_W) return fail('slide 12: no slide width in presentation.xml');
+
+    const box = n => deck.shapeBox(p, n);
+    // The two headings are both still called "Text Placeholder 3", so each is
+    // picked out by the words in it.
+    function shapeByText(name, wantText) {
+        const hits = deck.findShapes(p, name).filter(sh => textOf(sh) === wantText);
+        if (hits.length !== 1) {
+            fail(`slide 12: expected one "${name}" reading "${wantText}", found ${hits.length}`);
+            return null;
+        }
+        return hits[0];
+    }
+    function rewrite(sh, body) {
+        const xml = deck.xml(p);
+        deck.setXml(p, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+    }
+    function extentOf(sh) {
+        const ext = /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(sh.xml);
+        return ext ? { cx: Number(ext[1]), cy: Number(ext[2]) } : null;
+    }
+    function setBoxOf(sh, x, cx) {
+        rewrite(sh, sh.xml
+            .replace(/<a:off x="-?\d+"/, `<a:off x="${Math.round(x)}"`)
+            .replace(/<a:ext cx="\d+"/, `<a:ext cx="${Math.round(cx)}"`));
+    }
+
+    const avg = box('AverageGiftChart'), med = box('MedianGiftChart');
+    const label = box('GiftType0');
+    const avgText = shapeByText('Text Placeholder 3', 'Average Gift');
+    const medText = shapeByText('Text Placeholder 3', 'Median Gift');
+    const avgNote = box('TextBox 4'), medNote = box('TextBox 9');
+    const avgLine = box('Straight Connector 11'), medLine = box('Straight Connector 13');
+    if (!avg || !med || !label || !avgText || !medText || !avgNote || !medNote
+        || !avgLine || !medLine) return fail('slide 12: a shape of the pair is missing');
+
+    // The bars of each chart start at the edge facing the middle, so a frame's
+    // inner edge and its plot's inner edge are the same line. That is what the
+    // headings and the accent lines are hung on, and what has to be mirrored.
+    const inset = Math.round((((avg.x + avg.cx) - avgLine.x) + (medLine.x - med.x)) / 2);
+    const gap = Math.round(((med.x - (avg.x + avg.cx)) - label.cx) / 2);
+    const L = avg.x;
+    const frame = Math.round(((SLIDE_W - 2 * L) - (label.cx + 2 * gap)) / 2);
+    const avgRight = L + frame, medLeft = SLIDE_W - L - frame;
+    if (frame <= 0 || gap <= 0 || avgRight >= medLeft) {
+        return fail('slide 12: the pair does not leave room for the label column');
+    }
+
+    setBoxOf(deck.findShapes(p, 'AverageGiftChart')[0], L, frame);
+    setBoxOf(deck.findShapes(p, 'MedianGiftChart')[0], medLeft, frame);
+    did(`charts both ${(frame / 914400).toFixed(3)}" wide, mirrored about the centre`
+        + ` (were ${(avg.cx / 914400).toFixed(3)}" and ${(med.cx / 914400).toFixed(3)}")`);
+
+    // The label column divides the gap, so it is centred on the slide.
+    const labelX = Math.round((SLIDE_W - label.cx) / 2);
+    let moved = 0;
+    for (let i = 0; i < 8; i++) if (deck.moveShape(p, 'GiftType' + i, labelX, null)) moved++;
+    if (moved !== 8) return fail(`slide 12: moved ${moved} of 8 gift-type labels`);
+    did(`the type labels centred on the slide, ${(gap / 914400).toFixed(3)}" clear of either chart`);
+
+    // Each heading keeps the designer's rule: flush with the inner edge of the
+    // chart it names.
+    const avgHead = extentOf(avgText), medHead = extentOf(medText);
+    if (!avgHead || !medHead) return fail('slide 12: a heading has no extent of its own');
+    setBoxOf(shapeByText('Text Placeholder 3', 'Average Gift'), avgRight - avgHead.cx, avgHead.cx);
+    setBoxOf(shapeByText('Text Placeholder 3', 'Median Gift'), medLeft, medHead.cx);
+    did('"Average Gift" and "Median Gift" flush with their charts');
+
+    // The median plot is given the same share of its frame as the average, so
+    // the two sets of bars are the same length for the same money and the
+    // median gets the same room for a value label.
+    const avgPart = deck.chartPartFor(p, 'AverageGiftChart');
+    const medPart = deck.chartPartFor(p, 'MedianGiftChart');
+    if (!avgPart || !medPart) return fail('slide 12: a gift chart has no chart part');
+    // Scoped to the plot area's own layout - a chart can carry others.
+    const PLOT = /(<c:plotArea>\s*<c:layout>\s*<c:manualLayout>[\s\S]*?<c:w val=")([\d.]+)(")/;
+    const w = (PLOT.exec(deck.xml(avgPart)) || [])[2];
+    const medPlot = deck.xml(medPart);
+    const was = (PLOT.exec(medPlot) || [])[2];
+    if (!w || !was) return fail('slide 12: a chart has no manual plot-area layout');
+    deck.setXml(medPart, medPlot.replace(PLOT, (m, a, _old, b) => a + w + b));
+    did(`median plot takes ${(+w * 100).toFixed(1)}% of its frame, as the average does`
+        + ` (was ${(+was * 100).toFixed(1)}%)`);
+
+    // The notes take the column of the chart above them, and sit centred on
+    // their own accent line rather than hanging off the top of a fixed box.
+    const centre = Math.round(avgLine.y + avgLine.cy / 2);
+    let notesOk = true;
+    [['TextBox 4', L], ['TextBox 9', medLeft]].forEach(function (pair) {
+        const sh = deck.findShapes(p, pair[0])[0];
+        const b = box(pair[0]);
+        let body = sh.xml
+            .replace(/<a:off x="-?\d+" y="-?\d+"\/>/,
+                `<a:off x="${pair[1]}" y="${Math.round(centre - b.cy / 2)}"/>`)
+            .replace(/<a:ext cx="\d+"/, `<a:ext cx="${frame}"`)
+            .replace(/<a:bodyPr\b([^>]*?)(\/?)>/, function (m, attrs, slash) {
+                return '<a:bodyPr' + attrs.replace(/\s*anchor="[^"]*"/, '') + ' anchor="ctr"' + slash + '>';
+            });
+        const sized = body.replace(/ sz="1400"/g, ' sz="1300"');
+        if (sized === body) { notesOk = false; return fail(`slide 12: ${pair[0]} is not set in 14pt`); }
+        rewrite(sh, sized);
+    });
+    if (notesOk) did('both notes in 13pt, the width of their chart, centred on their accent line');
+
+    // The accent lines keep the inset the designer gave them, mirrored.
+    if (!deck.moveShape(p, 'Straight Connector 11', avgRight - inset, null)
+        || !deck.moveShape(p, 'Straight Connector 13', medLeft + inset, null)) {
+        return fail('slide 12: an accent line would not move');
+    }
+    did(`accent lines ${(inset / 914400).toFixed(3)}" inside the chart edges, mirrored`);
+})();
+
 // ----------------------------------------------------- notes and comments
 // The designed deck carries the conversation that produced it: twenty-five
 // speaker-notes pages and two comments, among them "Duplicative slide with no
