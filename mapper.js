@@ -20,7 +20,7 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-14 17:18 UTC';
+    var MAPPER_BUILD   = '2026-12-14 17:46 UTC';
     var MAPPER_VERSION = 'STANDALONE s340';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
@@ -113,7 +113,9 @@
         return Promise.all(send.map(function (f) { return sendDeliverable(meta, f); }))
             .then(function (results) {
                 var ok = results.filter(Boolean).length;
-                var mb = send.reduce(function (t, f) { return t + (f.bytes.length || 0); }, 0) / 1048576;
+                var mb = send.reduce(function (t, f) {
+                    return t + (f.bytes.length === undefined ? (f.bytes.size || 0) : f.bytes.length);
+                }, 0) / 1048576;
                 MapperDiag.step(ok === send.length ? 'Deliverables archived' : 'Deliverables not all archived',
                     ok + ' of ' + send.length + ', ' + mb.toFixed(1) + ' MB in '
                     + ((Date.now() - started) / 1000).toFixed(1) + 's'
@@ -1726,6 +1728,31 @@
                         });
                     }
 
+                    // The end of a pilot run: the files are on the page, the
+                    // archive has its copies, and there is nothing to send.
+                    function handOverWithoutSubmitting() {
+                        // The processed data file was built for the analytics
+                        // flow and now has nowhere to go. It is the sheet the
+                        // whole deck was computed from, so it goes to the
+                        // archive rather than being dropped on the floor -
+                        // "we stopped sending it" should not quietly mean "it
+                        // no longer exists anywhere".
+                        if (blob) {
+                            archiveDeliverables({
+                                submissionId: submissionId, clientName: clientName.trim(),
+                                email: email.trim(), formSource: formSource, analysisType: analysisType
+                            }, [{ name: clientName.trim().replace(/[\\/:*?"<>|]/g, '-') + ' Data File.xlsx',
+                                  bytes: blob }]);
+                        }
+                        MapperDiag.ok('Finished', 'your files are below - nothing was sent to the analytics flow');
+                        MapperDiag.persist();
+                        MapperStatus.done('Ready to download');
+                        if (MapperDiag.hasWarnings()) MapperDiag.reveal();
+                        btn.disabled = true;
+                        btn.innerHTML = 'Finished';
+                        showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
+                    }
+
                     function submitPayload(logoBase64, logoFilename) {
                         var reader = new FileReader();
                         MapperDiag.step('Encoding for upload', 'base64 - roughly a third larger than the file');
@@ -1864,6 +1891,20 @@
                         if (built && built.files && built.files.length) {
                             pendingDeliverables = { out: built, client: clientName.trim() };
                         }
+                        // A pilot run does not post to the analytics flow.
+                        //
+                        // That flow exists to build the deck and send it on,
+                        // and this run has already built one - a different
+                        // one, from a different template, which is the whole
+                        // point. Posting anyway would have the client receive
+                        // two decks that disagree, and it was only ever on so
+                        // the two could be compared while the new one was
+                        // being written.
+                        //
+                        // The archive flow is untouched: the uploaded file and
+                        // the deliverables still go, because keeping a copy is
+                        // a separate job from producing one.
+                        if (CLOUD_DECK && pendingDeliverables) { handOverWithoutSubmitting(); return; }
                         if (logoFile) {
                             var logoReader = new FileReader();
                             logoReader.readAsDataURL(logoFile);
