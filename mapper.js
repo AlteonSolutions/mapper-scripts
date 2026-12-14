@@ -867,6 +867,10 @@
                 consFgdMap[cid] = fgd; consTypeMap[cid] = r[2]; consIdSet[cid] = true;
                 C.push({ row: r, cid: cid, fgd: fgd });
             }
+            // Lifetime Giving and Relationship Manager are the deck pilot's, and only
+            // its Beyond the Totals panel reads them. Off by default so every other
+            // submission produces the sheet it always has, column for column.
+            var withExtras = !!params.includeLifetimeAndManager;
             var consCols = ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date', 'Board Member?', 'Street Address', 'City', 'State', 'Zip Code', 'First Gift Date FY', 'Total Giving'];
             for (var yi = 0; yi < years.length; yi++) { consCols.push(String(years[yi])); if (yi > 0) consCols.push(years[yi] + ' Retention', years[yi] + ' Lift/Loss'); }
             consCols.push('Consecutive Year Donor', 'Donor Journey Donor', 'Renewals', 'Major Gift Prospect', 'Lapsed Major Donors', 'Mid-Level Giving Prospect', 'Planned Giving Prospect', 'Deceased?');
@@ -875,7 +879,7 @@
             // may reach back further than the window this file covers, which is why
             // it is worth asking for, and Relationship Manager is a name, a "Yes" or
             // a code - only blank-or-not is ever read.
-            consCols.push('Lifetime Giving', 'Relationship Manager');
+            if (withExtras) consCols.push('Lifetime Giving', 'Relationship Manager');
             // Drop constituents absent from Gift Data. Ports the DeleteExtraConstituents
             // macro's =COUNTIF('Gift Data'!$A:$A,A2)=0 -> delete rule. That macro ran on the
             // data file *after* this script produced it, so the gift-side aggregates above
@@ -951,7 +955,7 @@
                 // Reported as Yes or blank rather than echoing the cell, so it matches
                 // every other flag here and says plainly why a row carries none.
                 out.push(dead ? 'Yes' : '');
-                out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
+                if (withExtras) out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
                 return out;
             });
             var giftCols = ['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Type', 'Event', 'Spotlights', 'Gifts Per Year', 'Gift Month', 'Gift FY', 'Donor Journey Donor', 'FGD', 'National Breakdown', 'Event Revenue Type'];
@@ -2149,13 +2153,18 @@
                             appealCategories = Object.keys(uac).sort();
                         }
                     }
-                    // Only the files that carry the column reach this step, so a
-                    // client on the older upload template sees the flow they
-                    // have always seen.
+                    // Only on the pilot, and only for a file that carries the
+                    // column. Everything downstream of this list - the step
+                    // itself, its place in the tracker, and the clearing of a
+                    // stood-down manager's name - is empty when the list is,
+                    // so gating it here gates all of it. A production run sees
+                    // exactly the flow it always has.
                     var uRM = {};
-                    for (var rm = 0; rm < constJson.length; rm++) {
-                        var rmVal = (constJson[rm]['Relationship Manager'] || '').toString().trim();
-                        if (rmVal) uRM[rmVal] = true;
+                    if (CLOUD_DECK) {
+                        for (var rm = 0; rm < constJson.length; rm++) {
+                            var rmVal = (constJson[rm]['Relationship Manager'] || '').toString().trim();
+                            if (rmVal) uRM[rmVal] = true;
+                        }
                     }
                     relationshipManagers = Object.keys(uRM).sort();
                     activeManagers = {};
@@ -3250,20 +3259,23 @@
             +     '<input id="mapper-major-giving-threshold" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
             + '</div>'
-            // Optional, and it drives one figure in Beyond the Totals on slide
-            // 4. Left empty, that figure is taken off the slide rather than
-            // estimated - the client knows what they spent and we do not.
+            // Only on the pilot. It drives one figure in Beyond the Totals on
+            // slide 4, which no other flow draws, and a consultant running a
+            // Schultz & Williams analysis has no reason to be asked what the
+            // client spent on fundraising.
             //
             // There was a box for the number of relationship managers here
             // too. It is gone: the count is the names left standing after the
             // Relationship Managers step, which is the same question answered
             // against the file rather than from memory.
-            + '<div class="mp-row2">'
-            +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
-            +     '<div class="mp-holder"><span class="mp-affix">$</span>'
-            +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
-            +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
-            + '</div>'
+            + (CLOUD_DECK
+                ? '<div class="mp-row2">'
+                +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
+                +     '<div class="mp-holder"><span class="mp-affix">$</span>'
+                +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
+                +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
+                + '</div>'
+                : '')
             + '<div class="mp-sec">File Uploads</div>'
             + '<div class="mp-f"><label for="mapper-logo">Client Logo File Upload</label>'
             +   '<input id="mapper-logo" type="file" accept="image/png,image/jpeg,image/jpg,image/svg+xml">'
@@ -4098,7 +4110,10 @@
                 var _ucThreshold = thresholdValue();
                 if (isNaN(_ucThreshold) || _ucThreshold <= 0) _ucThreshold = NaN;
                 if (_ucFyMonth && !isNaN(_ucThreshold)) {
-                    var _ucResult = computeAnalytics(_ucGiftRows, _ucConsRows, { fyStartMonth: _ucFyMonth, threshold: _ucThreshold, donorJourney: !isSW });
+                    var _ucResult = computeAnalytics(_ucGiftRows, _ucConsRows, { fyStartMonth: _ucFyMonth, threshold: _ucThreshold, donorJourney: !isSW,
+                        // Only the pilot's deck reads these two, so only the
+                        // pilot's data file carries them.
+                        includeLifetimeAndManager: CLOUD_DECK });
                     _ucGiftSheet = _ucAoaSheet(_ucResult.gift.columns, _ucResult.gift.rows);
                     _ucConstSheet = _ucAoaSheet(_ucResult.constituent.columns, _ucResult.constituent.rows);
                     // FGD is output as an integer Excel serial to avoid SheetJS timezone fractional offset.

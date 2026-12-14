@@ -17,8 +17,10 @@
  *   //   Deceased? is optional - older callers pass nine columns and nobody is treated as
  *   //   deceased. It suppresses the five prospect flags only; the giving history is
  *   //   untouched, so what the organisation actually raised still reconciles.
- *   //   Lifetime Giving and Relationship Manager are optional too, and are passed
- *   //   straight through to the output sheet without being read here. Lifetime Giving
+ *   //   Lifetime Giving and Relationship Manager are optional too, and reach the
+ *   //   output sheet only when params.includeLifetimeAndManager says so - the
+ *   //   deck pilot is the only thing that reads them, and every other caller
+ *   //   needs the sheet it has always had. They are passed straight through. Lifetime Giving
  *   //   is the client's own figure, which may reach back further than the window this
  *   //   file covers; Relationship Manager is whatever identifies a portfolio - a name,
  *   //   a "Yes", a code - and only blank-or-not is ever looked at.
@@ -232,6 +234,10 @@ function computeAnalytics(giftRows, consRows, params) {
   }
 
   // ---- Constituent output ----
+  // Lifetime Giving and Relationship Manager are the deck pilot's, and only
+  // its Beyond the Totals panel reads them. Off by default so every other
+  // submission produces the sheet it always has, column for column.
+  const withExtras = !!params.includeLifetimeAndManager;
   const consCols = ['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
     'Board Member?', 'Street Address', 'City', 'State', 'Zip Code', 'First Gift Date FY', 'Total Giving'];
   years.forEach((y, i) => { consCols.push(String(y)); if (i > 0) consCols.push(`${y} Retention`, `${y} Lift/Loss`); });
@@ -244,7 +250,7 @@ function computeAnalytics(giftRows, consRows, params) {
   // further than the window this file covers, which is the whole point of
   // asking for it; Relationship Manager is a name, a "Yes" or a code, and only
   // blank-or-not is ever looked at.
-  consCols.push('Lifetime Giving', 'Relationship Manager');
+  if (withExtras) consCols.push('Lifetime Giving', 'Relationship Manager');
 
   // Drop constituents absent from Gift Data. Ports the DeleteExtraConstituents
   // macro's =COUNTIF('Gift Data'!$A:$A,A2)=0 -> delete rule. That macro ran on the
@@ -346,7 +352,7 @@ function computeAnalytics(giftRows, consRows, params) {
       out.push(consecutive, donorJourney, renewals, majorProspect, lapsed, midlevel, plannedGiving);
     }
     out.push(dead ? 'Yes' : '');
-    out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
+    if (withExtras) out.push(c.row[10] == null ? '' : c.row[10], c.row[11] == null ? '' : c.row[11]);
     return out;
   });
 

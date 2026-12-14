@@ -49,8 +49,14 @@ console.log('%d gift rows, %d constituents\n', gift.length, cons.length);
 let fails = 0;
 // Thresholds either side of a round boundary, because that is where the two
 // last disagreed.
+for (const EXTRAS of [false, true])
 for (const threshold of [10000, 15000, 25000]) {
-  const params = { fyStartMonth: 'July', threshold: threshold, donorJourney: true };
+  // Both shapes: the sheet every submission gets, and the two extra columns
+  // the deck pilot asks for. Gating one of them in only one of the two copies
+  // is exactly the drift this check exists to catch.
+  const params = { fyStartMonth: 'July', threshold: threshold, donorJourney: true,
+                   includeLifetimeAndManager: EXTRAS };
+  const label = threshold.toLocaleString() + (EXTRAS ? ' with the pilot columns' : '');
   const a = inline(gift.map(r => r.slice()), cons.map(r => r.slice()), params);
   const b = moduleCompute(gift.map(r => r.slice()), cons.map(r => r.slice()), params);
 
@@ -76,7 +82,7 @@ for (const threshold of [10000, 15000, 25000]) {
     console.log('FAIL threshold $%s - %d table(s) differ', threshold.toLocaleString(), bad.length);
     bad.slice(0, 5).forEach(x => console.log('      ' + x));
   } else {
-    console.log(' ok  threshold $%s - all %d tables identical', threshold.toLocaleString(), keys.length);
+    console.log(' ok  threshold $%s - all %d tables identical', label, keys.length);
   }
 }
 

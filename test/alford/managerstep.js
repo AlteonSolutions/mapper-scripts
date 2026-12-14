@@ -89,7 +89,7 @@ function check(name, got, want) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
 
-    await page.goto(base + '/test-upload-local.html?brand=alford', { waitUntil: 'load' });
+    await page.goto(base + '/test-upload-local.html?brand=alford&clouddeck=1', { waitUntil: 'load' });
 
     // The submitted payload, caught before it can leave.
     await page.evaluate(() => {
