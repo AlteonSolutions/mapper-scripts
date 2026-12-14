@@ -346,6 +346,29 @@ console.log('\nhand-placed data labels');
     did(`slide ${pair[0]}: ${cleared} hand-placed label${cleared === 1 ? '' : 's'} reset on ${pair[1]}`);
 });
 
+// --------------------------------------------- a label that says the wrong thing
+// "Recurring Gift Percentage" on slide 4 is not a recurring gift percentage.
+// The figure under it is the share of the year's gifts that came from donors
+// who also gave the year before - retention, not a giving plan. Recurring has
+// a settled meaning in fundraising, so a development director reading
+// "Recurring Gift Percentage: 36%" would take it for a sustainer base of
+// thirty-six per cent, which the organisation does not have.
+//
+// The number is right and only the label is wrong, which is the worse way
+// round: nothing downstream will ever catch it.
+console.log('\nlabels that say the wrong thing');
+(function () {
+    const p = part(4);
+    const WAS = 'Recurring Gift Percentage', NOW = 'Gifts from Retained Donors';
+    const hits = deck.findShapes(p, 'TextBox 54');
+    if (hits.length !== 1) return fail(`slide 4: expected one "TextBox 54", found ${hits.length}`);
+    const had = textOf(hits[0]);
+    if (had === NOW) return did('slide 4: the label already reads "' + NOW + '"');
+    if (had !== WAS) return fail(`slide 4: TextBox 54 reads ${JSON.stringify(had)}, not ${JSON.stringify(WAS)}`);
+    if (!deck.setText(p, 'TextBox 54', NOW)) return fail('slide 4: could not rewrite TextBox 54');
+    did(`slide 4: ${JSON.stringify(WAS)} -> ${JSON.stringify(NOW)}`);
+})();
+
 // ------------------------------------------------- cents on one series
 // Every figure in the deck is whole dollars, except the Gift Revenue series
 // on the three event spotlights, which carries a two-decimal currency format.
