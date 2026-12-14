@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-14 16:37 UTC';
-    var MAPPER_VERSION = 'STANDALONE s338';
+    var MAPPER_BUILD   = '2026-12-14 16:39 UTC';
+    var MAPPER_VERSION = 'STANDALONE s339';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -3160,12 +3160,21 @@
         // bottom margin of their own - the row's own margin is the gap to the next.
         '#mapperClientPanel .mp-row2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}',
         '#mapperClientPanel .mp-row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;}',
-        '#mapperClientPanel .mp-row2 .mp-f,#mapperClientPanel .mp-row3 .mp-f{margin-bottom:0;}',
-        '#mapperClientPanel .mp-row2,#mapperClientPanel .mp-row3{margin-bottom:12px;}',
+        '#mapperClientPanel .mp-row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}',
+        '#mapperClientPanel .mp-row2 .mp-f,#mapperClientPanel .mp-row3 .mp-f,',
+        '#mapperClientPanel .mp-row4 .mp-f{margin-bottom:0;}',
+        '#mapperClientPanel .mp-row2,#mapperClientPanel .mp-row3,',
+        '#mapperClientPanel .mp-row4{margin-bottom:12px;}',
+        // Four boxes to a row leaves each about a hundred and sixty pixels, so
+        // the labels are given a line to wrap into rather than being clipped,
+        // and the row keeps a common height whether or not one of them wraps.
+        '#mapperClientPanel .mp-row4 .mp-f > label{min-height:2.4em;display:block;}',
         // Three across is too tight for these labels on a narrow screen; two, then one.
-        '@media(max-width:720px){#mapperClientPanel .mp-row3{grid-template-columns:1fr 1fr;row-gap:12px;}}',
-        '@media(max-width:560px){#mapperClientPanel .mp-row2,#mapperClientPanel .mp-row3{',
-        '  grid-template-columns:1fr;row-gap:12px;}}',
+        '@media(max-width:720px){#mapperClientPanel .mp-row3,#mapperClientPanel .mp-row4{',
+        '  grid-template-columns:1fr 1fr;row-gap:12px;}',
+        '  #mapperClientPanel .mp-row4 .mp-f > label{min-height:0;}}',
+        '@media(max-width:560px){#mapperClientPanel .mp-row2,#mapperClientPanel .mp-row3,',
+        '#mapperClientPanel .mp-row4{grid-template-columns:1fr;row-gap:12px;}}',
         '#mapperClientPanel input[type="text"],#mapperClientPanel input[type="email"],',
         '#mapperClientPanel input[type="number"],#mapperClientPanel .mp-select{',
         '  width:100%;box-sizing:border-box;padding:10px 14px;border:1px solid #d0d5dd;',
@@ -3304,7 +3313,10 @@
             + '<div class="mp-sec">Client Information</div>'
             + '<div class="mp-f"><label for="mapper-client-name">Client Name' + req + '</label>'
             +   '<input id="mapper-client-name" type="text" placeholder="Enter Client Name"></div>'
-            + '<div class="mp-row3">'
+            // Four across where the pilot adds a fourth, three otherwise.
+            // The boxes have the room: the longest thing anyone types in any
+            // of them is a formatted amount.
+            + '<div class="' + (CLOUD_DECK ? 'mp-row4' : 'mp-row3') + '">'
             +   '<div class="mp-f"><label for="mapper-board-members"># of Board Members</label>'
             +     '<input id="mapper-board-members" type="number" min="0" placeholder="Enter Number"></div>'
             +   '<div class="mp-f"><label id="mapper-fy-label">Fiscal Year Start Month' + req + '</label>'
@@ -3326,7 +3338,6 @@
             +     '<div class="mp-holder"><span class="mp-affix">$</span>'
             +     '<input id="mapper-major-giving-threshold" type="text" inputmode="numeric"'
             +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
-            + '</div>'
             // Only on the pilot. It drives one figure in Beyond the Totals on
             // slide 4, which no other flow draws, and a consultant running a
             // Schultz & Williams analysis has no reason to be asked what the
@@ -3337,13 +3348,12 @@
             // Relationship Managers step, which is the same question answered
             // against the file rather than from memory.
             + (CLOUD_DECK
-                ? '<div class="mp-row2">'
-                +   '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
-                +     '<div class="mp-holder"><span class="mp-affix">$</span>'
-                +     '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
-                +       ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
-                + '</div>'
+                ? '<div class="mp-f"><label for="mapper-fundraising-expenses">Fundraising Expenses</label>'
+                +   '<div class="mp-holder"><span class="mp-affix">$</span>'
+                +   '<input id="mapper-fundraising-expenses" type="text" inputmode="numeric"'
+                +     ' autocomplete="off" class="mp-pad" placeholder="Enter Amount"></div></div>'
                 : '')
+            + '</div>'
             + '<div class="mp-sec">File Uploads</div>'
             + '<div class="mp-f"><label for="mapper-logo">Client Logo File Upload</label>'
             +   '<input id="mapper-logo" type="file" accept="image/png,image/jpeg,image/jpg,image/svg+xml">'
