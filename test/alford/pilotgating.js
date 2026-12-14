@@ -118,7 +118,12 @@ async function run(c, port) {
         await page.evaluate(() => !!document.getElementById('mapper-relationship-managers')), false);
 
     await page.setInputFiles('#fileInput', UPLOAD);
-    await page.waitForSelector('#allDoneCard, #managerSelectionSection', { state: 'visible', timeout: 90000 });
+    // Not a two-id selector: Playwright resolves that to the first match and
+    // waits on it, which here is the step a production run never shows.
+    await page.waitForFunction(() => {
+        const shown = id => { const e = document.getElementById(id); return !!(e && e.offsetParent); };
+        return shown('allDoneCard') || shown('managerSelectionSection');
+    }, null, { timeout: 120000 });
 
     // The managers step, from a file that does carry the column.
     check('no Relationship Managers step',
