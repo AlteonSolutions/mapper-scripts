@@ -65,6 +65,13 @@ const server = http.createServer((req, res) => {
     res.end(fs.readFileSync(file));
 });
 
+// Say what is expected of THIS case, not of production in general. The
+// expectations flip for the pilot, and a line reading "ok no Fundraising
+// Expenses box" under the one brand that is supposed to have one is a green
+// tick that tells the reader the opposite of what was asserted - in a test
+// whose whole job is to be read by somebody checking production is untouched.
+const says = (c, no, yes) => (c.pilot ? yes : no);
+
 let pass = 0, fail = 0;
 function check(name, got, want) {
     const g = JSON.stringify(got), w = JSON.stringify(want);
@@ -112,9 +119,9 @@ async function run(c, port) {
     }
 
     // The form, before anything is uploaded.
-    check('no Fundraising Expenses box',
+    check(says(c, 'no Fundraising Expenses box', 'the Fundraising Expenses box is there'),
         await page.evaluate(() => !!document.getElementById('mapper-fundraising-expenses')), c.pilot);
-    check('no relationship-manager count box',
+    check('no relationship-manager count box anywhere',
         await page.evaluate(() => !!document.getElementById('mapper-relationship-managers')), false);
 
     await page.setInputFiles('#fileInput', UPLOAD);
@@ -126,10 +133,10 @@ async function run(c, port) {
     }, null, { timeout: 120000 });
 
     // The managers step, from a file that does carry the column.
-    check('no Relationship Managers step',
+    check(says(c, 'no Relationship Managers step', 'the Relationship Managers step runs'),
         await page.isVisible('#managerSelectionSection'), c.pilot);
     const steps = await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent));
-    check('not named in the step tracker',
+    check(says(c, 'not named in the step tracker', 'named in the step tracker'),
         steps.indexOf('Relationship Managers') >= 0, c.pilot);
     if (c.pilot) await page.click('#managerDoneBtn');
     await page.waitForSelector('#allDoneCard', { state: 'visible', timeout: 30000 });
@@ -147,16 +154,19 @@ async function run(c, port) {
     const b64 = await page.evaluate(() => window.__submitted.file_content);
     const out = XLSX.read(Buffer.from(b64, 'base64'), { type: 'buffer' });
     const cols = XLSX.utils.sheet_to_json(out.Sheets['Constituent Data'], { header: 1 })[0];
-    check('the data file ends where it always did', cols.slice(-3),
+    check(says(c, 'the data file ends where it always did',
+                  'the data file carries the two pilot columns'), cols.slice(-3),
         c.pilot ? ['Deceased?', 'Lifetime Giving', 'Relationship Manager']
                 : ['Mid-Level Giving Prospect', 'Planned Giving Prospect', 'Deceased?']);
-    check('no pilot columns in the sheet',
+    check(says(c, 'no pilot columns in the sheet', 'both pilot columns in the sheet'),
         cols.filter(h => h === 'Lifetime Giving' || h === 'Relationship Manager').length,
         c.pilot ? 2 : 0);
 
     // A production run has nothing to hand over on the page; its files come
     // the way they always have.
-    check('no download panel', await page.isVisible('#mapperFiles'), c.pilot);
+    check(says(c, 'no download panel - the files come the way they always have',
+                  'the files are handed over on the page'),
+        await page.isVisible('#mapperFiles'), c.pilot);
 
     if (errors.length) { fail++; console.log('  FAIL page errors: ' + errors.join(' | ')); }
     await browser.close();
