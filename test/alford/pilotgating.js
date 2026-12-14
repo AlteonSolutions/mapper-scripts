@@ -1,0 +1,168 @@
+/*
+ * pilotgating.js — does a production run see any of the pilot?
+ *
+ *   node test/alford/pilotgating.js
+ *
+ * Everything built for the Alford cloud deck is meant to be invisible to
+ * anyone else: Schultz & Williams, Databasey, and Alford itself without the
+ * flag. That had stopped being true. A new Fundraising Expenses box was being
+ * rendered on every brand's form, a Relationship Managers step was live on the
+ * production path, and two columns were being appended to the Constituent Data
+ * sheet of every data file the flow receives.
+ *
+ * None of that is something a test of the pilot would ever notice, because the
+ * pilot is the one place it all belongs. So this asks the opposite question,
+ * brand by brand: what does somebody who is not in the pilot get?
+ *
+ * The data file is the part that matters most. A production submission has to
+ * produce the sheet it always produced, column for column, because a macro
+ * downstream reads it by position.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const ROOT = path.join(__dirname, '..', '..');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { chromium } = require('playwright');
+
+const TMP = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pilotgating-'));
+const UPLOAD = path.join(TMP, 'gating.xlsx');
+
+// The fixture carries both pilot columns, filled in. A production run must
+// ignore them completely - that is harder to get right than ignoring absent
+// ones, and it is what a client who downloads today's template will send.
+const MANAGERS = ['Ada Okonkwo', 'Bo Lindqvist'];
+(function fixture() {
+    const gift = [['Constituent ID', 'Gift Date', 'Gift Amount', 'Gift Appeal', 'Gift Type']];
+    const cons = [['Constituent ID', 'Constituent Name', 'Constituent Type', 'First Gift Date',
+                   'Lifetime Giving', 'Relationship Manager', 'Board Member?',
+                   'Street Address', 'City', 'State', 'Zip Code', 'Deceased?']];
+    for (let i = 1; i <= 60; i++) {
+        const id = 'C' + i;
+        for (const y of [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]) {
+            gift.push([id, new Date(Date.UTC(y, 5, 15)), 100 + (i * 37) % 900, '', 'Cash']);
+        }
+        cons.push([id, 'Donor ' + i, 'Individual', '', 1000 * i,
+                   MANAGERS[i % MANAGERS.length], '', '', '', '', '', '']);
+    }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(gift), 'Gift Data');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cons), 'Constituent Data');
+    XLSX.writeFile(wb, UPLOAD);
+})();
+
+const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
+                '.xlsx': 'application/octet-stream', '.pptx': 'application/octet-stream' };
+const server = http.createServer((req, res) => {
+    const url = decodeURIComponent(req.url.split('?')[0]);
+    const file = path.join(ROOT, url === '/' ? '/test-upload-local.html' : url);
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        res.writeHead(404); return res.end('not here');
+    }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'text/plain' });
+    res.end(fs.readFileSync(file));
+});
+
+let pass = 0, fail = 0;
+function check(name, got, want) {
+    const g = JSON.stringify(got), w = JSON.stringify(want);
+    if (g === w) { pass++; console.log('  ok   ' + name); }
+    else { fail++; console.log('  FAIL ' + name + '\n         got  ' + g + '\n         want ' + w); }
+}
+
+// Every way in that is NOT the pilot, and the pilot itself for contrast.
+const CASES = [
+    { q: 'brand=sw', who: 'Schultz & Williams', pilot: false, email: 'x@schultzwilliams.com' },
+    { q: 'brand=databasey', who: 'Databasey', pilot: false, email: 'x@anywhere.com' },
+    { q: 'brand=alford', who: 'Alford without the flag', pilot: false, email: 'x@alford.com' },
+    { q: 'brand=alford&clouddeck=1', who: 'Alford on the pilot', pilot: true, email: 'x@alford.com' },
+];
+
+async function run(c, port) {
+    console.log('\n' + c.who + (c.pilot ? '  (the pilot)' : ''));
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q,
+                    { waitUntil: 'load' });
+    await page.evaluate(() => {
+        window.__submitted = null;
+        const real = window.fetch.bind(window);
+        window.fetch = function (url, opts) {
+            const u = String(url && url.url ? url.url : url);
+            if (opts && opts.method === 'POST' && /powerplatform\.com/.test(u)) {
+                let parsed = null;
+                try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
+                if (parsed && parsed.file_content) window.__submitted = parsed;
+                return Promise.resolve(new Response('{"ok":1}', { status: 200 }));
+            }
+            return real(url, opts);
+        };
+        window.alert = function () {};
+    });
+
+    const sector = await page.$('.category-btn-icon');
+    if (sector) {
+        await sector.click();
+        await page.waitForSelector('#fileInput', { state: 'attached', timeout: 20000 });
+        await page.waitForTimeout(1000);
+    }
+
+    // The form, before anything is uploaded.
+    check('no Fundraising Expenses box',
+        await page.evaluate(() => !!document.getElementById('mapper-fundraising-expenses')), c.pilot);
+    check('no relationship-manager count box',
+        await page.evaluate(() => !!document.getElementById('mapper-relationship-managers')), false);
+
+    await page.setInputFiles('#fileInput', UPLOAD);
+    await page.waitForSelector('#allDoneCard, #managerSelectionSection', { state: 'visible', timeout: 90000 });
+
+    // The managers step, from a file that does carry the column.
+    check('no Relationship Managers step',
+        await page.isVisible('#managerSelectionSection'), c.pilot);
+    const steps = await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent));
+    check('not named in the step tracker',
+        steps.indexOf('Relationship Managers') >= 0, c.pilot);
+    if (c.pilot) await page.click('#managerDoneBtn');
+    await page.waitForSelector('#allDoneCard', { state: 'visible', timeout: 30000 });
+
+    // ...and the data file the flow receives.
+    await page.fill('#demo-client-name', 'Gating Test');
+    await page.fill('#demo-email', c.email);
+    await page.selectOption('#demo-fy-month', 'July');
+    await page.fill('#demo-threshold', '10000');
+    await page.fill('#mapper-first-name', 'Mary');
+    await page.fill('#mapper-last-name', 'Petersen');
+    await page.click('#customSubmitBtn');
+    await page.waitForFunction(() => window.__submitted !== null, null, { timeout: 300000 });
+
+    const b64 = await page.evaluate(() => window.__submitted.file_content);
+    const out = XLSX.read(Buffer.from(b64, 'base64'), { type: 'buffer' });
+    const cols = XLSX.utils.sheet_to_json(out.Sheets['Constituent Data'], { header: 1 })[0];
+    check('the data file ends where it always did', cols.slice(-3),
+        c.pilot ? ['Deceased?', 'Lifetime Giving', 'Relationship Manager']
+                : ['Mid-Level Giving Prospect', 'Planned Giving Prospect', 'Deceased?']);
+    check('no pilot columns in the sheet',
+        cols.filter(h => h === 'Lifetime Giving' || h === 'Relationship Manager').length,
+        c.pilot ? 2 : 0);
+
+    // A production run has nothing to hand over on the page; its files come
+    // the way they always have.
+    check('no download panel', await page.isVisible('#mapperFiles'), c.pilot);
+
+    if (errors.length) { fail++; console.log('  FAIL page errors: ' + errors.join(' | ')); }
+    await browser.close();
+}
+
+(async () => {
+    await new Promise(r => server.listen(0, r));
+    const port = server.address().port;
+    for (const c of CASES) await run(c, port);
+    await new Promise(r => server.close(r));
+    fs.rmSync(TMP, { recursive: true, force: true });
+    console.log('\n%d checked, %d failing', pass + fail, fail);
+    process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
