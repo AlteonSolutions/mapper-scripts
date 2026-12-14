@@ -100,6 +100,7 @@ async function run(SUBMIT_STATUS) {
     // The submitted payload, caught before it can leave.
     await page.evaluate(() => {
         window.__submitted = null;
+        window.__archived = [];
         const real = window.fetch.bind(window);
         window.fetch = function (url, opts) {
             const u = String(url && url.url ? url.url : url);
@@ -111,6 +112,12 @@ async function run(SUBMIT_STATUS) {
                 let parsed = null;
                 try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
                 if (!parsed || !parsed.file_content) {
+                    // The archive flow: one file per call, named by header.
+                    window.__archived.push({
+                        name: decodeURIComponent(((opts.headers || {})['x-original-filename']) || ''),
+                        kind: (opts.headers || {})['x-archive-kind'] || '',
+                        id: (opts.headers || {})['x-submission-id'] || '',
+                    });
                     return Promise.resolve(new Response('{"no flow":1}', { status: 503 }));
                 }
                 window.__submitted = parsed;
@@ -191,6 +198,21 @@ async function run(SUBMIT_STATUS) {
     // button stays live to try again.
     check('the submit button matches whether the run finished',
         submitBtn.disabled, SUBMIT_STATUS === 200);
+
+    // The three deliverables go to the archive flow too, one call each. The
+    // interactive map does not - it is not built here anyway, but the rule is
+    // asserted rather than assumed.
+    await page.waitForFunction(() => window.__archived.length >= 4, null, { timeout: 30000 })
+        .catch(() => {});
+    const archived = await page.evaluate(() => window.__archived);
+    const sentNames = archived.map(a => a.name).sort();
+    check('the uploaded file is archived as before',
+        archived.filter(a => a.kind === '').map(a => a.name), ['panel.xlsx']);
+    check('each deliverable is archived, one call each',
+        archived.filter(a => a.kind === 'deliverable').map(a => a.name).sort(), names.slice().sort());
+    check('no map is archived', sentNames.some(n => /\.html$/.test(n)), false);
+    check('they all carry one submission id',
+        new Set(archived.map(a => a.id)).size, 1);
 
     const one = await Promise.all([page.waitForEvent('download'), page.click('#mapperFiles .mf-row .mf-btn')]);
     check('a single file downloads', one[0].suggestedFilename(), names[0]);

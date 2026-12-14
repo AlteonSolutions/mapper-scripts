@@ -69,6 +69,54 @@
     var MAPS_API_URL   = 'https://donormaps.gentletree-33baead1.eastus2.azurecontainerapps.io';
     var MAPS_API_TOKEN = '1ce6019dca2be8b32f2abd181fce8e1b2d30f4f5b765366979f444d0b7840909';
 
+    // Post one of the files a run produced to the same archive flow.
+    //
+    // The flow stores one file per call and names it from x-original-filename,
+    // so it takes any number of them by being called once each - nothing in it
+    // assumes a single file. They land beside the client's upload, in the
+    // folder the flow calls Original Data Files, which is not what they are;
+    // x-archive-kind says which so the folder can be split in the flow later
+    // without anything changing here.
+    //
+    // The interactive map is deliberately not sent: twenty-odd megabytes of
+    // inlined tiles, regenerable from the same data, and the likeliest thing
+    // to hit a limit on the way in.
+    //
+    // Like the upload's archive copy, this can never fail the run. The files
+    // are already in the client's hands by the time it is tried.
+    function sendDeliverable(meta, file) {
+        if (!PA_ORIGINAL_URL) return Promise.resolve(false);
+        return fetch(PA_ORIGINAL_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/octet-stream',
+                'x-submission-id': meta.submissionId,
+                'x-client-name': encodeURIComponent(meta.clientName || ''),
+                'x-contact-email': encodeURIComponent(meta.email || ''),
+                'x-form-source': meta.formSource || '',
+                'x-analysis-type': meta.analysisType || '',
+                'x-original-filename': encodeURIComponent(file.name || 'file'),
+                'x-archive-kind': 'deliverable'
+            },
+            body: file.bytes
+        }).then(function (res) { return res.ok; }, function () { return false; });
+    }
+
+    function archiveDeliverables(meta, files) {
+        var send = files.filter(function (f) { return f.archive !== false; });
+        if (!send.length) return Promise.resolve();
+        var started = Date.now();
+        return Promise.all(send.map(function (f) { return sendDeliverable(meta, f); }))
+            .then(function (results) {
+                var ok = results.filter(Boolean).length;
+                var mb = send.reduce(function (t, f) { return t + (f.bytes.length || 0); }, 0) / 1048576;
+                MapperDiag.step(ok === send.length ? 'Deliverables archived' : 'Deliverables not all archived',
+                    ok + ' of ' + send.length + ', ' + mb.toFixed(1) + ' MB in '
+                    + ((Date.now() - started) / 1000).toFixed(1) + 's'
+                    + (ok === send.length ? '' : ' - the files on this page are unaffected'));
+            });
+    }
+
     // Post the uploaded workbook to the archive flow, verbatim.
     //
     // Started the moment Submit is pressed, before the main workbook is built, so the
@@ -1600,6 +1648,15 @@
                             threshold: threshold,
                             boardMemberNumber: boardMembers ? Number(boardMembers) : '',
                             fundraisingExpenses: isNaN(expenses) ? '' : expenses,
+                            // The same identity the uploaded file is archived
+                            // under, so a run's files sit together.
+                            archiveMeta: {
+                                submissionId: submissionId,
+                                clientName: clientName.trim(),
+                                email: email.trim(),
+                                formSource: formSource,
+                                analysisType: analysisType
+                            },
                             logoFile: logoFile
                         });
                     }
@@ -3743,7 +3800,10 @@
             ];
             if (out.interactive) {
                 out.files.push({ name: 'Interactive Donor Map.html', bytes: out.interactive,
-                                 what: 'Donor map, opens in a browser' });
+                                 what: 'Donor map, opens in a browser',
+                                 // Twenty-odd megabytes of inlined tiles, and
+                                 // regenerable from the same data.
+                                 archive: false });
             }
             var files = out.files.length;
             // The slides that are drawn rather than filled report separately,
@@ -3766,6 +3826,9 @@
             // Reported separately: a build that lost only its maps is a success
             // with a gap in it, and the gap is worth saying out loud.
             if (out.mapError) MapperDiag.warn('No donor maps', out.mapError);
+            // Started here and not waited on: the files are handed over on the
+            // page, and a slow archive must not hold that up.
+            if (opts.archiveMeta) archiveDeliverables(opts.archiveMeta, out.files);
             // A shape the template no longer has is a value that went nowhere,
             // and the deck looks finished without it. PowerPoint renames shapes
             // whenever one is copied, grouped or duplicated, so a redesigned
