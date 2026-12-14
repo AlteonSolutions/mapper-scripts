@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-14 14:21 UTC';
-    var MAPPER_VERSION = 'STANDALONE s334';
+    var MAPPER_BUILD   = '2026-12-14 14:40 UTC';
+    var MAPPER_VERSION = 'STANDALONE s335';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -68,6 +68,54 @@
     // generated - so leaving it blank is a safe default, not a broken one.
     var MAPS_API_URL   = 'https://donormaps.gentletree-33baead1.eastus2.azurecontainerapps.io';
     var MAPS_API_TOKEN = '1ce6019dca2be8b32f2abd181fce8e1b2d30f4f5b765366979f444d0b7840909';
+
+    // Post one of the files a run produced to the same archive flow.
+    //
+    // The flow stores one file per call and names it from x-original-filename,
+    // so it takes any number of them by being called once each - nothing in it
+    // assumes a single file. They land beside the client's upload, in the
+    // folder the flow calls Original Data Files, which is not what they are;
+    // x-archive-kind says which so the folder can be split in the flow later
+    // without anything changing here.
+    //
+    // The interactive map is deliberately not sent: twenty-odd megabytes of
+    // inlined tiles, regenerable from the same data, and the likeliest thing
+    // to hit a limit on the way in.
+    //
+    // Like the upload's archive copy, this can never fail the run. The files
+    // are already in the client's hands by the time it is tried.
+    function sendDeliverable(meta, file) {
+        if (!PA_ORIGINAL_URL) return Promise.resolve(false);
+        return fetch(PA_ORIGINAL_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/octet-stream',
+                'x-submission-id': meta.submissionId,
+                'x-client-name': encodeURIComponent(meta.clientName || ''),
+                'x-contact-email': encodeURIComponent(meta.email || ''),
+                'x-form-source': meta.formSource || '',
+                'x-analysis-type': meta.analysisType || '',
+                'x-original-filename': encodeURIComponent(file.name || 'file'),
+                'x-archive-kind': 'deliverable'
+            },
+            body: file.bytes
+        }).then(function (res) { return res.ok; }, function () { return false; });
+    }
+
+    function archiveDeliverables(meta, files) {
+        var send = files.filter(function (f) { return f.archive !== false; });
+        if (!send.length) return Promise.resolve();
+        var started = Date.now();
+        return Promise.all(send.map(function (f) { return sendDeliverable(meta, f); }))
+            .then(function (results) {
+                var ok = results.filter(Boolean).length;
+                var mb = send.reduce(function (t, f) { return t + (f.bytes.length || 0); }, 0) / 1048576;
+                MapperDiag.step(ok === send.length ? 'Deliverables archived' : 'Deliverables not all archived',
+                    ok + ' of ' + send.length + ', ' + mb.toFixed(1) + ' MB in '
+                    + ((Date.now() - started) / 1000).toFixed(1) + 's'
+                    + (ok === send.length ? '' : ' - the files on this page are unaffected'));
+            });
+    }
 
     // Post the uploaded workbook to the archive flow, verbatim.
     //
@@ -471,6 +519,11 @@
             },
             persist: persist,
             holdForContinue: holdForContinue,
+            // Opening the panel used to be a side effect of the Continue hold,
+            // and a pilot run that hands over its files on the page no longer
+            // holds. The diagnostics are the point of a pilot run, so they are
+            // asked for directly rather than arriving by accident.
+            reveal: reveal,
             report: report
         };
     })();
@@ -617,6 +670,8 @@
     // managers are there" - but only for the managers still carrying one. A
     // name deselected below is cleared from every cell that holds it, which
     // takes those donors out of the portfolio count along with it.
+    // What the pilot build produced, waiting for the all-done card.
+    var pendingDeliverables = null;
     var relationshipManagers = [];
     var activeManagers = {};
     var managerSelectionDone = false;
@@ -1593,6 +1648,15 @@
                             threshold: threshold,
                             boardMemberNumber: boardMembers ? Number(boardMembers) : '',
                             fundraisingExpenses: isNaN(expenses) ? '' : expenses,
+                            // The same identity the uploaded file is archived
+                            // under, so a run's files sit together.
+                            archiveMeta: {
+                                submissionId: submissionId,
+                                clientName: clientName.trim(),
+                                email: email.trim(),
+                                formSource: formSource,
+                                analysisType: analysisType
+                            },
                             logoFile: logoFile
                         });
                     }
@@ -1660,11 +1724,31 @@
                                     // it. The report is in sessionStorage either way,
                                     // but needing the console to read your own test is
                                     // a poor way to run one.
+                                    // A run that built files stays where it is:
+                                    // the files are on this page and nowhere
+                                    // else, and the confirmation page would take
+                                    // them with it. The submission still went -
+                                    // it carries the client's uploaded file to
+                                    // the archive - there is just nothing left
+                                    // to send anybody to.
+                                    var handing = !!pendingDeliverables;
                                     var held = MapperDiag.hasWarnings() || CLOUD_DECK;
-                                    MapperDiag.ok('Submitted successfully', held ? 'with notes - see below' : 'redirecting');
+                                    MapperDiag.ok('Submitted successfully',
+                                        handing ? 'your files are below'
+                                        : held ? 'with notes - see below' : 'redirecting');
                                     MapperDiag.persist();
-                                    MapperStatus.done('Submitted');
-                                    if (held) MapperDiag.holdForContinue(goToConfirmation);
+                                    MapperStatus.done(handing ? 'Ready to download' : 'Submitted');
+                                    if (handing) {
+                                        if (held) MapperDiag.reveal();
+                                        // The button was left spinning because
+                                        // the page used to navigate away from
+                                        // it. Staying put means it sits there
+                                        // reading "Working..." over a finished
+                                        // run, with the files listed below it.
+                                        btn.disabled = true;
+                                        btn.innerHTML = 'Submitted';
+                                        showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
+                                    } else if (held) MapperDiag.holdForContinue(goToConfirmation);
                                     else setTimeout(goToConfirmation, 2500);
                                 } else {
                                     throw new Error('Server returned ' + res.status);
@@ -1675,7 +1759,21 @@
                                 MapperDiag.fail('Upload failed', err && err.message ? err.message : String(err));
                                 btn.disabled = false;
                                 btn.innerHTML = originalHTML;
-                                alert('Submission failed — please try again or contact support.\n\nError: ' + err.message);
+                                // The files are built and in hand either way.
+                                // They used to download themselves the moment
+                                // they existed, so a failed submission never
+                                // cost anybody their deck; listing them instead
+                                // quietly made them hostage to it. The
+                                // submission is the archive copy and the record
+                                // that a run happened - worth saying loudly
+                                // when it fails, but not worth withholding an
+                                // hour of somebody's work over.
+                                if (pendingDeliverables) {
+                                    showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
+                                }
+                                alert('Submission failed — please try again or contact support.'
+                                    + (pendingDeliverables ? '\n\nYour files were still built and are on the page below.' : '')
+                                    + '\n\nError: ' + err.message);
                             });
                         };
                         reader.onerror = function() {
@@ -1686,9 +1784,14 @@
                         };
                     }
 
-                    // The pilot build is waited on, not raced: it hands the user
-                    // files, and the submission navigates away.
-                    cloudDeck.then(function () {
+                    // The pilot build is waited on, not raced: it hands the
+                    // user files, and the submission used to navigate away.
+                    cloudDeck.then(function (built) {
+                        // Held until the all-done card is on screen, which is
+                        // where the files are listed.
+                        if (built && built.files && built.files.length) {
+                            pendingDeliverables = { out: built, client: clientName.trim() };
+                        }
                         if (logoFile) {
                             var logoReader = new FileReader();
                             logoReader.readAsDataURL(logoFile);
@@ -2860,6 +2963,9 @@
         giftTypeMappings = {}; pledgeStatusMappings = {}; appealCategoryMappings = {};
         selectedSolicitors = {}; spotlightSourceData = [];
         relationshipManagers = []; activeManagers = {}; managerSelectionDone = false;
+        pendingDeliverables = null;
+        var _files = document.getElementById('mapperFiles');
+        if (_files && _files.parentNode) _files.parentNode.removeChild(_files);
         currentIndex = 0; spotlightCurrentIndex = 0; constituentCurrentIndex = 0;
         giftTypeCurrentIndex = 0; pledgeStatusCurrentIndex = 0; appealCategoryCurrentIndex = 0;
         uploadedGiftCount = 0; uploadedConstituentCount = 0;
@@ -3488,6 +3594,120 @@
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     }
 
+    // ---- handing the files over -------------------------------------------
+    // What a finished run leaves on the screen: every file it built, with its
+    // size, a button each and one for all of them together. Nothing downloads
+    // on its own.
+    //
+    // They live in this tab and nowhere else until somebody saves them, which
+    // the panel says out loud - the submission carries the client's uploaded
+    // file to the archive, not these.
+    function showDeliverables(out, clientName) {
+        var card = document.getElementById('allDoneCard');
+        if (!card || !out || !out.files || !out.files.length) return;
+
+        var old = document.getElementById('mapperFiles');
+        if (old) old.parentNode.removeChild(old);
+
+        var wrap = document.createElement('div');
+        wrap.id = 'mapperFiles';
+        var rows = out.files.map(function (f, i) {
+            return '<div class="mf-row">'
+                 + '<div class="mf-meta"><div class="mf-name">' + escapeHtml(f.name) + '</div>'
+                 + '<div class="mf-what">' + escapeHtml(f.what) + ' &middot; ' + sizeOf(f.bytes) + '</div></div>'
+                 + '<button type="button" class="mf-btn" data-file="' + i + '">Download</button>'
+                 + '</div>';
+        }).join('');
+        wrap.innerHTML = '<div class="mf-head">Your files</div>' + rows
+            + '<div class="mf-all"><button type="button" class="mf-btn mf-btn-all" data-file="all">'
+            + 'Download all ' + out.files.length + ' files (.zip)</button></div>'
+            + '<div class="mf-note">These are built in your browser and are only here until you '
+            + 'leave this page. Save them before you close it.</div>';
+        card.appendChild(wrap);
+
+        wrap.addEventListener('click', function (e) {
+            var btn = e.target.closest ? e.target.closest('.mf-btn') : null;
+            if (!btn) return;
+            var which = btn.getAttribute('data-file');
+            if (which === 'all') return downloadAll(out, clientName, btn);
+            var f = out.files[Number(which)];
+            if (f) downloadBytes(f.bytes, f.name);
+        });
+        if (!document.getElementById('mapper-files-style')) {
+            var st = document.createElement('style');
+            st.id = 'mapper-files-style';
+            st.textContent = deliverableStyles();
+            (document.head || document.documentElement).appendChild(st);
+        }
+        setTimeout(function () { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+    }
+
+    function sizeOf(bytes) {
+        var n = bytes && bytes.length ? bytes.length : 0;
+        return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB'
+             : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes';
+    }
+
+    // One zip of the lot. fflate is already in the page - the pipeline loads it
+    // to read and write every Office file - so this needs nothing new.
+    //
+    // A .pptx and an .xlsx are zips already: storing them rather than
+    // compressing them again saves seconds on a large deck and costs nothing
+    // in size. The interactive map is 20-odd megabytes of HTML and does
+    // compress, so that one is squeezed.
+    function downloadAll(out, clientName, btn) {
+        var fflate = window.fflate;
+        if (!fflate || !fflate.zipSync) {
+            // Rather than fail silently, give them the files one at a time.
+            out.files.forEach(function (f) { downloadBytes(f.bytes, f.name); });
+            return;
+        }
+        var was = btn.textContent;
+        btn.textContent = 'Zipping...';
+        btn.disabled = true;
+        // Let the button repaint before the main thread goes away.
+        setTimeout(function () {
+            try {
+                var entries = {};
+                out.files.forEach(function (f) {
+                    var packed = /\.(pptx|xlsx|docx|zip)$/i.test(f.name);
+                    entries[f.name] = [f.bytes, { level: packed ? 0 : 6 }];
+                });
+                var zip = fflate.zipSync(entries);
+                downloadBytes(zip, (clientName || 'Analytics') + ' Files.zip');
+            } catch (err) {
+                MapperDiag.warn('Could not zip the files',
+                    (err && err.message ? err.message : String(err)) + ' - download them one at a time');
+            }
+            btn.textContent = was;
+            btn.disabled = false;
+        }, 30);
+    }
+
+    function deliverableStyles() {
+        return [
+            '#mapperFiles{margin-top:24px;text-align:left;border-top:1px solid #e6e8eb;padding-top:20px;}',
+            '#mapperFiles .mf-head{font-size:15px;font-weight:700;color:#12181f;margin-bottom:12px;}',
+            '#mapperFiles .mf-row{display:flex;align-items:center;gap:14px;padding:10px 0;',
+            '  border-bottom:1px solid #f0f2f4;}',
+            '#mapperFiles .mf-meta{flex:1;min-width:0;}',
+            '#mapperFiles .mf-name{font-size:14px;font-weight:600;color:#12181f;',
+            '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+            '#mapperFiles .mf-what{font-size:12px;color:#6b7280;margin-top:2px;}',
+            '#mapperFiles .mf-btn{background:' + themeColor + ';color:#fff;border:none;border-radius:8px;',
+            '  padding:9px 20px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;',
+            '  flex-shrink:0;transition:opacity .15s ease;}',
+            '#mapperFiles .mf-btn:hover{opacity:.88;}',
+            '#mapperFiles .mf-btn[disabled]{opacity:.6;cursor:default;}',
+            '#mapperFiles .mf-all{margin-top:18px;text-align:center;}',
+            '#mapperFiles .mf-btn-all{padding:12px 32px;font-size:14px;}',
+            '#mapperFiles .mf-note{margin-top:14px;font-size:12px;color:#6b7280;text-align:center;',
+            '  line-height:1.5;}',
+            '@media(max-width:520px){#mapperFiles .mf-row{flex-direction:column;align-items:stretch;gap:8px;}',
+            '  #mapperFiles .mf-btn{width:100%;}}',
+        ].join('\n');
+    }
+
     function loadPipeline() {
         if (window.AlfordPipeline) return Promise.resolve(window.AlfordPipeline);
         return new Promise(function (resolve, reject) {
@@ -3563,14 +3783,29 @@
                 }, function (what) { MapperDiag.step('Pilot build', what); });
             });
         }).then(function (out) {
-            downloadBytes(out.deck, safe + ' Analytics.pptx');
-            downloadBytes(out.prospecting, safe + ' Prospecting.xlsx');
-            downloadBytes(out.modeling, safe + ' Interactive Modeling.xlsx');
-            var files = 3;
+            // Handed over on the page rather than pushed at the browser.
+            //
+            // Four downloads firing at once is what browsers put a "allow
+            // multiple downloads?" prompt in front of, and a consultant who
+            // dismisses it loses files without being told which. Nothing on
+            // the screen said what had been produced either. They are all in
+            // memory by this point, so listing them costs nothing.
+            out.files = [
+                { name: safe + ' Analytics.pptx', bytes: out.deck,
+                  what: 'The deck' },
+                { name: safe + ' Prospecting.xlsx', bytes: out.prospecting,
+                  what: 'Donor and prospect lists' },
+                { name: safe + ' Interactive Modeling.xlsx', bytes: out.modeling,
+                  what: 'Giving targets and projections' },
+            ];
             if (out.interactive) {
-                downloadBytes(out.interactive, 'Interactive Donor Map.html');
-                files++;
+                out.files.push({ name: 'Interactive Donor Map.html', bytes: out.interactive,
+                                 what: 'Donor map, opens in a browser',
+                                 // Twenty-odd megabytes of inlined tiles, and
+                                 // regenerable from the same data.
+                                 archive: false });
             }
+            var files = out.files.length;
             // The slides that are drawn rather than filled report separately,
             // because a wrong count there is not visible in the deck without
             // counting figures by eye: a journey slide is a hundred of them
@@ -3587,10 +3822,13 @@
             if (out.log.tables) _plBits.push(out.log.tables + ' table' + (out.log.tables === 1 ? '' : 's') + ' written');
             _plBits.push(out.log.deleted + ' slide' + (out.log.deleted === 1 ? '' : 's') + ' removed');
             MapperDiag.step('Pilot build finished',
-                _plBits.join(', ') + ' - ' + files + ' files downloaded');
+                _plBits.join(', ') + ' - ' + files + ' files ready to download');
             // Reported separately: a build that lost only its maps is a success
             // with a gap in it, and the gap is worth saying out loud.
             if (out.mapError) MapperDiag.warn('No donor maps', out.mapError);
+            // Started here and not waited on: the files are handed over on the
+            // page, and a slow archive must not hold that up.
+            if (opts.archiveMeta) archiveDeliverables(opts.archiveMeta, out.files);
             // A shape the template no longer has is a value that went nowhere,
             // and the deck looks finished without it. PowerPoint renames shapes
             // whenever one is copied, grouped or duplicated, so a redesigned
