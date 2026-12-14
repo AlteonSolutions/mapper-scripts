@@ -183,7 +183,15 @@ async function run(SUBMIT_STATUS) {
     check('nothing downloaded on its own', await page.evaluate(() => window.__dl), 0);
     check('the submission was attempted', await page.evaluate(() => window.__submitted !== null), true);
     check('the page did not navigate away', /test-upload-local/.test(page.url()), true);
-    check('the diagnostics are still open', await page.isVisible('#mapperDiag, .mapper-diag, [id*=iag]'), true);
+    // The panel opens for a run with something wrong with it and stays shut
+    // otherwise. Both runs here warn - no map service is reachable from a
+    // test - so what is worth asserting is the button, which belongs only to a
+    // run that actually stopped. The quiet-clean-run path cannot be reached
+    // offline, because the maps always fail here.
+    check('the diagnostics panel is open, because this run warned',
+        await page.isVisible('#mapperDiagBox'), true);
+    check('the Send diagnostics button belongs to the failed run only',
+        await page.evaluate(() => !!document.getElementById('mapperDiagSend')), SUBMIT_STATUS !== 200);
     // The page used to navigate away from this button, so nobody saw it
     // afterwards. Staying put, a spinner over a finished run reads as
     // still running.
