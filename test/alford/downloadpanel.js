@@ -70,14 +70,107 @@ const server = http.createServer((req, res) => {
         res.writeHead(404); return res.end('not here');
     }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'text/plain' });
-    res.end(fs.readFileSync(file));
+    res.end(url === '/mapper.js' ? Buffer.from(withDiagFlow(fs.readFileSync(file, 'utf8')))
+                                 : fs.readFileSync(file));
 });
+
+// The diagnostics flow does not exist yet, so the file ships with no URL for
+// it and the Send button falls back to copying the report into a mail draft.
+// Served here with one filled in, because the branch worth testing is the one
+// that will be live the day the flow is built - and a test that only ever
+// exercises the fallback would go on passing after it is.
+const DIAG_URL = 'https://diag.powerplatform.com/emaildiag';
+function withDiagFlow(src) {
+    const out = src.replace("var PA_DIAG_URL = '';", `var PA_DIAG_URL = '${DIAG_URL}';`);
+    if (out === src) {
+        console.log('  FAIL could not fill in PA_DIAG_URL - has it been renamed?');
+        process.exit(1);
+    }
+    return out;
+}
 
 let fail = 0, pass = 0;
 function check(name, got, want) {
     const g = JSON.stringify(got), w = JSON.stringify(want);
     if (g === w) { pass++; console.log('  ok   ' + name); }
     else { fail++; console.log('  FAIL ' + name + '\n         got  ' + g + '\n         want ' + w); }
+}
+
+// What a client does with a run that stopped.
+//
+// The run above succeeded, so it has no Send button and never could have one -
+// the global error handler deliberately ignores anything thrown once a run is
+// over, since an error after the fact has not stopped anything. So this is a
+// page of its own, with an error thrown into a run that is genuinely in
+// flight. That is the case the handler exists for: something breaks in the
+// middle of a submission, the spinner would otherwise turn forever, and the
+// only account of why is the one on this panel.
+async function sendsItsDiagnostics(browser, base) {
+    console.log('\nsending the diagnostics when a run stops');
+    const page = await browser.newPage();
+    await page.goto(base + '/test-upload-local.html?brand=alford&clouddeck=1', { waitUntil: 'load' });
+    await page.evaluate(() => {
+        window.__diag = [];
+        const real = window.fetch.bind(window);
+        window.fetch = function (url, opts) {
+            const u = String(url && url.url ? url.url : url);
+            if (opts && opts.method === 'POST' && /emaildiag$/.test(u)) {
+                window.__diag.push({
+                    subject: decodeURIComponent(((opts.headers || {})['x-subject']) || ''),
+                    brand: (opts.headers || {})['x-form-source'] || '',
+                    body: String(opts.body || '')
+                });
+                return Promise.resolve(new Response('ok', { status: 200 }));
+            }
+            if (opts && opts.method === 'POST' && /powerplatform\.com/.test(u)) {
+                return Promise.resolve(new Response('{"no flow":1}', { status: 503 }));
+            }
+            return real(url, opts);
+        };
+        window.alert = function () {};
+    });
+
+    await page.waitForSelector('.category-btn-icon', { timeout: 20000 });
+    await page.click('.category-btn-icon');
+    await page.waitForSelector('#fileInput', { state: 'attached', timeout: 20000 });
+    await page.waitForTimeout(1200);
+    await page.setInputFiles('#fileInput', UPLOAD);
+    await page.waitForSelector('#managerDoneBtn', { timeout: 60000 });
+    await page.click('#managerDoneBtn');
+    await page.waitForSelector('#allDoneCard', { state: 'visible', timeout: 20000 });
+    await page.fill('#demo-client-name', 'Stopped Run');
+    await page.fill('#demo-email', 'tester@alford.com');
+    await page.selectOption('#demo-fy-month', 'July');
+    await page.fill('#demo-threshold', '10000');
+    await page.fill('#mapper-first-name', 'Mary');
+    await page.fill('#mapper-last-name', 'Petersen');
+    await page.click('#customSubmitBtn');
+    await page.evaluate(() => setTimeout(() => { throw new Error('something broke mid-run'); }, 50));
+
+    await page.waitForSelector('#mapperDiagSend', { timeout: 60000 });
+    check('the panel says what stopped it',
+        /something broke mid-run/.test(await page.textContent('#mapperDiagBox')), true);
+    check('a stopped run offers to send', await page.isVisible('#mapperDiagSend'), true);
+    check('and says where it goes',
+        /duke@getdatabasey\.com/.test(await page.textContent('#mapperDiagBox')), true);
+
+    await page.click('#mapperDiagSend');
+    await page.waitForFunction(() => window.__diag.length > 0, null, { timeout: 20000 });
+    const diag = await page.evaluate(() => window.__diag);
+    check('one report goes out, not one per click', diag.length, 1);
+    check('with a subject the flow can use as it stands',
+        /^Mapper diagnostics - Alford - STANDALONE s\d+$/.test(diag[0].subject), true);
+    check('the brand in a header of its own', diag[0].brand, 'Alford');
+    // The body is the report itself, not a summary of it. Without the steps
+    // there is nothing to read; without the submission id there is no way to
+    // tie it to the files sitting in the archive.
+    check('the body carries the whole report',
+        /Submit clicked/.test(diag[0].body) && /Submission id/.test(diag[0].body), true);
+    check('the button says it went',
+        (await page.textContent('#mapperDiagSend')).trim(), 'Sent - thank you');
+    check('and cannot be pressed twice',
+        await page.evaluate(() => document.getElementById('mapperDiagSend').disabled), true);
+    await page.close();
 }
 
 // One run. A pilot run no longer posts to the analytics flow at all, so there
@@ -99,6 +192,7 @@ async function run() {
     await page.evaluate(() => {
         window.__submitted = null;
         window.__archived = [];
+        window.__diag = [];
         const real = window.fetch.bind(window);
         window.fetch = function (url, opts) {
             const u = String(url && url.url ? url.url : url);
@@ -107,6 +201,15 @@ async function run() {
                 // is the one with a JSON body. Only the submission's status is
                 // under the test's control - the archive always 503s here, as
                 // it would with no flow reachable.
+                // The diagnostics flow takes the report as plain text and no file.
+                if (/emaildiag$/.test(u)) {
+                    window.__diag.push({
+                        subject: decodeURIComponent(((opts.headers || {})['x-subject']) || ''),
+                        brand: (opts.headers || {})['x-form-source'] || '',
+                        body: String(opts.body || '')
+                    });
+                    return Promise.resolve(new Response('ok', { status: 200 }));
+                }
                 let parsed = null;
                 try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
                 if (!parsed || !parsed.file_content) {
@@ -115,6 +218,7 @@ async function run() {
                         name: decodeURIComponent(((opts.headers || {})['x-original-filename']) || ''),
                         kind: (opts.headers || {})['x-archive-kind'] || '',
                         id: (opts.headers || {})['x-submission-id'] || '',
+                        folder: decodeURIComponent(((opts.headers || {})['x-archive-folder']) || ''),
                     });
                     return Promise.resolve(new Response('{"no flow":1}', { status: 503 }));
                 }
@@ -216,7 +320,7 @@ async function run() {
     const archived = await page.evaluate(() => window.__archived);
     const sentNames = archived.map(a => a.name).sort();
     check('the uploaded file is archived as before',
-        archived.filter(a => a.kind === '').map(a => a.name), ['panel.xlsx']);
+        archived.filter(a => a.kind === 'upload').map(a => a.name), ['panel.xlsx']);
     // The three on the panel, and the processed data file, which is archived
     // under the same kind but was never one of the files handed over.
     check('each deliverable is archived, one call each',
@@ -229,6 +333,20 @@ async function run() {
     check('the processed data file is archived too',
         sentNames.some(n => / Data File\.xlsx$/.test(n)), true);
 
+    // Where they land is decided here rather than in the flow, so that
+    // changing the shape of the archive is a line of JavaScript. Everything
+    // from one run shares a folder - including the upload, which is posted the
+    // moment Submit is pressed, minutes before the deliverables that follow
+    // it. That only holds because the stamp comes off the submission id and
+    // not off the clock.
+    console.log('\nwhere the archive puts them');
+    const folders = [...new Set(archived.map(a => a.folder))];
+    check('every archived file is told where to go', folders.some(f => !f), false);
+    check('all of them in one folder', folders.length, 1);
+    check('named for the client, under a run of its own',
+        /^Analytics Runs\/Panel Test\/\d{4}-\d{2}-\d{2} \d{4}$/.test(folders[0] || ''), true);
+    if (folders.length === 1) console.log('   ' + folders[0]);
+
     const one = await Promise.all([page.waitForEvent('download'), page.click('#mapperFiles .mf-row .mf-btn')]);
     check('a single file downloads', one[0].suggestedFilename(), names[0]);
     const all = await Promise.all([page.waitForEvent('download'), page.click('.mf-btn-all')]);
@@ -239,6 +357,8 @@ async function run() {
     check('the zip holds all three', Object.keys(zip).sort(), names.slice().sort());
     console.log('   zip ' + (fs.statSync(zipTo).size / 1048576).toFixed(1) + ' MB');
     await page.screenshot({ path: path.join(TMP, 'panel.png'), fullPage: true });
+
+    await sendsItsDiagnostics(browser, base);
 
     if (errors.length) { fail++; console.log('  FAIL page errors:\n    ' + errors.join('\n    ')); }
     await browser.close();

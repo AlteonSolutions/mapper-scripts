@@ -92,19 +92,37 @@ function check(name, got, want) {
     await page.goto(base + '/test-upload-local.html?brand=alford&clouddeck=1', { waitUntil: 'load' });
 
     // The submitted payload, caught before it can leave.
+    // A pilot run posts nothing to the analytics flow, so the data file this
+    // test reads has to be caught on its way to the archive instead. Both go
+    // to the same host; the submission is the one with a JSON body, the
+    // archive sends the file itself and names it in a header.
     await page.evaluate(() => {
         window.__submitted = null;
+        window.__archived = [];
         const real = window.fetch.bind(window);
-        window.fetch = function (url, opts) {
+        window.fetch = async function (url, opts) {
             const u = String(url && url.url ? url.url : url);
             if (opts && opts.method === 'POST' && /powerplatform\.com/.test(u)) {
-                // The original upload is archived with its own POST to the same
-                // host, carrying the file as a blob. The submission is the one
-                // with a JSON body, so wait for that rather than the first.
                 let parsed = null;
                 try { parsed = JSON.parse(opts.body); } catch (e) { parsed = null; }
-                if (parsed && parsed.file_content) window.__submitted = parsed;
-                return Promise.resolve(new Response('{"caught":true}', { status: 503 }));
+                if (parsed && parsed.file_content) { window.__submitted = parsed; }
+                else {
+                    const h = opts.headers || {};
+                    const body = opts.body;
+                    const buf = body && body.arrayBuffer ? await body.arrayBuffer()
+                              : body && body.byteLength != null ? body : null;
+                    let b64 = null;
+                    if (buf) {
+                        const u8 = new Uint8Array(buf.buffer || buf);
+                        let bin = '';
+                        for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+                        b64 = btoa(bin);
+                    }
+                    window.__archived.push({
+                        name: decodeURIComponent(h['x-original-filename'] || ''), b64: b64
+                    });
+                }
+                return new Response('{"caught":true}', { status: 503 });
             }
             return real(url, opts);
         };
@@ -156,10 +174,15 @@ function check(name, got, want) {
     await page.fill('#mapper-first-name', 'Mary');
     await page.fill('#mapper-last-name', 'Petersen');
     await page.click('#customSubmitBtn');
-    await page.waitForFunction(() => window.__submitted !== null, null, { timeout: 120000 });
+    await page.waitForFunction(
+        () => window.__archived.some(a => / Data File\.xlsx$/.test(a.name)),
+        null, { timeout: 120000 });
 
-    const b64 = await page.evaluate(() => (window.__submitted || {}).file_content || '');
-    check('something was submitted', b64.length > 0, true);
+    const b64 = await page.evaluate(() =>
+        (window.__archived.filter(a => / Data File\.xlsx$/.test(a.name))[0] || {}).b64 || '');
+    check('the data file reached the archive', b64.length > 0, true);
+    check('and nothing reached the analytics flow',
+        await page.evaluate(() => window.__submitted), null);
     if (b64) {
         const out = XLSX.read(Buffer.from(b64, 'base64'), { type: 'buffer' });
         const rows = XLSX.utils.sheet_to_json(out.Sheets['Constituent Data'], { defval: '' });
