@@ -2,3 +2,6 @@ node_modules/
 
 # PAD donor-map API scratch file (flow writes this into the repo folder)
 api_request.json
+
+# Claude Code session time ledger (kept on the worklog branch)
+.claude/sessions.csv
