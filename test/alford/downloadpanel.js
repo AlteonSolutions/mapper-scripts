@@ -342,10 +342,19 @@ async function run() {
     console.log('\nwhere the archive puts them');
     const folders = [...new Set(archived.map(a => a.folder))];
     check('every archived file is told where to go', folders.some(f => !f), false);
-    check('all of them in one folder', folders.length, 1);
-    check('named for the client, under a run of its own',
-        /^Analytics Runs\/Panel Test\/\d{4}-\d{2}-\d{2} \d{4}$/.test(folders[0] || ''), true);
-    if (folders.length === 1) console.log('   ' + folders[0]);
+    // The shape the old flow filed by, which there are two years of runs in:
+    // analysis type, brand, client, run - and the client's own file one level
+    // further down, apart from what the run produced.
+    const RUN = 'Analytics/Alford/Panel Test/\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}\\.\\d{2}';
+    const deliverables = archived.filter(a => a.kind === 'deliverable').map(a => a.folder);
+    const uploads = archived.filter(a => a.kind === 'upload').map(a => a.folder);
+    check('the run produced one folder, under analysis type and brand',
+        new Set(deliverables).size === 1 && new RegExp('^' + RUN + '$').test(deliverables[0]), true);
+    check('the client\'s own file sits under Uploaded Data',
+        new Set(uploads).size === 1 && new RegExp('^' + RUN + '/Uploaded Data$').test(uploads[0]), true);
+    check('the upload is in the same run as the deliverables',
+        uploads[0] === deliverables[0] + '/Uploaded Data', true);
+    folders.forEach(f => console.log('   ' + f));
 
     const one = await Promise.all([page.waitForEvent('download'), page.click('#mapperFiles .mf-row .mf-btn')]);
     check('a single file downloads', one[0].suggestedFilename(), names[0]);

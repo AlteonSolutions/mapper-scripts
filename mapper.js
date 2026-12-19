@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-14 18:43 UTC';
-    var MAPPER_VERSION = 'STANDALONE s344';
+    var MAPPER_BUILD   = '2026-12-19 19:55 UTC';
+    var MAPPER_VERSION = 'STANDALONE s345';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -96,6 +96,17 @@
     // needs one change for this and then never again: file into
     // x-archive-folder instead of a hardcoded path.
     //
+    // The shape is the one the old Power Automate analytics flow already used,
+    // because there are two years of runs filed that way and a second
+    // convention beside the first is worse than either:
+    //
+    //   /Databasey/SAAS/<analysis type>/<brand>/<client>/<run>/
+    //       Uploaded Data/          the client's own file, as they sent it
+    //       <client> Analytics.pptx and the rest of what the run produced
+    //
+    // Only the part after /Databasey/SAAS/ is sent; the root belongs to the
+    // tenant, not to a run.
+    //
     // SharePoint refuses " * : < > ? / \ | in a name, trims leading and
     // trailing spaces and dots, and will not take a segment opening with a
     // tilde, so each part is cleaned before it goes in.
@@ -118,13 +129,26 @@
         var ms = Number(String(submissionId || '').split('-')[0]);
         var d = isFinite(ms) && ms > 0 ? new Date(ms) : new Date();
         var p = function (n) { return (n < 10 ? '0' : '') + n; };
-        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
-             + ' ' + p(d.getHours()) + p(d.getMinutes());
+        // "2026.11.17 10.48", which is what the existing runs are named.
+        return d.getFullYear() + '.' + p(d.getMonth() + 1) + '.' + p(d.getDate())
+             + ' ' + p(d.getHours()) + '.' + p(d.getMinutes());
+    }
+
+    // The brand's folder is named for the brand except HeyFundraiser, which is
+    // filed as HF. That mapping used to live in the flow; it belongs with the
+    // rest of the path now, so there is one place to look.
+    function brandFolder(formSource) {
+        return formSource === 'HeyFundraiser' ? 'HF' : (formSource || 'Databasey');
     }
 
     function archiveFolder(meta) {
-        return 'Analytics Runs/' + folderSafe(meta.clientName)
-             + '/' + runStamp(meta.submissionId);
+        return folderSafe(meta.analysisType || 'Analytics')
+             + '/' + folderSafe(brandFolder(meta.formSource))
+             + '/' + folderSafe(meta.clientName)
+             + '/' + runStamp(meta.submissionId)
+             // The client's own file goes a level down, the way the old flow
+             // kept it: what they sent is not what the run produced.
+             + (meta.uploaded ? '/Uploaded Data' : '');
     }
 
     // Post one of the files a run produced to the same archive flow.
@@ -202,7 +226,10 @@
                 'x-form-source': meta.formSource || '',
                 'x-analysis-type': meta.analysisType || '',
                 'x-original-filename': encodeURIComponent(uploadedFile.name || 'upload.xlsx'),
-                'x-archive-folder': encodeURIComponent(archiveFolder(meta)),
+                'x-archive-folder': encodeURIComponent(archiveFolder(
+                    { analysisType: meta.analysisType, formSource: meta.formSource,
+                      clientName: meta.clientName, submissionId: meta.submissionId,
+                      uploaded: true })),
                 'x-archive-kind': 'upload'
             },
             body: uploadedFile
