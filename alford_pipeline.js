@@ -31,11 +31,49 @@
     // Pinned in the path, as the vendored XLSX is, so no cache can serve a
     // different build for the same URL.
     var FFLATE_VERSION = '0.8.4';
-    var MODULES = ['alford_ppt_compute', 'alford_deck', 'alford_deck_fill',
-                   'alford_workbooks', 'alford_modeling', 'alford_maps'];
+    // Loaded for every brand. None of these knows which brand it is working
+    // for: alford_deck is a general OOXML engine, alford_ppt_compute works out
+    // the figures a development analytics deck shows whoever is showing them,
+    // and the workbooks and maps are the same product for everybody. The names
+    // are historical - Alford was simply first.
+    var SHARED = ['alford_ppt_compute', 'alford_deck',
+                  'alford_workbooks', 'alford_modeling', 'alford_maps'];
     var GLOBALS = { alford_ppt_compute: 'AlfordPPTCompute', alford_deck: 'AlfordDeck',
                     alford_deck_fill: 'AlfordDeckFill', alford_workbooks: 'AlfordWorkbooks',
                     alford_modeling: 'AlfordModeling', alford_maps: 'AlfordMaps' };
+
+    // ---- brand profiles ----------------------------------------------------
+    // The whole of what differs between brands. Every brand's analytics asks
+    // the same questions of the same data; what changes is which slide the
+    // answer lands on, so a profile is a deck design, the macro workbook the
+    // modeling file is built from, and the map from computed values to that
+    // deck's shape names.
+    //
+    // A second brand adds an entry here and a fill module of its own. It does
+    // not get a copy of the engine or of the computations - four copies of a
+    // thousand-line fill map would mean fixing every future fault four times,
+    // which is the thing this exists to prevent.
+    var PROFILES = {
+        alford: {
+            label: 'Alford',
+            deck: 'templates/alford/Alford_Analytics_Deck_2.0.pptx',
+            macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
+            fillModule: 'alford_deck_fill'
+        }
+    };
+
+    // Unknown brands throw rather than quietly falling back to Alford. A brand
+    // that has not been built yet handing a client somebody else's deck is a
+    // worse failure than a run that stops and says so.
+    function profileFor(brand) {
+        var key = String(brand == null || brand === '' ? 'alford' : brand).toLowerCase();
+        var p = PROFILES[key];
+        if (!p) {
+            throw new Error('no deck profile for "' + brand + '" - built so far: '
+                + Object.keys(PROFILES).join(', '));
+        }
+        return p;
+    }
 
     // Where this file was served from, so a branch under test loads its own
     // copies rather than the deployed ones. Read while the script is still
@@ -76,10 +114,15 @@
         });
     }
 
-    var _ready = null;
-    function ready() {
-        if (_ready) return _ready;
-        _ready = (function () {
+    // Per profile, because the shared modules are shared but the fill module
+    // is not: two brands in one page would otherwise race for one promise and
+    // the second would be told its own fill map had already loaded.
+    var _ready = {};
+    function ready(brand) {
+        var profile = profileFor(brand);
+        var modules = SHARED.concat([profile.fillModule]);
+        if (_ready[profile.fillModule]) return _ready[profile.fillModule];
+        _ready[profile.fillModule] = (function () {
             var chain = Promise.resolve();
             if (!(root.fflate && typeof root.fflate.zipSync === 'function')) {
                 chain = chain.then(function () {
@@ -93,7 +136,7 @@
                     }
                 });
             }
-            MODULES.forEach(function (m) {
+            modules.forEach(function (m) {
                 chain = chain.then(function () {
                     if (root[GLOBALS[m]]) return;
                     return loadScript(asset(m + '.js')).then(function () {
@@ -103,7 +146,7 @@
             });
             return chain;
         })();
-        return _ready;
+        return _ready[profile.fillModule];
     }
 
     function fetchBytes(url) {
@@ -116,6 +159,7 @@
     // result  what computeAnalytics returned
     // params  { fyStartMonth, threshold, clientName, returnContact, returnEmail,
     //           boardMemberNumber, fundraisingExpenses, logo: {bytes, ext}, now,
+    //           brand: which deck profile to build - 'alford' if not given,
     //           maps: {url, orgName, centerCity, ...} or absent for no maps }
     // onStep  optional progress callback, so the caller can show what is happening
     //
@@ -124,7 +168,11 @@
     // figure or two without recomputing.
     function build(result, params, onStep) {
         var step = onStep || function () {};
-        return ready().then(function () {
+        // Resolved before anything is fetched or computed, so a brand with no
+        // profile fails on the first line rather than after two minutes of
+        // geocoding.
+        var profile = profileFor(params.brand);
+        return ready(params.brand).then(function () {
             var XLSX = root.XLSX;
             if (!XLSX) throw new Error('the spreadsheet engine has not loaded');
 
@@ -148,10 +196,10 @@
                     .then(function (m) { return { maps: m }; },
                           function (e) { return { error: e && e.message ? e.message : String(e) }; });
 
-            step('Fetching the deck template');
+            step('Fetching the ' + profile.label + ' deck template');
             return Promise.all([
-                fetchBytes(asset('templates/alford/Alford_Analytics_Deck_2.0.pptx')),
-                fetchBytes(asset('templates/alford/Alford_Analytics_Macro.xlsm')),
+                fetchBytes(asset(profile.deck)),
+                fetchBytes(asset(profile.macro)),
                 mapsJob
             ]).then(function (got) {
                 var templates = got;
@@ -171,7 +219,7 @@
 
                 step('Filling the deck');
                 var deckDoc = new root.AlfordDeck.Deck(templates[0]);
-                var log = root.AlfordDeckFill.fill(deckDoc, values, {
+                var log = root[GLOBALS[profile.fillModule]].fill(deckDoc, values, {
                     XLSX: XLSX,
                     now: params.now,
                     logo: params.logo || null,
@@ -214,5 +262,6 @@
         });
     }
 
-    return { build: build, ready: ready, BASE: BASE };
+    return { build: build, ready: ready, BASE: BASE,
+             profileFor: profileFor, brands: Object.keys(PROFILES) };
 }));

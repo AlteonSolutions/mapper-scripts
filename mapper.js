@@ -4009,6 +4009,11 @@
         return loadPipeline().then(function (pipeline) {
             return readLogo(opts.logoFile).then(function (logo) {
                 return pipeline.build(lastComputeResult, {
+                    // Which deck design to build. The real brand, not a
+                    // default: a brand whose profile has not been built yet
+                    // stops here with a reason, rather than quietly handing
+                    // its client somebody else's deck.
+                    brand: isAlford ? 'alford' : isSW ? 'sw' : isHF ? 'hf' : 'databasey',
                     fyStartMonth: opts.fyStartMonth,
                     threshold: opts.threshold,
                     clientName: opts.clientName,

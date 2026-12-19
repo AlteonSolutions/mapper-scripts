@@ -39,17 +39,17 @@ None of this needs revisiting when a brand moves:
 
 ---
 
-## Before the second brand: make the pipeline brand-aware
+## The pipeline is already brand-aware
 
-Do this once. It is small, and skipping it means copying a thousand-line fill
-map per brand and fixing every future bug four times.
+Done, 19 Dec. `alford_pipeline.js` holds a `PROFILES` registry: a profile is a
+deck design, the macro workbook the modeling file is built from, and the name
+of the fill module. `SHARED` is everything else — the OOXML engine, the
+computations, the workbooks, the maps — and no brand gets a copy of it.
 
-1. Give the pipeline a **brand profile**: `{ template, fill, macro }`, in place
-   of the hardcoded paths.
-2. Have `mapper.js` choose the profile from the brand it already knows, rather
-   than from `isAlford`.
-3. Move Alford's existing paths into an Alford profile. Nothing about Alford's
-   output may change — `decktest.js` is the proof, and it should stay silent.
+Adding a brand is therefore an entry in `PROFILES` and a fill module of its
+own. `mapper.js` passes the real brand, so one whose profile has not been
+built yet stops with a reason instead of being handed Alford's deck.
+`brandprofile.js` checks the registry against the filesystem.
 
 ## Then, per brand
 
