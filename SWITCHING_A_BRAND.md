@@ -53,13 +53,28 @@ map per brand and fixing every future bug four times.
 
 ## Then, per brand
 
-**1. Collect two things before writing any code.** That brand's current deck
-template, and a finished deck the macro produced for a real client, with the
-data file behind it. The second is what makes this tractable: the whole Alford
-effort was driven by diffing the browser's build against the known-good one
-for the same input, shape by shape and chart by chart. Without a known-good
-output you are reviewing slides by eye, which is how the first six defects got
-to a client.
+**1. Decide which kind of verification you have.** This differs by brand and
+decides how the rest of the work is checked.
+
+*The deck is staying as it is.* Get a finished deck the macro produced for a
+real client, with the data behind it, and diff against it. But be clear what
+that proves: it is a **regression oracle, not a correctness oracle**. It tells
+you what your build changed, which is worth a great deal for catching drift
+you did not intend. It does not tell you the figure was right, because the
+macro's output is not a specification — it is the behaviour of a program
+nobody has audited either. A difference is a question, not a bug, and a match
+is not a pass.
+
+*The deck is new.* There is nothing to diff against, and inventing a
+known-good copy by hand would only encode somebody's arithmetic as truth.
+Verify the other way instead, which is the stronger way: compute every figure
+independently from the source data and check the deck against that.
+`verify.js`, `chartverify.js` and `branches.js` are that pattern — the value
+is derived a second time, by different code, and compared.
+
+Do the independent computation even where an old deck exists. A total can be
+right while the halves behind it are wrong, and a diff against the old output
+will say nothing at all about it.
 
 **2. Name the shapes.** `tools/build_deck_2_0.js` is the pattern: a script that
 takes the designed deck and renames what the fill map needs to address,
@@ -76,9 +91,13 @@ the values it draws on already exist.
 **4. Add any brand-only figures** to `alford_ppt_compute.js`. Shared file,
 guarded the way `BTT*` is: a value nobody's deck asks for costs nothing.
 
-**5. Diff against the known-good deck** with `decktest.js` until the only
-differences left are ones with a stated cause. That list is the deliverable,
-not an empty diff.
+**5. Check it, by whichever route step 1 gave you.** Where there is an old
+deck, `decktest.js` diffs against it until every remaining difference has a
+stated cause — that list is the deliverable, not an empty diff, and each entry
+should say whether the old deck or the new one is right. Where there is not,
+and for any figure that matters either way, derive it a second time from the
+source data and compare. Then render the deck and read it: LibreOffice to PDF,
+`pdftoppm` to PNG. Several Alford defects were only ever visible that way.
 
 **6. Gate it.** Add the brand to `CLOUD_DECK` *behind the flag*, add a case for
 it in `pilotgating.js`, and confirm the brand still behaves exactly as it does
@@ -127,3 +146,8 @@ Collected from the Alford run, because all of these cost a round trip:
 - **Stale tests pass.** Twice a behaviour change left a test asserting the old
   behaviour and nobody noticed until the suite was run in full. Run all of it,
   not the two files you touched.
+- **Matching the old deck is not the same as being right.** Worth repeating
+  here because it is the easiest mistake to make under time pressure: a clean
+  diff against the macro's output means the two programs agree, and they can
+  agree about something wrong. Anything a client will act on gets computed a
+  second way.
