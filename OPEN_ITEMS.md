@@ -3,30 +3,16 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 19 Dec 2026, mapper.js at STANDALONE s344.
+Last touched: 19 Dec 2026, mapper.js at STANDALONE s346.
 
 ---
 
-## Two Power Automate changes, waiting on Duke
+## One Power Automate change, waiting on Duke
 
-Neither blocks anything today — the code is live and behaves as it did before
-until the flows change.
+It blocks nothing today — the code is live and behaves as it did before
+until the flow exists.
 
-**1. File the archive by header.** Every archive POST now carries
-`x-archive-folder`, already built and already stripped of the characters
-SharePoint refuses: `Analytics Runs/<client>/<date time>`. In the archive flow,
-the Tenant Folder Path expression becomes:
-
-```
-concat('/', decodeUriComponent(triggerOutputs()['headers']?['x-archive-folder']))
-```
-
-Until then everything still lands in `/Original Data Files`. Afterwards every
-brand's uploads move to the new structure, not only the pilot's — agreed on
-15 Dec. Create file makes missing folders in a nested path; if the tenant
-errors on that, add a Create new folder step ahead of it.
-
-**2. The diagnostics email.** A new flow — *When an HTTP request is received* →
+**The diagnostics email.** A new flow — *When an HTTP request is received* →
 *Send an email (V2)*:
 
 | field | value |
@@ -51,3 +37,12 @@ tiles from the client's browser, which is the thing OSM refuses. If blank or
 grey tiles ever reappear, start at `test/README.md` in DonorHeatMaps — and
 remember that a refusing tile server answers 200 with a picture saying so,
 so "an image arrived" proves nothing.
+
+**The archive folder** (19 Dec, mapper.js s346). Cloud runs file under
+`<analysis type>/<brand>/<client>/<run>/` with the upload beneath in
+`Uploaded Data`, matching how the old flow already filed two years of runs.
+Production runs send no folder header at all, so they file exactly where they
+did — a folder from them as well would stand a second, near-identical run
+folder beside the one their analytics flow already makes.
+
+See `SWITCHING_A_BRAND.md` for what moving the next brand across involves.
