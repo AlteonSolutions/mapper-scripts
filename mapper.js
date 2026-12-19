@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-19 20:45 UTC';
-    var MAPPER_VERSION = 'STANDALONE s346';
+    var MAPPER_BUILD   = '2026-12-19 22:01 UTC';
+    var MAPPER_VERSION = 'STANDALONE s347';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -4009,6 +4009,11 @@
         return loadPipeline().then(function (pipeline) {
             return readLogo(opts.logoFile).then(function (logo) {
                 return pipeline.build(lastComputeResult, {
+                    // Which deck design to build. The real brand, not a
+                    // default: a brand whose profile has not been built yet
+                    // stops here with a reason, rather than quietly handing
+                    // its client somebody else's deck.
+                    brand: isAlford ? 'alford' : isSW ? 'sw' : isHF ? 'hf' : 'databasey',
                     fyStartMonth: opts.fyStartMonth,
                     threshold: opts.threshold,
                     clientName: opts.clientName,

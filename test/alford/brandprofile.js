@@ -1,0 +1,88 @@
+/*
+ * brandprofile.js — can the pipeline still find each brand's deck?
+ *
+ *   node test/alford/brandprofile.js
+ *
+ * A brand profile is the whole of what differs between brands: a deck design,
+ * the macro workbook behind the modeling file, and the fill map from computed
+ * values to that deck's shapes. Three strings and a module name, which is
+ * exactly the kind of thing that rots quietly - a template renamed in the repo
+ * leaves a profile pointing at a 404 that nobody sees until a client is
+ * waiting on a deck.
+ *
+ * So this checks the registry against the filesystem rather than against
+ * itself, and checks that an unbuilt brand is refused rather than quietly
+ * served somebody else's design.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+
+// The pipeline reads document.currentScript while it is still executing, to
+// work out where to load its modules from. Enough of a DOM to get past that.
+global.document = {
+    currentScript: { src: 'https://example.invalid/mapper-scripts/alford_pipeline.js?v=test' },
+    getElementsByTagName: () => [],
+};
+const pipeline = require(path.join(ROOT, 'alford_pipeline.js'));
+
+let pass = 0, fail = 0;
+const check = (what, got, want) => {
+    const g = JSON.stringify(got), w = JSON.stringify(want);
+    if (g === w) { pass++; console.log('  ok   ' + what); }
+    else { fail++; console.log('  FAIL ' + what + '\n         got  ' + g + '\n         want ' + w); }
+};
+const throws = (what, fn, wanted) => {
+    try { fn(); fail++; console.log('  FAIL ' + what + ': it returned instead of throwing'); }
+    catch (e) {
+        if (wanted.test(e.message)) { pass++; console.log('  ok   ' + what); }
+        else { fail++; console.log('  FAIL ' + what + ': "' + e.message + '"'); }
+    }
+};
+
+console.log('\nwhich brands have a deck');
+check('the list says what is built', pipeline.brands, ['alford']);
+check('no brand named, Alford is assumed', pipeline.profileFor().label, 'Alford');
+check('named outright', pipeline.profileFor('alford').label, 'Alford');
+check('case does not matter', pipeline.profileFor('Alford').label, 'Alford');
+
+// The guard that matters. A brand whose deck has not been built handing its
+// client a deck in somebody else's design, with somebody else's slides and
+// another firm's branding on the cover, is far worse than a run that stops.
+console.log('\na brand that has not been built');
+throws('is refused', () => pipeline.profileFor('sw'), /no deck profile for "sw"/);
+throws('and is told what does exist', () => pipeline.profileFor('sw'), /built so far: alford/);
+throws('including one that is only a typo away',
+    () => pipeline.profileFor('alfrod'), /no deck profile/);
+
+console.log('\nwhat each profile points at');
+pipeline.brands.forEach(function (b) {
+    const p = pipeline.profileFor(b);
+    [['deck', p.deck], ['macro', p.macro]].forEach(function (pair) {
+        const where = path.join(ROOT, pair[1]);
+        if (fs.existsSync(where)) {
+            pass++;
+            console.log('  ok   ' + b + ': ' + pair[0] + ' is there ('
+                + (fs.statSync(where).size / 1048576).toFixed(1) + ' MB)');
+        } else {
+            fail++;
+            console.log('  FAIL ' + b + ': ' + pair[0] + ' is missing - ' + pair[1]);
+        }
+    });
+    // The fill module has to exist AND set the global the pipeline will look
+    // for, or the deck is fetched and then filled by nothing.
+    const mod = path.join(ROOT, p.fillModule + '.js');
+    if (!fs.existsSync(mod)) {
+        fail++; console.log('  FAIL ' + b + ': no ' + p.fillModule + '.js');
+    } else {
+        const src = fs.readFileSync(mod, 'utf8');
+        const global_ = (src.match(/root\.(\w+)\s*=\s*factory/) || [])[1];
+        if (global_) { pass++; console.log('  ok   ' + b + ': filled by ' + p.fillModule + ' (' + global_ + ')'); }
+        else { fail++; console.log('  FAIL ' + b + ': ' + p.fillModule + '.js sets no global'); }
+    }
+});
+
+console.log('\n%d checked, %d failing', pass + fail, fail);
+process.exit(fail ? 1 : 0);
