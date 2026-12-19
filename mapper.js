@@ -226,10 +226,19 @@
                 'x-form-source': meta.formSource || '',
                 'x-analysis-type': meta.analysisType || '',
                 'x-original-filename': encodeURIComponent(uploadedFile.name || 'upload.xlsx'),
-                'x-archive-folder': encodeURIComponent(archiveFolder(
+                // Only the pilot says where its upload goes.
+                //
+                // A production run is still filed by the Power Automate
+                // analytics flow, which makes the client/run folder itself and
+                // puts the upload in it. Sending a folder here as well would
+                // make a second run folder beside that one, minutes apart,
+                // holding nothing but another copy of the same file. With no
+                // header the flow falls back to exactly what it did before, so
+                // production filing does not move at all.
+                'x-archive-folder': CLOUD_DECK ? encodeURIComponent(archiveFolder(
                     { analysisType: meta.analysisType, formSource: meta.formSource,
                       clientName: meta.clientName, submissionId: meta.submissionId,
-                      uploaded: true })),
+                      uploaded: true })) : '',
                 'x-archive-kind': 'upload'
             },
             body: uploadedFile
