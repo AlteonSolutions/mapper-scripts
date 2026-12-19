@@ -123,6 +123,7 @@ async function run(c, port) {
                     window.__archived.push({
                         name: decodeURIComponent(h['x-original-filename'] || ''),
                         kind: h['x-archive-kind'] || 'upload',
+                        folder: decodeURIComponent(h['x-archive-folder'] || ''),
                         b64: b64
                     });
                 }
@@ -198,6 +199,18 @@ async function run(c, port) {
     check(says(c, 'no pilot columns in the sheet', 'both pilot columns in the sheet'),
         cols.filter(h => h === 'Lifetime Giving' || h === 'Relationship Manager').length,
         c.pilot ? 2 : 0);
+
+    // Where the upload is filed. A production run must not say, because the
+    // analytics flow already makes the client/run folder and puts the upload
+    // in it - a folder from here as well would stand a second, near-identical
+    // run folder beside that one holding a duplicate.
+    const folders = await page.evaluate(() => window.__archived.map(a => a.folder));
+    check(says(c, 'the upload is filed where it always was',
+                  'the upload is filed under the run'),
+        folders.length > 0 && folders.every(f => (f !== '') === c.pilot), true);
+    if (c.pilot) check('under analysis type, brand, client, run',
+        /^Analytics\/Alford\/Gating Test\/\d{4}\.\d{2}\.\d{2} \d{2}\.\d{2}\/Uploaded Data$/
+            .test(folders.filter(Boolean)[0] || ''), true);
 
     // A production run has nothing to hand over on the page; its files come
     // the way they always have.
