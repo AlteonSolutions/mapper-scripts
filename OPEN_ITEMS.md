@@ -44,16 +44,13 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   column; Alford's pilot gets both, HF's pilot Lifetime Giving only, and HF
   no longer shows the Relationship Managers step. sector-selection.js picks
   the template from `clouddeck=1` on its own page; when the mapper runs in the
-  GHL form's iframe, the flag now goes with it (20 Dec): `selectIndustry()`
-  adds `&clouddeck=1` to the iframe's address on the pilot, and nowhere else.
-  Before that the page offered the pilot's template and the run inside the
-  form was an ordinary production one. `pilotgating.js` checks the embed brand
-  by brand. Still to confirm on a live brand page: that it really embeds the
-  form rather than running the mapper inline (`test-live-embed-local.html`,
-  "a copy of the live GHL page", runs it inline), and that the form passes
-  unknown query parameters through to the mapper, as it does `brand`.
-  `sector-selection.js` is not in `tools/served_files.js`, so no serial moves
-  for it: a browser holding the old copy keeps the old behaviour.
+  GHL form's iframe, the flag now goes with it as well (20 Dec), and
+  `pilotgating.js` checks that brand by brand. **The live pages do not use
+  the iframe, though:** read on 20 Dec, getdatabasey.com/heyfundraiser and
+  /alfordanalytics load `sector-selection.js` and `mapper.js` straight into
+  the page, so the mapper reads `?clouddeck=1` from the page's own address
+  and the pilot already worked there. The iframe change only matters if a
+  page goes back to embedding the form.
 
 ## Found in Alford's template, not fixed
 
