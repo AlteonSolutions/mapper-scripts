@@ -16,6 +16,9 @@
  *     on the other two
  *   - a constituency change box with no year before it to compare against
  *     is blank, not the template's sample figure
+ *   - every series on a constituency chart formats its labels as whole
+ *     dollars; Estate's came out as bare numbers ("409664") until the
+ *     template's format was corrected
  *
  * The journey's "the most of any year" tie is a sentence, checked in
  * journey.js. The decks are left in --out (a temp folder by default) for
@@ -124,6 +127,15 @@ function checkDeck(label, b) {
         const p = d.slideParts()[idx];
         const got = [2, 3, 4, 5].map(i => T(d, p, 'TPRYear' + i + 'Change'));
         check('constituency (' + name + ') change boxes', got, [1, 2, 3, 4].map(k => expect(types, k)));
+        // The labels take their format from the value cache, series by series.
+        const cp = d.chartPartFor(p, 'RevenuebyConstituency');
+        const fmts = {};
+        (d.xml(cp).match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).forEach(s => {
+            const nm = (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1];
+            const fc = (/<c:val>[\s\S]*?<c:formatCode>([^<]*)<\/c:formatCode>/.exec(s) || [])[1];
+            if (fc !== '"$"#,##0') fmts[nm] = fc;
+        });
+        check('constituency (' + name + ') labels all in whole dollars', fmts, {});
     });
     return b;
 }

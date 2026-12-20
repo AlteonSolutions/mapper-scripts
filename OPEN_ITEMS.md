@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, mapper click and tracker fixes on `claude/vibrant-galileo-6ixfzh`.
+Last touched: 20 Dec 2026, Estate label format on `claude/estate-label-format`.
 
 ---
 
@@ -54,12 +54,6 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
 
 ## Found in Alford's template, not fixed
 
-- **Estate bar labels show unformatted figures** ("409664", no $ or comma) on
-  the constituency slides. The template's Estate series caches its values as
-  `General` where every other series has `"$"#,##0`, and the labels take
-  their format from that. In the template itself, so in every Alford deck
-  whose client has estate gifts. The fix belongs in
-  `tools/build_deck_2_0.js`. Seen rendering the synthetic client, 20 Dec.
 - **A short-history client's first constituency bar sits over a blank year**
   with a "$0" total, as the macro did. HF starts its charts at the client's
   first year instead (Mary's call); Alford's design has not been asked.
