@@ -37,8 +37,12 @@ jobs:
 
       # xlsx comes from the SheetJS tarball rather than the registry - see the
       # note in package.json - so this needs the network, not just a cache.
+      # `ci`, not `install`: it installs exactly the lockfile and fails if the
+      # lockfile disagrees with package.json. `install` quietly rewrote it
+      # instead, so a dependency added without its lock entry went unnoticed
+      # here and every session's install dirtied the file.
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # Before the suite, because it is the cheap one and it fails for a
       # reason the suite cannot see: a branch rebased after it was stamped
