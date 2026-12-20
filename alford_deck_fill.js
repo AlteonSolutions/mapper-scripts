@@ -285,11 +285,12 @@
                         var s = pct(constituencyChange(v, types, i - 1), 1);
                         // No change to report - the year before it raised
                         // nothing, so the sheet's (this-last)/last is #DIV/0!.
-                        // Leave the shape as the template has it rather than
-                        // write a lone "+". The macro got a VBA type mismatch
-                        // off the error cell and produced no deck at all, so
-                        // there is nothing to match.
-                        if (s === '') return null;
+                        // Written blank, so the template's sample figure
+                        // (such as "-14.3%") goes rather than standing under
+                        // the bar as if it were the client's. The macro got a
+                        // VBA type mismatch off the error cell and produced
+                        // no deck at all, so there is nothing to match.
+                        if (s === '') return '';
                         return s.charAt(0) === '-' ? s : '+' + s;
                     }, null, function (v) {
                         var s = pct(constituencyChange(v, types, i - 1), 1);
@@ -310,11 +311,17 @@
             return money2((num(v.LYTotalRaised) || 0) / 1000000) + ' Million by source of contributions';
         });
 
-        // The three years in the gift-level legend, which is copied from this
-        // slide onto the two beneath it after it has been filled.
-        op(S.giftLevelAll, 'Year1', function (v) { return String(v.DistributionByLevelYear1); });
-        op(S.giftLevelAll, 'Year2', function (v) { return String(v.DistributionByLevelYear2); });
-        op(S.giftLevelAll, 'Year3', function (v) { return String(v.DistributionByLevelYear3); });
+        // The three years in each gift-level legend. The 2.0 template draws a
+        // legend on all three slides, so all three are written - and as fiscal
+        // years, the way the rest of the deck labels a year and the design
+        // shows it. (1.0 had one legend, copied onto the two slides beneath;
+        // with that copy now skipped, the other two kept the template's fixed
+        // FY23-FY25.)
+        [S.giftLevelAll, S.giftLevelMajor, S.giftLevelBelow].forEach(function (slide) {
+            [1, 2, 3].forEach(function (k) {
+                op(slide, 'Year' + k, function (v) { return fy(v['DistributionByLevelYear' + k]); });
+            });
+        });
 
         // The donor journey, slides 17-22, is written by journeyOps below. It
         // shares nothing with the three slides it replaces - not the shapes,
@@ -838,7 +845,11 @@
                  + cur(j.lift[t] - j.loss[t]) + '.';
         }
         if (c[3] >= 3 && c[3] === maxBack) {
-            return c[3] + ' lapsed donors came back this year, the most of any year, '
+            // Two years can tie; each claiming "the most" reads as a mistake.
+            var ties = 0;
+            for (var q = 2; q <= n; q++) if (j.counts[q][3] === maxBack) ties++;
+            return c[3] + ' lapsed donors came back this year, '
+                 + (ties > 1 ? 'matching the most of any year, ' : 'the most of any year, ')
                  + (S >= P ? 'helping the group grow this year.' : 'though the group still shrank overall.');
         }
         if (S - P >= -2) return 'Retention is leveling off, with ' + S + ' of every 100 still giving.';
@@ -1254,8 +1265,9 @@
         // The two gift-level slides beneath the first carry nothing but a
         // title: the chart and its legend are copied over from the first, as
         // the macro did with a clipboard paste, before each copy is given its
-        // own slice of the data. The legend carries the three year labels with
-        // it, which is why they are written on the first slide before this.
+        // own slice of the data. 2.0 draws both on every slide, so today this
+        // copies nothing; it is kept for a template that goes back to bare
+        // slides.
         if (!pending(S.giftLevelAll)) {
             ['Distribution by Gift Level', 'Legend'].forEach(function (name) {
                 [S.giftLevelMajor, S.giftLevelBelow].forEach(function (n) {

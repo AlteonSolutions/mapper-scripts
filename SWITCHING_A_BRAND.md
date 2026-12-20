@@ -122,7 +122,7 @@ its `Original Data Files` any more.
 
 ## Hey Fundraiser!, where it stands
 
-Steps 1 to 6 done, 20 Dec, on `claude/hf-deck`; waiting on step 7.
+Steps 1 to 6 done, 20 Dec, and merged behind the flag; waiting on step 7.
 
 - **The deck is new**, so it is verified the second way. `test/alford/hfdeck.js`
   builds it from a seeded synthetic client (or a real upload given as an

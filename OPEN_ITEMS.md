@@ -3,13 +3,13 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, Hey Fundraiser! deck on `claude/hf-deck`.
+Last touched: 20 Dec 2026, Alford fill fixes on `claude/alford-fill-fixes`.
 
 ---
 
-## Hey Fundraiser! deck, built and unmerged
+## Hey Fundraiser! deck, on main behind the flag
 
-On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
+Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
 `SWITCHING_A_BRAND.md` are done; it has only ever seen synthetic data.
 
 - **No real client file yet.** Until there is one, the client is synthetic:
@@ -53,24 +53,17 @@ driving the synthetic HF upload through the page, 20 Dec.
 - **The step tracker leaves out Spotlight Mapping** for an Arts & Culture run,
   although the step itself runs. Cosmetic.
 
-## Found in Alford's fill while porting it, not fixed
+## Found in Alford's template, not fixed
 
-Alford has not moved, so these are noted rather than changed. Each is fixed
-in `hf_deck_fill.js`.
-
-- **Two journey years can both claim "the most of any year"** for lapsed
-  donors coming back, when they tie.
-- **A stale sample change under a constituency bar.** When the year before
-  raised nothing (a client with less than five years), the change box keeps
-  the template's sample figure (such as "-14.3%") instead of going blank,
-  and the first bars sit over a blank year with a "$0" total. Seen on a
-  four-year client in HF before the fix there.
-- **Gift-level legends.** The first gift-level slide's legend reads "2023,
-  2024, 2025" where the design says "FY23". The other two are never written:
-  the fill expects to copy the first slide's legend across, but the 2.0
-  template draws all three, so the copy is skipped and they keep the
-  template's fixed FY23-FY25 - right only for a client whose last year is
-  FY25. Seen on a built Alford deck, 20 Dec.
+- **Estate bar labels show unformatted figures** ("409664", no $ or comma) on
+  the constituency slides. The template's Estate series caches its values as
+  `General` where every other series has `"$"#,##0`, and the labels take
+  their format from that. In the template itself, so in every Alford deck
+  whose client has estate gifts. The fix belongs in
+  `tools/build_deck_2_0.js`. Seen rendering the synthetic client, 20 Dec.
+- **A short-history client's first constituency bar sits over a blank year**
+  with a "$0" total, as the macro did. HF starts its charts at the client's
+  first year instead (Mary's call); Alford's design has not been asked.
 
 ---
 
