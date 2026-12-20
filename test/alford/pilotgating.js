@@ -256,6 +256,14 @@ async function run(c, port) {
                   'the files are handed over on the page'),
         await page.isVisible('#mapperFiles'), c.pilot);
 
+    // While it works, a pilot run shows its steps and a progress bar with
+    // the time left; a production run shows the one status line it always
+    // has, and nothing of the other.
+    check(says(c, 'no progress bar - the status line it always had',
+                  'the progress bar, not the status line'),
+        [await page.$('#mapperCloudProgress') !== null, await page.$('#mapperSubmitStatus') !== null],
+        c.pilot ? [true, false] : [false, true]);
+
     // And the deck handed over is the brand's own. Two decks that both build
     // look alike from outside; each case names a shape only its brand's
     // template carries, and one only the other brand's does.
