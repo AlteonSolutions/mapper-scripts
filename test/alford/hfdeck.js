@@ -237,6 +237,7 @@ function build(full) {
     });
     const file = path.join(OUT, 'HF ' + (full ? 'full' : 'sparse') + '.pptx');
     fs.writeFileSync(file, Buffer.from(deck.save()));
+    if (full && opt('dump-values', null)) fs.writeFileSync(opt('dump-values'), JSON.stringify(values, null, 1));
     return { values, log, file, deck: new Deck(new Uint8Array(fs.readFileSync(file))) };
 }
 
@@ -282,6 +283,11 @@ function chartSeries(d, name, within) {
         out[nm] = { pts, cats };
     });
     return out;
+}
+function chartCategories(xml) {
+    const cat = (/<c:cat>[\s\S]*?<\/c:cat>/.exec(xml) || [''])[0];
+    return (cat.match(/<c:pt idx="\d+">\s*<c:v>[^<]*<\/c:v>/g) || [])
+        .map(pt => /<c:v>([^<]*)</.exec(pt)[1]);
 }
 function tableCells(d, name) {
     const p = partWith(d, name);
@@ -375,11 +381,13 @@ const years = [...byDonorYear.keys()].filter(y => y <= LY).sort();
 const firstYear = Math.max(years[0], LY - 9);
 check('years analysed', text(D, 'Fiscal Years Title'), (LY - firstYear + 1) + ' Years');
 
-console.log('\nslides 7-9 - revenue by constituency, %s-%s', fy2(LY - 4), fy2(LY));
+// A client with less than five years starts at its own first year: no blank
+// years at the front of a chart or the table (Mary, December 2026).
+const five = [0, 1, 2, 3, 4].map(i => LY - 4 + i).filter(y => y >= years[0]);
+console.log('\nslides 7-9 - revenue by constituency, %s-%s', fy2(five[0]), fy2(LY));
 const ORDER = Fill.constituencyOrder;
 const rev = (types, fy) => gifts.filter(g => g.fy === fy && types.indexOf(typeOf.get(g.id)) >= 0)
     .reduce((a, g) => a + g.amt, 0);
-const five = [0, 1, 2, 3, 4].map(i => LY - 4 + i);
 const table = tableCells(D, 'ConstituencyTable');
 check('table header', table[0].slice(1), five.map(fy2));
 ORDER.forEach((t, i) => {
@@ -392,10 +400,21 @@ check('the table lists HF\'s order', table.slice(1, 1 + ORDER.length).map(r => r
  ['institutions', ORDER.slice(3), null]].forEach(([label, types], k) => {
     const p = D.slideParts().filter(sp => D.findShapes(sp, 'RevenuebyConstituency').length)[k];
     const totals = five.map(y => rev(types, y));
+    // one box per year charted; a box with no year is taken off (null)
     check(label + ': totals over the bars', [1, 2, 3, 4, 5].map(i => D.shapeText(p, 'TPRYear' + i + 'Total')),
-        totals.map(money));
+        [0, 1, 2, 3, 4].map(i => i < totals.length ? money(totals[i]) : null));
     check(label + ': changes', [2, 3, 4, 5].map(i => D.shapeText(p, 'TPRYear' + i + 'Change')),
-        [1, 2, 3, 4].map(i => pct1((totals[i] - totals[i - 1]) / totals[i - 1])));
+        [1, 2, 3, 4].map(i => i >= totals.length ? null
+            : totals[i - 1] ? pct1((totals[i] - totals[i - 1]) / totals[i - 1]) : ''));
+    const cats = chartCategories(D.xml(D.chartPartFor(p, 'RevenuebyConstituency')));
+    check(label + ': the chart starts at the client\'s first year', cats, five.map(fy2));
+    // each box sits under its bar (the designed boxes are up to 0.05" off
+    // even): the plot's five slots in the
+    // template, spread over the years charted
+    const mids = [1, 2, 3, 4, 5].map(i => D.shapeBox(p, 'TPRYear' + i + 'Total')).filter(Boolean)
+        .map(b => b.x + b.cx / 2);
+    const gaps = mids.slice(1).map((m, i) => m - mids[i]);
+    check(label + ': boxes evenly spaced', gaps.every(g => Math.abs(g - gaps[0]) < 50000 && g > 0), true);
     const cp = D.chartPartFor(p, 'RevenuebyConstituency');
     const names = (D.xml(cp).match(/<c:ser>[\s\S]*?<\/c:ser>/g) || [])
         .map(s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1]);
@@ -434,8 +453,10 @@ D.slideParts().filter(p => D.findShapes(p, 'Distribution by Gift Level').length)
     check('legend ' + (i + 1) + ': every bar carries its label', unlabelled, []);
 });
 
-console.log('\nslide 15 - the journey\'s base year, %s', fy2(LY - 5));
-const base = donorsIn(LY - 5);
+// the journey runs over up to six years, fewer for a client with less
+const JOURNEY_BASE = LY - Math.min(LY - years[0], 5);
+console.log('\nslide 15 - the journey\'s base year, %s', fy2(JOURNEY_BASE));
+const base = donorsIn(JOURNEY_BASE);
 check('cohort', text(D, '!!BigNum', '!!StatVal1'), base.length.toLocaleString('en-US'));
 check('cohort giving', text(D, '!!StatVal1'), money(base.reduce((a, [, v]) => a + v, 0)));
 check('median gift', text(D, '!!StatVal2'), money(median(base.map(([, v]) => v))));
@@ -497,6 +518,9 @@ evNames.forEach((name, i) => {
         }) : null;
         check(name + ' ' + label.toLowerCase() + ' by year', got, want);
     });
+    const ep = partWith(D, P + 'Chart');
+    check(name + ': years from the client\'s first', ep ? chartCategories(D.xml(D.chartPartFor(ep, P + 'Chart'))) : null,
+        five.map(fy2));
 });
 check('an event slide for each event and no more',
     D.slideParts().filter(p => /S\d\d_EventName/.test(D.shapeNames(p).join('|'))).length, evNames.length);

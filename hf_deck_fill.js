@@ -145,6 +145,17 @@
     }
     function fy(y) { return 'FY' + String(y).slice(-2); }
 
+    // How many years of a window of `len` ending at EndYear fall before the
+    // client's first year. Those years have no data at all, so HF's charts
+    // and table start at the client's first year instead of showing them
+    // blank (Mary, December 2026). A year inside the client's history that
+    // happens to be empty - an event that did not run - is not trimmed.
+    function leadYears(v, len) {
+        var end = num(v.EndYear), start = num(v.StartYear);
+        if (end === null || start === null || !len) return 0;
+        return Math.max(0, Math.min(len - 1, start - (end - len + 1)));
+    }
+
     // ---- constituency revenue, shared by slides 7 to 9 ----------------------
     function constituencyRows(v) {
         var c = v.charts;
@@ -207,20 +218,29 @@
         [[S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
          [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
             var slide = p[0], types = p[1];
+            // Box i shows the i-th year the chart plots, which starts at the
+            // client's first year; boxes past the last year are taken off,
+            // and the rest moved under their bars, by constituencyBoxes.
             for (var i = 1; i <= 5; i++) {
                 (function (i) {
+                    var year = function (v) {
+                        var k = i - 1 + leadYears(v, 5);
+                        return k > 4 ? -1 : k;
+                    };
                     op(slide, 'TPRYear' + i + 'Total', function (v) {
-                        return cur(constituencyTotal(v, types, i - 1));
+                        return year(v) < 0 ? null : cur(constituencyTotal(v, types, year(v)));
                     });
                     if (i === 1) return;
                     op(slide, 'TPRYear' + i + 'Change', function (v) {
-                        var s = pct(constituencyChange(v, types, i - 1), 1);
-                        // Nothing raised the year before: no change to report,
-                        // and the template's text is left rather than a lone "+".
-                        if (s === '') return null;
+                        if (year(v) < 0) return null;
+                        var s = pct(constituencyChange(v, types, year(v)), 1);
+                        // Nothing raised the year before: no change to report.
+                        // Written blank, so the template's sample figure goes.
+                        if (s === '') return '';
                         return s.charAt(0) === '-' ? s : '+' + s;
                     }, null, function (v) {
-                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        if (year(v) < 0) return null;
+                        var s = pct(constituencyChange(v, types, year(v)), 1);
                         return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
                     });
                 })(i);
@@ -319,15 +339,16 @@
         // nothing in five years is left out rather than plotted as zeros.
         [[S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
          [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            var lead = leadYears(v, c.slide6.categories.length);
             chart(p[0], 'RevenuebyConstituency', {
-                categories: c.slide6.categories,
+                categories: c.slide6.categories.slice(lead),
                 byName: true,
                 fitLabels: true,
                 liftLabels: true,
                 series: c.slide6.rows.filter(function (r) {
                     if (p[1].indexOf(r.type) < 0) return false;
                     return r.values.some(function (x) { return x !== '' && x !== null; });
-                }).map(function (r) { return { name: r.type, values: r.values }; })
+                }).map(function (r) { return { name: r.type, values: r.values.slice(lead) }; })
             });
         });
         chart(S.landscape, 'GivingbyConstituentcy', {
@@ -403,10 +424,11 @@
         S.events.forEach(function (slide, i) {
             var b = c['slide' + (18 + i)];
             if (!b || !b.bands || !b.bands.length) return;
+            var lead = leadYears(v, b.categories.length);
             chart(slide, 'S' + (18 + i) + '_Chart', {
-                categories: b.categories,
+                categories: b.categories.slice(lead),
                 byName: true,
-                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
+                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k].slice(lead) }; }),
                 fitLabels: true,
                 liftLabels: true,
                 liftedSize: 9,
@@ -650,11 +672,33 @@
             if (!part) continue;
 
             write(part, '!!Title', 'Donor Journey ' + j.years[0] + ' through ' + j.years[n]);
+            // The timeline line runs from the first year's dot to the sixth's.
+            // A shorter journey spreads the years it has along the whole of
+            // it, rather than stopping part way with the line running on into
+            // years the client does not have. Measured before anything moves.
+            var last = S.journey.length - 1;
+            var from = deck.shapeBox(part, '!!YearDot0'), to = deck.shapeBox(part, '!!YearDot' + last);
             for (var i = 0; i < S.journey.length; i++) {
                 if (i <= n) write(part, '!!YearLbl' + i, j.years[i]);
                 else {
                     if (deck.removeShape(part, '!!YearLbl' + i)) log.trimmed++;
                     if (deck.removeShape(part, '!!YearDot' + i)) log.trimmed++;
+                }
+            }
+            if (n > 0 && n < last && from && to) {
+                var c0 = from.x + from.cx / 2, step = (to.x + to.cx / 2 - c0) / n;
+                for (var k = 1; k <= n; k++) {
+                    ['!!YearDot', '!!YearLbl'].forEach(function (nm) {
+                        var b = deck.shapeBox(part, nm + k);
+                        if (b && deck.moveShape(part, nm + k, Math.round(c0 + k * step - b.cx / 2), null)) log.spaced = (log.spaced || 0) + 1;
+                        else log.missing.push(nm + k);
+                    });
+                }
+                // the gold ring round this slide's year goes with its dot
+                var mk = deck.shapeBox(part, '!!YearMarker');
+                if (t > 0) {
+                    if (mk && deck.moveShape(part, '!!YearMarker', Math.round(c0 + t * step - mk.cx / 2), null)) log.spaced = (log.spaced || 0) + 1;
+                    else log.missing.push('!!YearMarker');
                 }
             }
             if (deck.setRuns(part, '!!Commentary', emphasise(journeySentence(j, t)))) log.text++;
@@ -784,9 +828,10 @@
     function tableOps(v) {
         var c = v.charts;
         if (!c || !c.slide6) return [];
-        var years = c.slide6.categories;
+        var lead = leadYears(v, c.slide6.categories.length);
+        var years = c.slide6.categories.slice(lead);
         var byType = Object.create(null);
-        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values; });
+        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values.slice(lead); });
 
         var rows = [[undefined].concat(years)];
         CONSTITUENCY_ORDER.forEach(function (type) {
@@ -797,10 +842,79 @@
             })));
         });
         rows.push([undefined].concat(years.map(function (_, i) {
-            return cur(v['TPRYear' + (i + 1) + 'Total']);
+            return cur(v['TPRYear' + (lead + i + 1) + 'Total']);
         })));
 
-        return [{ slide: S.constituencyTable, shape: 'ConstituencyTable', rows: rows }];
+        return [{ slide: S.constituencyTable, shape: 'ConstituencyTable', rows: rows,
+                  drop: lead ? Array.apply(null, Array(lead)).map(function (_, k) { return k + 1; }) : [] }];
+    }
+
+    // Take whole columns out of a table: the grid's column and that cell from
+    // every row. The width they held goes to the columns after the first, so
+    // the table keeps its size on the slide. HF's constituency table has no
+    // merged cells; one that had them would need more than this.
+    function dropTableColumns(deck, part, name, drop) {
+        var sh = deck.findShapes(part, name)[0];
+        if (!sh || !drop.length) return 0;
+        var colRe = /<a:gridCol\b([^>]*?)(\/>|>[\s\S]*?<\/a:gridCol>)/g;
+        var cols = sh.xml.match(colRe) || [];
+        if (/gridSpan|hMerge|vMerge/.test(sh.xml) || drop.some(function (k) { return k < 1 || k >= cols.length; })) return 0;
+        var width = function (col) { return +(/\bw="(\d+)"/.exec(col) || [0, 0])[1]; };
+        var freed = drop.reduce(function (a, k) { return a + width(cols[k]); }, 0);
+        var keep = cols.map(function (_, k) { return k; }).filter(function (k) { return drop.indexOf(k) < 0; });
+        var share = Math.floor(freed / (keep.length - 1)), rest = freed - share * (keep.length - 1);
+        var grid = keep.map(function (k, j) {
+            if (j === 0) return cols[k];
+            var w = width(cols[k]) + share + (j === keep.length - 1 ? rest : 0);
+            return cols[k].replace(/\bw="\d+"/, 'w="' + w + '"');
+        }).join('');
+        var x = sh.xml.replace(/<a:tblGrid>[\s\S]*?<\/a:tblGrid>/, function () { return '<a:tblGrid>' + grid + '</a:tblGrid>'; });
+        x = x.replace(/(<a:tr\b[^>]*>)([\s\S]*?)(<\/a:tr>)/g, function (_, open, body, close) {
+            var cells = body.match(/<a:tc\b[\s\S]*?<\/a:tc>/g) || [];
+            var tail = body.slice(body.lastIndexOf('</a:tc>') + 7);
+            return open + cells.filter(function (_, k) { return drop.indexOf(k) < 0; }).join('') + tail + close;
+        });
+        var xml = deck.xml(part);
+        deck.setXml(part, xml.slice(0, sh.start) + x + xml.slice(sh.end));
+        return drop.length;
+    }
+
+    // The total and change boxes under each constituency stack sit under the
+    // template's five bars. With fewer years the chart spreads its bars over
+    // the same width, so each box still in use moves under its bar and the
+    // rest come off. The plot's span is read from the five boxes themselves:
+    // their centres are a bar's width apart, half a bar in from each end.
+    function constituencyBoxes(deck, parts, values) {
+        var log = { moved: 0, removed: 0, missing: [] };
+        var lead = leadYears(values, 5);
+        if (!lead) return log;
+        var n = 5 - lead;
+        [S.constituencyIndFF, S.constituencyInst].forEach(function (slide) {
+            if (pending(slide)) return;
+            var part = parts[slide - 1];
+            if (!part) return;
+            var box = [];
+            for (var i = 1; i <= 5; i++) box[i] = deck.shapeBox(part, 'TPRYear' + i + 'Total');
+            if (box.slice(1).some(function (b) { return !b; })) { log.missing.push(slide + ':TPRYear*Total'); return; }
+            var mid = function (b) { return b.x + b.cx / 2; };
+            var step = (mid(box[5]) - mid(box[1])) / 4, left = mid(box[1]) - step / 2;
+            for (var j = 1; j <= 5; j++) {
+                var names = ['TPRYear' + j + 'Total'].concat(j > 1 ? ['TPRYear' + j + 'Change'] : []);
+                if (j > n) {
+                    names.forEach(function (nm) {
+                        if (deck.removeShape(part, nm)) log.removed++; else log.missing.push(slide + ':' + nm);
+                    });
+                    continue;
+                }
+                var shift = Math.round(left + (j - 0.5) * 5 * step / n - mid(box[j]));
+                names.forEach(function (nm) {
+                    var b = deck.shapeBox(part, nm);
+                    if (b && deck.moveShape(part, nm, b.x + shift, null)) log.moved++;
+                    else log.missing.push(slide + ':' + nm);
+                });
+            }
+        });
+        return log;
     }
 
     // ---- the pictures -------------------------------------------------------
@@ -909,9 +1023,18 @@
             bl.missing.forEach(function (m) { log.missing.push(S.board + ':' + m); });
         }
 
+        var cb = constituencyBoxes(deck, parts, values);
+        if (cb.moved) log.constituencyBoxesMoved = cb.moved;
+        if (cb.removed) log.constituencyBoxesRemoved = cb.removed;
+        cb.missing.forEach(function (m) { log.missing.push(m); });
+
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
             if (!part || pending(o.slide)) return;
+            if (o.drop && o.drop.length) {
+                if (dropTableColumns(deck, part, o.shape, o.drop)) log.tableColumnsDropped = o.drop.length;
+                else log.missing.push(o.slide + ':' + o.shape + ' (columns)');
+            }
             if (deck.setTableText(part, o.shape, o.rows)) log.tables = (log.tables || 0) + 1;
             else log.missing.push(o.slide + ':' + o.shape + ' (table)');
         });
@@ -959,6 +1082,7 @@
                 need(slide, '!!YearLbl' + i, 'text');
                 need(slide, '!!YearDot' + i, 'geometry');
             }
+            need(slide, '!!YearMarker', 'geometry');
             if (t === 0) {
                 [1, 2, 3].forEach(function (k) {
                     need(slide, '!!StatVal' + k, 'text');
