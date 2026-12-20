@@ -257,6 +257,29 @@
         return true;
     };
 
+    // Take one paragraph out of a shape, by its zero-based position.
+    //
+    // setParagraphs can leave a line as it is or rewrite it, but not remove
+    // it, and a list of findings with one finding the run cannot support - HF's
+    // board participation, without a board size - should lose the line rather
+    // than show an empty bullet. A shape's last paragraph is never removed:
+    // <p:txBody> must keep at least one <a:p>.
+    Deck.prototype.removeParagraph = function (part, shapeName, index) {
+        var xml = this.xml(part);
+        if (xml === null) return false;
+        var sh = findShape(xml, shapeName);
+        if (!sh) return false;
+        var paras = sh.xml.match(/<a:p>[\s\S]*?<\/a:p>/g) || [];
+        if (index < 0 || index >= paras.length || paras.length < 2) return false;
+        var pi = -1;
+        var body = sh.xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, function (para) {
+            pi++;
+            return pi === index ? '' : para;
+        });
+        this.setXml(part, xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        return true;
+    };
+
     // Write a shape's first paragraph as a run of its own per segment, so part
     // of a sentence can be emphasised while the rest is not.
     //

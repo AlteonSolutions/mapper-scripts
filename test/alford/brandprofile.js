@@ -43,17 +43,21 @@ const throws = (what, fn, wanted) => {
 };
 
 console.log('\nwhich brands have a deck');
-check('the list says what is built', pipeline.brands, ['alford']);
+check('the list says what is built', pipeline.brands, ['alford', 'hf']);
 check('no brand named, Alford is assumed', pipeline.profileFor().label, 'Alford');
 check('named outright', pipeline.profileFor('alford').label, 'Alford');
 check('case does not matter', pipeline.profileFor('Alford').label, 'Alford');
+check('Hey Fundraiser! has its own', pipeline.profileFor('hf').label, 'Hey Fundraiser!');
+check('and its own deck, not Alford\'s', pipeline.profileFor('hf').deck, 'templates/hf/HF_Analytics_Deck.pptx');
+check('filled by its own map', pipeline.profileFor('HF').fillModule, 'hf_deck_fill');
 
 // The guard that matters. A brand whose deck has not been built handing its
 // client a deck in somebody else's design, with somebody else's slides and
 // another firm's branding on the cover, is far worse than a run that stops.
 console.log('\na brand that has not been built');
 throws('is refused', () => pipeline.profileFor('sw'), /no deck profile for "sw"/);
-throws('and is told what does exist', () => pipeline.profileFor('sw'), /built so far: alford/);
+throws('and is told what does exist', () => pipeline.profileFor('sw'), /built so far: alford, hf/);
+throws('Databasey is not built either', () => pipeline.profileFor('databasey'), /no deck profile for "databasey"/);
 throws('including one that is only a typo away',
     () => pipeline.profileFor('alfrod'), /no deck profile/);
 
@@ -81,6 +85,16 @@ pipeline.brands.forEach(function (b) {
         const global_ = (src.match(/root\.(\w+)\s*=\s*factory/) || [])[1];
         if (global_) { pass++; console.log('  ok   ' + b + ': filled by ' + p.fillModule + ' (' + global_ + ')'); }
         else { fail++; console.log('  FAIL ' + b + ': ' + p.fillModule + '.js sets no global'); }
+        // ...and the pipeline has to be looking for that same global. A fill
+        // module missing from GLOBALS loads and is then reported as having
+        // set nothing, so the run stops with a deck nobody filled.
+        const looked = pipeline.globals[p.fillModule];
+        if (global_ && looked === global_) {
+            pass++; console.log('  ok   ' + b + ': the pipeline looks for ' + looked);
+        } else {
+            fail++; console.log('  FAIL ' + b + ': the pipeline looks for ' + JSON.stringify(looked)
+                + ' but ' + p.fillModule + '.js sets ' + JSON.stringify(global_));
+        }
     }
 });
 

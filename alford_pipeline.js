@@ -38,8 +38,12 @@
     // are historical - Alford was simply first.
     var SHARED = ['alford_ppt_compute', 'alford_deck',
                   'alford_workbooks', 'alford_modeling', 'alford_maps'];
+    // The global each module sets. A fill module missing from here loads and
+    // is then reported as having set nothing; brandprofile.js checks every
+    // profile's module against what its file actually sets.
     var GLOBALS = { alford_ppt_compute: 'AlfordPPTCompute', alford_deck: 'AlfordDeck',
-                    alford_deck_fill: 'AlfordDeckFill', alford_workbooks: 'AlfordWorkbooks',
+                    alford_deck_fill: 'AlfordDeckFill', hf_deck_fill: 'HFDeckFill',
+                    alford_workbooks: 'AlfordWorkbooks',
                     alford_modeling: 'AlfordModeling', alford_maps: 'AlfordMaps' };
 
     // ---- brand profiles ----------------------------------------------------
@@ -59,6 +63,17 @@
             deck: 'templates/alford/Alford_Analytics_Deck_2.0.pptx',
             macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
             fillModule: 'alford_deck_fill'
+        },
+        // Hey Fundraiser!'s 360° Analytics. Its own deck and fill map; the
+        // modeling workbook is built from Alford's macro, which carries no
+        // brand name - only Alford's teal in a dozen cell styles. HF has no
+        // macro of its own, and inventing one would be a design decision, not
+        // a port; see OPEN_ITEMS.md.
+        hf: {
+            label: 'Hey Fundraiser!',
+            deck: 'templates/hf/HF_Analytics_Deck.pptx',
+            macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
+            fillModule: 'hf_deck_fill'
         }
     };
 
@@ -263,5 +278,5 @@
     }
 
     return { build: build, ready: ready, BASE: BASE,
-             profileFor: profileFor, brands: Object.keys(PROFILES) };
+             profileFor: profileFor, brands: Object.keys(PROFILES), globals: GLOBALS };
 }));

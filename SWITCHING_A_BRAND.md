@@ -32,7 +32,8 @@ None of this needs revisiting when a brand moves:
 - `templates/alford/Alford_Analytics_Deck_2.0.pptx` — the design itself
 - `alford_deck_fill.js` — the map from computed values to that deck's slide and
   shape names. This is the brand-specific artefact.
-- `alford_pipeline.js:153` — the template path, currently hardcoded
+- its entry in `PROFILES` in `alford_pipeline.js`, and the fill module's
+  global in `GLOBALS` beside it
 - `alford_ppt_compute.js` — mostly brand-neutral: it computes the values a
   development analytics deck shows. A brand wanting a figure nobody else shows
   adds it here; it does not get its own copy.
@@ -119,6 +120,25 @@ its `Original Data Files` any more.
 
 ---
 
+## Hey Fundraiser!, where it stands
+
+Steps 1 to 6 done, 20 Dec, on `claude/hf-deck`; waiting on step 7.
+
+- **The deck is new**, so it is verified the second way. `test/alford/hfdeck.js`
+  builds it from a seeded synthetic client (or a real upload given as an
+  argument), derives the figures again from the raw rows, and reads them back
+  out of the finished slide and chart XML. It builds twice, once without the
+  optional inputs, so the arms that take things off the deck are checked too.
+- `tools/build_hf_deck.js` names the shapes in the designed Google Slides
+  export. Most names are carried from Alford 2.0 by exact geometry - the HF
+  slides are Alford's re-skinned - and the rest renamed against their text.
+- `hf_deck_fill.js` is the fill map, ported from Alford's.
+- The modeling workbook is built from Alford's macro, which carries no brand
+  name but does carry Alford teal in its cell styles. HF has no macro of its
+  own. See `OPEN_ITEMS.md`.
+
+---
+
 ## Order
 
 Take **Databasey or HeyFundraiser second**. Their decks are closest to
@@ -146,6 +166,22 @@ Collected from the Alford run, because all of these cost a round trip:
 - **Stale tests pass.** Twice a behaviour change left a test asserting the old
   behaviour and nobody noticed until the suite was run in full. Run all of it,
   not the two files you touched.
+- **A designed deck hides choices at the point level.** A designer recolours a
+  series' labels point by point and leaves the series default as it was; the
+  fill rewrites the points, the point labels go, and the default shows - dark
+  figures on dark bars. Promote the designer's choice to the series in the
+  build script. `charthygiene.js` will not catch it; rendering will.
+- **A re-skinned chart can be rewired underneath.** HF's gift-level charts
+  look like Alford's but stack the years the other way up, with each year's
+  label fields tied to its own rows. Alford's fill wrote the rows Alford's way
+  and two years in three lost their labels. Compare the template's cached
+  rows, not just its series names.
+- **Google Slides exports icons beside their group, not in it.** Remove or
+  move the group and the white glyph stays behind, invisible on white or
+  sitting on the wrong circle. Name the glyph and take it with its group.
+- **`String.replace` reads `$` in the replacement.** Chart XML is full of
+  `"$"#,##0`; pass a function as the replacement, never a string built from
+  file content.
 - **Matching the old deck is not the same as being right.** Worth repeating
   here because it is the easiest mistake to make under time pressure: a clean
   diff against the macro's output means the two programs agree, and they can

@@ -33,7 +33,7 @@ let src = fs.readFileSync(file, 'utf8');
 // Everything the page fetches at run time. analytics_compute.js is in the list
 // because mapper.js carries a copy of it inline.
 const SERVED = ['mapper.js', 'analytics_compute.js', 'alford_pipeline.js',
-                'alford_ppt_compute.js', 'alford_deck.js', 'alford_deck_fill.js',
+                'alford_ppt_compute.js', 'alford_deck.js', 'alford_deck_fill.js', 'hf_deck_fill.js',
                 'alford_workbooks.js', 'alford_modeling.js', 'alford_maps.js',
                 'templates/'];
 

@@ -20,7 +20,7 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-19 22:01 UTC';
+    var MAPPER_BUILD   = '2026-12-20 00:19 UTC';
     var MAPPER_VERSION = 'STANDALONE s347';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
@@ -292,15 +292,20 @@
     var isCampaignCounsel = _variantIs('campaigncounsel', 'getdatabasey.com/sw/campaigncounsel');
     var isSimpleFlow = isStaffing || isDevelopmentAssessment || isCampaignCounsel;
 
-    // The Alford pilot: build the deck and the two workbooks here instead of
-    // sending the data off to Power Automate and the Excel macro to do it.
+    // The cloud-deck pilot: build the deck and the two workbooks here instead
+    // of sending the data off to Power Automate and the Excel macro to do it.
+    // Alford went first; Hey Fundraiser! followed. Each brand gets the deck its
+    // own profile in alford_pipeline.js names, so adding one here without a
+    // profile stops the run with a reason rather than handing it Alford's deck.
     //
-    // Opt-in rather than on for Alford, and deliberately so. The submission is
-    // unchanged either way - the files are built and handed over alongside it,
-    // not in place of it - so a run with the flag can be compared against the
-    // one the existing pipeline produces for the same upload. Without the flag
-    // an Alford run behaves exactly as it does today, even with this deployed.
-    var CLOUD_DECK = isAlford && _urlParams.get('clouddeck') === '1';
+    // Opt-in for both, and deliberately so. The flag turns on all of the pilot
+    // together, never part of it: the Fundraising Expenses box, the
+    // Relationship Managers step, the two extra Data File columns, the
+    // download panel, the run's own archive folder, and NOT posting to the
+    // analytics webhook. Without the flag either brand behaves exactly as it
+    // does today, even with this deployed - test/alford/pilotgating.js checks
+    // that brand by brand, flag and no flag.
+    var CLOUD_DECK = (isAlford || isHF) && _urlParams.get('clouddeck') === '1';
 
     // Where the donor maps come from. There is deliberately no default: the
     // request carries donor names and home addresses, so a run only posts them

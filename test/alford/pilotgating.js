@@ -3,9 +3,9 @@
  *
  *   node test/alford/pilotgating.js
  *
- * Everything built for the Alford cloud deck is meant to be invisible to
- * anyone else: Schultz & Williams, Databasey, and Alford itself without the
- * flag. That had stopped being true. A new Fundraising Expenses box was being
+ * Everything built for the cloud deck is meant to be invisible to anyone not
+ * on the pilot: Schultz & Williams, Databasey, and Alford and Hey Fundraiser!
+ * themselves without the flag. That had stopped being true. A new Fundraising Expenses box was being
  * rendered on every brand's form, a Relationship Managers step was live on the
  * production path, and two columns were being appended to the Constituent Data
  * sheet of every data file the flow receives.
@@ -26,6 +26,7 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..', '..');
 const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
 const { chromium } = require('playwright');
+const { Deck } = require(path.join(ROOT, 'alford_deck'));
 
 const TMP = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pilotgating-'));
 const UPLOAD = path.join(TMP, 'gating.xlsx');
@@ -84,7 +85,15 @@ const CASES = [
     { q: 'brand=sw', who: 'Schultz & Williams', pilot: false, email: 'x@schultzwilliams.com' },
     { q: 'brand=databasey', who: 'Databasey', pilot: false, email: 'x@anywhere.com' },
     { q: 'brand=alford', who: 'Alford without the flag', pilot: false, email: 'x@alford.com' },
-    { q: 'brand=alford&clouddeck=1', who: 'Alford on the pilot', pilot: true, email: 'x@alford.com' },
+    { q: 'brand=alford&clouddeck=1', who: 'Alford on the pilot', pilot: true, email: 'x@alford.com',
+      folder: 'Alford', deck: { has: 'ContactInfo', lacks: 'BTT_MedianLifetimeValue_Label' } },
+    // Hey Fundraiser! went second. Without the flag it must still be exactly
+    // the production brand it was; with it, it gets every piece of the pilot,
+    // not a subset - the flag is one switch, and half a pilot is a brand that
+    // neither the old flow nor the new one fully handles.
+    { q: 'brand=hf', who: 'Hey Fundraiser! without the flag', pilot: false, email: 'x@anywhere.com' },
+    { q: 'brand=hf&clouddeck=1', who: 'Hey Fundraiser! on the pilot', pilot: true, email: 'x@anywhere.com',
+      folder: 'HF', deck: { has: 'BTT_MedianLifetimeValue_Label', lacks: 'ContactInfo' } },
 ];
 
 async function run(c, port) {
@@ -209,7 +218,7 @@ async function run(c, port) {
                   'the upload is filed under the run'),
         folders.length > 0 && folders.every(f => (f !== '') === c.pilot), true);
     if (c.pilot) check('under analysis type, brand, client, run',
-        /^Analytics\/Alford\/Gating Test\/\d{4}\.\d{2}\.\d{2} \d{2}\.\d{2}\/Uploaded Data$/
+        new RegExp('^Analytics/' + c.folder + '/Gating Test/\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}\\.\\d{2}/Uploaded Data$')
             .test(folders.filter(Boolean)[0] || ''), true);
 
     // A production run has nothing to hand over on the page; its files come
@@ -217,6 +226,19 @@ async function run(c, port) {
     check(says(c, 'no download panel - the files come the way they always have',
                   'the files are handed over on the page'),
         await page.isVisible('#mapperFiles'), c.pilot);
+
+    // And the deck handed over is the brand's own. Two decks that both build
+    // look alike from outside; each case names a shape only its brand's
+    // template carries, and one only the other brand's does.
+    if (c.pilot && c.deck) {
+        const row = page.locator('#mapperFiles .mf-row', { hasText: '.pptx' });
+        const [dl] = await Promise.all([page.waitForEvent('download'), row.locator('.mf-btn').click()]);
+        const d = new Deck(new Uint8Array(fs.readFileSync(await dl.path())));
+        const names = new Set();
+        d.slideParts().forEach(p => d.shapeNames(p).forEach(n => names.add(n)));
+        check('the deck is built on ' + c.folder + "'s own template",
+            [names.has(c.deck.has), names.has(c.deck.lacks)], [true, false]);
+    }
 
     if (errors.length) { fail++; console.log('  FAIL page errors: ' + errors.join(' | ')); }
     await browser.close();

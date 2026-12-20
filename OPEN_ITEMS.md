@@ -3,7 +3,42 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 19 Dec 2026, mapper.js at STANDALONE s346.
+Last touched: 20 Dec 2026, Hey Fundraiser! deck on `claude/hf-deck`.
+
+---
+
+## Hey Fundraiser! deck, built and unmerged
+
+On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
+`SWITCHING_A_BRAND.md` are done; it has only ever seen synthetic data.
+
+- **No real client file yet.** `test/alford/hfdeck.js` checks the deck against
+  a seeded synthetic client. Run it on a real HF upload before piloting:
+  `node test/alford/hfdeck.js <upload.xlsx> --event "<appeal>=<event>:Gift" ...`
+- **The modeling workbook is Alford's.** HF has no macro, so its profile builds
+  the modeling file from Alford's, which names no brand but colours about a
+  dozen cell styles Alford teal (006D63). Needs HF's own colours, or a
+  decision that it does not matter.
+- **"Donor Lifetime Value" was relabelled "Median Donor Lifetime Value"** on
+  the takeaways slide, because the figure is a median. A design decision made
+  in code; confirm with HF's designer.
+- **Donor Spotlight shows up to ten years labelled 2017, 2018...** where the
+  design shows five labelled FY21-FY25. That is the shared compute's behaviour
+  (it matches the macro) and Alford's deck does the same.
+
+## Found in Alford's fill while porting it, not fixed
+
+Alford has not moved, so these are noted rather than changed. Each is fixed
+in `hf_deck_fill.js`.
+
+- **Two journey years can both claim "the most of any year"** for lapsed
+  donors coming back, when they tie.
+- **Gift-level legends.** The first gift-level slide's legend reads "2023,
+  2024, 2025" where the design says "FY23". The other two are never written:
+  the fill expects to copy the first slide's legend across, but the 2.0
+  template draws all three, so the copy is skipped and they keep the
+  template's fixed FY23-FY25 - right only for a client whose last year is
+  FY25. Seen on a built Alford deck, 20 Dec.
 
 ---
 

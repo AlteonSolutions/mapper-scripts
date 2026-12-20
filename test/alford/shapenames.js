@@ -1,7 +1,9 @@
 /*
  * shapenames.js — does every shape the fill map writes to actually exist?
  *
- *   node test/alford/shapenames.js [template.pptx]
+ *   node test/alford/shapenames.js              every brand the pipeline has a profile for
+ *   node test/alford/shapenames.js hf           one brand, against its own template
+ *   node test/alford/shapenames.js <x.pptx>     Alford's fill map against another template
  *
  * The fill map addresses every shape by name. A shape renamed in the template
  * is a write that goes nowhere: fill() records it in log.missing and carries
@@ -26,14 +28,36 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const DeckMod = require(path.join(ROOT, 'alford_deck'));
 const { Deck } = DeckMod;
-const Fill = require(path.join(ROOT, 'alford_deck_fill'));
 
-// The template the fill map names. The 1.0 deck is still in the repository
-// for the regression diffs against Power Automate, and can be passed as an
-// argument, but it is no longer what the map is aimed at.
-const TEMPLATE = process.argv[2]
-    || path.join(ROOT, 'templates/alford/Alford_Analytics_Deck_2.0.pptx');
+// Which fill map against which template comes from the pipeline's own brand
+// registry, so a brand is checked against exactly the deck a run would use.
+global.document = {
+    currentScript: { src: 'https://example.invalid/mapper-scripts/alford_pipeline.js?v=test' },
+    getElementsByTagName: () => [],
+};
+const pipeline = require(path.join(ROOT, 'alford_pipeline.js'));
 
+// No argument: every brand. A brand key: that brand. Anything else is a
+// template for Alford's map - the 1.0 deck is still in the repository for the
+// regression diffs against Power Automate, and can be passed this way.
+const ARG = process.argv[2];
+const RUNS = !ARG ? pipeline.brands.map(b => ({ brand: b }))
+    : pipeline.brands.indexOf(ARG.toLowerCase()) >= 0 ? [{ brand: ARG.toLowerCase() }]
+    : [{ brand: 'alford', template: ARG }];
+
+let totalBad = 0;
+RUNS.forEach(run => {
+    const profile = pipeline.profileFor(run.brand);
+    const TEMPLATE = run.template || path.join(ROOT, profile.deck);
+    const Fill = require(path.join(ROOT, profile.fillModule));
+    console.log('\n==== %s (%s)', profile.label, profile.fillModule);
+    totalBad += checkOne(Fill, TEMPLATE);
+});
+console.log('\n%d problem%s across %d brand%s', totalBad, totalBad === 1 ? '' : 's',
+    RUNS.length, RUNS.length === 1 ? '' : 's');
+process.exit(totalBad ? 1 : 0);
+
+function checkOne(Fill, TEMPLATE) {
 const deck = new Deck(new Uint8Array(fs.readFileSync(TEMPLATE)));
 const parts = deck.slideParts();
 console.log('%s — %d slides\n', path.basename(TEMPLATE), parts.length);
@@ -94,6 +118,16 @@ Fill.hiddenShapes({
     CorporationRetention: '', OrganizationRetention: '',
 }).forEach(o => wanted.push({ slide: o.slide, shape: o.shape, kind: 'hidden' }));
 
+const S = Fill.slides;
+if (Fill.requiredShapes) {
+    // A fill map that lists its own: everything written outside the three
+    // op lists - for HF, the journey, the board, More Takeaways, the pictures.
+    Fill.requiredShapes().forEach(w => wanted.push(w));
+    [S.giftLevelAll, S.giftLevelMajor, S.giftLevelBelow].forEach(slide => {
+        wanted.push({ slide, shape: 'Distribution by Gift Level', kind: 'chart' });
+        wanted.push({ slide, shape: 'Legend', kind: 'text' });
+    });
+} else {
 // Beyond the Totals is addressed by name like everything else: five figures,
 // five labels under them, and the heading and rule that go when none is left.
 Fill.beyondTheTotalsMetrics.forEach(m => {
@@ -103,7 +137,6 @@ Fill.beyondTheTotalsMetrics.forEach(m => {
 Fill.bttFrame.forEach(name => wanted.push({ slide: SL.takeaways, shape: name, kind: 'hidden' }));
 
 // The pictures fill() replaces or removes, which are named in its image pass.
-const S = Fill.slides;
 [[S.title, 'ClientLogo'], [S.maps.all, 'AllDonors'], [S.maps.major, 'MajorDonors'],
  [S.maps.regional, 'RegionalDonors'], [S.maps.local, 'LocalDonors']]
     .forEach(([slide, shape]) => wanted.push({ slide, shape, kind: 'image' }));
@@ -117,6 +150,7 @@ wanted.push({ slide: S.retention, shape: 'ChartFrame', kind: 'geometry' });
 for (let i = 1; i <= 7; i++) wanted.push({ slide: S.avgMedianGift, shape: 'GiftType' + i, kind: 'geometry' });
 ['Individuals', 'Family Foundations', 'Foundations', 'Corporations', 'Organizations']
     .forEach(shape => wanted.push({ slide: S.retention, shape, kind: 'geometry' }));
+}
 
 // ---- check ---------------------------------------------------------------
 const seen = new Set();
@@ -166,4 +200,5 @@ else console.log('   (set VERBOSE=1 to list them)');
 
 const bad = missing.length + notCharts.length + dupes.length;
 console.log('\n%d problem%s', bad, bad === 1 ? '' : 's');
-process.exit(bad ? 1 : 0);
+return bad;
+}
