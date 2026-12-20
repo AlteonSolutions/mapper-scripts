@@ -569,12 +569,42 @@ check('no cost to raise a dollar, and its group and glyph are gone', [!!partWith
     !!partWith(E, 'BTT_CostToRaiseDollar_Metric'), !!partWith(E, 'BTT_CostToRaiseDollar_Icon')], [false, false, false]);
 check('median lifetime value still shown', !!partWith(E, 'BTT_MedianLifetimeValue'), true);
 (function () {
-    const full = partWith(D, 'BTT_CostToRaiseDollar_Metric'), sparse = partWith(E, 'BTT_MedianLifetimeValue_Metric');
-    check('and steps up into the slot cost to raise a dollar left',
-        E.shapeBox(sparse, 'BTT_MedianLifetimeValue_Metric').y, D.shapeBox(full, 'BTT_CostToRaiseDollar_Metric').y);
-    check('its glyph comes with it', E.shapeBox(sparse, 'BTT_MedianLifetimeValue_Icon').y,
-        D.shapeBox(full, 'BTT_MedianLifetimeValue_Icon').y
-        - D.shapeBox(full, 'BTT_MedianLifetimeValue_Metric').y + D.shapeBox(full, 'BTT_CostToRaiseDollar_Metric').y);
+    // Where cost to raise a dollar sits, and where median lifetime value and
+    // its glyph sit, as the template draws them. Median lifetime value steps
+    // up into that slot whenever cost to raise a dollar is off. Read from the
+    // template rather than the full deck, because the full deck of a real
+    // upload given no --expenses has no cost-to-raise group to measure.
+    const T = new Deck(new Uint8Array(fs.readFileSync(path.join(ROOT, PROFILE.deck))));
+    const tp = partWith(T, 'BTT_CostToRaiseDollar_Metric');
+    const slot = T.shapeBox(tp, 'BTT_CostToRaiseDollar_Metric').y;
+    const glyphOffset = T.shapeBox(tp, 'BTT_MedianLifetimeValue_Icon').y - T.shapeBox(tp, 'BTT_MedianLifetimeValue_Metric').y;
+    function stepsUp(d, which) {
+        const p = partWith(d, 'BTT_MedianLifetimeValue_Metric');
+        check(which + ': steps up into the slot cost to raise a dollar left',
+            p && d.shapeBox(p, 'BTT_MedianLifetimeValue_Metric').y, slot);
+        check(which + ': its glyph comes with it',
+            p && d.shapeBox(p, 'BTT_MedianLifetimeValue_Icon').y, slot + glyphOffset);
+    }
+    stepsUp(E, 'sparse');
+    const full = partWith(D, 'BTT_CostToRaiseDollar_Metric');
+    if (full) {
+        // The full build had expenses: cost to raise a dollar holds the slot,
+        // and the sparse deck must match the full deck as well as the template.
+        check('full: cost to raise a dollar holds its slot', D.shapeBox(full, 'BTT_CostToRaiseDollar_Metric').y, slot);
+        const sparse = partWith(E, 'BTT_MedianLifetimeValue_Metric');
+        check('and steps up to where the full deck has cost to raise a dollar',
+            E.shapeBox(sparse, 'BTT_MedianLifetimeValue_Metric').y, D.shapeBox(full, 'BTT_CostToRaiseDollar_Metric').y);
+        check('its glyph comes with it', E.shapeBox(sparse, 'BTT_MedianLifetimeValue_Icon').y,
+            D.shapeBox(full, 'BTT_MedianLifetimeValue_Icon').y
+            - D.shapeBox(full, 'BTT_MedianLifetimeValue_Metric').y + D.shapeBox(full, 'BTT_CostToRaiseDollar_Metric').y);
+    } else {
+        // A real upload given no --expenses: the full deck has no cost to raise
+        // a dollar either, so it too must have stepped up - checked against the
+        // template, as the sparse deck is.
+        console.log('  (the full build had no fundraising expenses, so there is no cost-to-raise group to compare' +
+                    ' against; both decks are checked against the template\'s slot instead)');
+        stepsUp(D, 'full, no expenses');
+    }
 })();
 check('no logo, and no "Confidentially Provided For:" over a blank',
     [!!partWith(E, 'ClientLogo'), !!partWith(E, 'ClientLogoLabel')], [false, false]);

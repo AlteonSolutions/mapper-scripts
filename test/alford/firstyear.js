@@ -55,10 +55,12 @@ function shortUpload() {
 const BUILDS = {
     alford: dir => ({ args: [path.join(__dirname, 'alfordfill.js'), '--out', dir], deck: 'Alford four years.pptx' }),
     hf: dir => ({
-        // --expenses as a run's form gives it: hfdeck.js compares its full
-        // build with its sparse one, and given an upload it otherwise builds
-        // the full one without expenses too and trips over the difference.
-        args: [path.join(__dirname, 'hfdeck.js'), shortUpload(), '--out', dir, '--expenses', '250000',
+        // No --expenses, as a real HF upload is run by hand: hfdeck.js then
+        // builds its full deck without expenses too. It used to crash there
+        // with no summary, comparing against a cost-to-raise group the full
+        // deck did not have; this run, and "the deck builds" below, keep that
+        // path in CI.
+        args: [path.join(__dirname, 'hfdeck.js'), shortUpload(), '--out', dir,
                '--event', 'Gala Tickets=Annual Gala:Gift', '--event', 'Gala Sponsorship=Annual Gala:Sponsorship',
                '--event', 'Golf Registration=Golf Tournament:Gift', '--event', 'Golf Sponsorship=Golf Tournament:Sponsorship',
                '--spotlight', 'Season Tickets=Season Ticket Holders', '--spotlight', 'Single Tickets=Tickets'],
