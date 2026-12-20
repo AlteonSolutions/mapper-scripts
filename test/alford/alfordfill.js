@@ -157,6 +157,17 @@ function checkDeck(label, b) {
         });
         check('constituency (' + name + ') labels all in whole dollars', fmts, {});
     });
+    // Donor Spotlight: its years read FY17-style like the rest of the deck,
+    // from the first year either spotlight has anything.
+    const sp = partsWith(d, 'S21_Chart')[0];
+    if (sp) {
+        const b21 = v.charts.slide21;
+        const from = b21.series[0].values.findIndex(x => x !== '' && x !== null);
+        const got = ((/<c:cat>[\s\S]*?<\/c:cat>/.exec(d.xml(d.chartPartFor(sp, 'S21_Chart'))) || [''])[0]
+            .match(/<c:v>[^<]*<\/c:v>/g) || []).map(x => x.slice(5, -6));
+        check('donor spotlight years read FY17-style', got, b21.categories.slice(from).map(y => 'FY' + String(y).slice(-2)));
+    } else check('donor spotlight slide present', false);
+
     // The table: one column per year charted, and the totals beneath.
     const tp = partsWith(d, 'Table 17')[0];
     const tsh = tp && d.findShapes(tp, 'Table 17')[0];
