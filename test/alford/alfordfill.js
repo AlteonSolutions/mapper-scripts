@@ -16,6 +16,10 @@
  *     on the other two
  *   - a constituency change box with no year before it to compare against
  *     is blank, not the template's sample figure
+ *   - a client with less than five years starts the constituency charts,
+ *     the boxes under them and the table at its own first year (Duke,
+ *     December 2026), with each box under its bar; firstyear.js scans every
+ *     chart and table of every brand for the same rule
  *   - every series on a constituency chart formats its labels as whole
  *     dollars; Estate's came out as bare numbers ("409664") until the
  *     template's format was corrected
@@ -119,14 +123,30 @@ function checkDeck(label, b) {
     };
     const S = Fill.slides;
     const deleted = Fill.slidesToDelete(v, {});
+    // Years before the client's first are not drawn.
+    const lead = Math.max(0, Math.min(4, Number(v.StartYear) - (Number(v.EndYear) - 4)));
+    const years = v.charts.slide6.categories.slice(lead);
+    const cur = Fill._format.cur;
     [[S.constituency, order, 'all'], [S.constituencyIndFF, order.slice(0, 3), 'individuals & FF'],
      [S.constituencyInst, order.slice(3), 'institutions']].forEach(([n, types, name]) => {
         if (deleted.indexOf(n) >= 0) return;
         // slide n's position among survivors
         const idx = n - 1 - deleted.filter(x => x < n).length;
         const p = d.slideParts()[idx];
-        const got = [2, 3, 4, 5].map(i => T(d, p, 'TPRYear' + i + 'Change'));
-        check('constituency (' + name + ') change boxes', got, [1, 2, 3, 4].map(k => expect(types, k)));
+        // Box i is the i-th year charted; a box past the last year is gone.
+        const at = i => (i - 1 + lead > 4 ? -1 : i - 1 + lead);
+        check('constituency (' + name + ') totals', [1, 2, 3, 4, 5].map(i => T(d, p, 'TPRYear' + i + 'Total')),
+            [1, 2, 3, 4, 5].map(i => at(i) < 0 ? null : cur(total(types, at(i)))));
+        check('constituency (' + name + ') change boxes', [2, 3, 4, 5].map(i => T(d, p, 'TPRYear' + i + 'Change')),
+            [2, 3, 4, 5].map(i => at(i) < 0 ? null : expect(types, at(i))));
+        const cats = (/<c:cat>[\s\S]*?<\/c:cat>/.exec(d.xml(d.chartPartFor(p, 'RevenuebyConstituency'))) || [''])[0]
+            .match(/<c:v>[^<]*<\/c:v>/g).map(x => x.slice(5, -6));
+        check('constituency (' + name + ') chart starts at the client\'s first year', cats, years);
+        const mids = [1, 2, 3, 4, 5].map(i => d.shapeBox(p, 'TPRYear' + i + 'Total')).filter(Boolean)
+            .map(b => b.x + b.cx / 2);
+        const gaps = mids.slice(1).map((m, i) => m - mids[i]);
+        check('constituency (' + name + ') boxes evenly spaced under the bars',
+            mids.length === years.length && gaps.every(g => g > 0 && Math.abs(g - gaps[0]) < 50000), true);
         // The labels take their format from the value cache, series by series.
         const cp = d.chartPartFor(p, 'RevenuebyConstituency');
         const fmts = {};
@@ -137,6 +157,14 @@ function checkDeck(label, b) {
         });
         check('constituency (' + name + ') labels all in whole dollars', fmts, {});
     });
+    // The table: one column per year charted, and the totals beneath.
+    const tp = partsWith(d, 'Table 17')[0];
+    const tsh = tp && d.findShapes(tp, 'Table 17')[0];
+    const trs = tsh ? (tsh.xml.match(/<a:tr\b[\s\S]*?<\/a:tr>/g) || []).map(tr =>
+        (tr.match(/<a:tc\b[\s\S]*?<\/a:tc>/g) || []).map(tc =>
+            (tc.match(/<a:t>[^<]*<\/a:t>/g) || []).map(x => x.slice(5, -6)).join('').trim())) : [];
+    check('table header starts at the client\'s first year', trs.length ? trs[0].slice(1) : null, years);
+    check('table totals', trs.length ? trs[trs.length - 1].slice(1) : null, years.map((_, i) => cur(total(order, lead + i))));
     return b;
 }
 
@@ -145,13 +173,20 @@ const short = checkDeck('Four years', build('four years', 2022));
 // The template's legends read FY23-FY25, so a client ending in FY25 cannot
 // tell a written legend from one left alone. This one ends a year earlier.
 checkDeck('Ending FY24', build('ending FY24', 0, 2024));
-// The point of the short build: its first box has nothing to compare against.
-check('the four-year client\'s first change box is blank',
-    [Fill.slides.constituency].map(n => {
-        const deleted = Fill.slidesToDelete(short.values, {});
-        const p = short.deck.slideParts()[n - 1 - deleted.filter(x => x < n).length];
-        return short.deck.shapeText(p, 'TPRYear2Change');
-    }), ['']);
+// A year with nothing to compare against - the types on a slide raised
+// nothing the year before - writes the box blank, so the template's sample
+// figure goes. No synthetic build has such a year, so the op is asked
+// directly: institutions gave nothing in the second of five years.
+(function () {
+    const S = Fill.slides, order = Fill.constituencyOrder;
+    const rows = order.map(t => ({ type: t, values: order.slice(3).indexOf(t) >= 0
+        ? [500, 0, 700, 800, 900] : [100, 200, 300, 400, 500] }));
+    const v = { StartYear: 2017, EndYear: 2025, charts: { slide6: { categories: ['FY21', 'FY22', 'FY23', 'FY24', 'FY25'], rows } } };
+    const box = n => Fill.textOps().find(o => o.slide === S.constituencyInst && o.shape === 'TPRYear' + n + 'Change');
+    check('nothing the year before: the change box is written blank', box(3).text(v, {}), '');
+    check('...and the next box still compares', box(4).text(v, {}), '+14.3%');
+})();
+void short;
 
 console.log('\ndecks in %s', OUT);
 console.log('%d checked, %d failing', pass + fail, fail);

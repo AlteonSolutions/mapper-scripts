@@ -53,6 +53,13 @@ goes nowhere. Template changes go through a build script — `tools/build_deck_2
 is the pattern — which asserts what it is about to touch and fails if the
 designer has moved it.
 
+Every chart and table starts at the client's first year, on every brand's
+cloud deck: a client with less history than a chart's window gets fewer bars
+or columns, never blank years in front with "$0" under them. Years inside the
+client's history that happen to be empty stay. `leadYears` in each fill map
+does it, and `test/alford/firstyear.js` holds every brand with a deck profile
+to it - a brand added without a short-history build there fails CI.
+
 A deck that builds is not a deck that is right. Render it and look:
 LibreOffice to PDF, `pdftoppm` to PNG. Several defects reached a client
 because the build reported success.

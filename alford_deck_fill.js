@@ -188,6 +188,19 @@
     }
     function fy(y) { return 'FY' + String(y).slice(-2); }
 
+    // How many years of a window of `len` ending at EndYear fall before the
+    // client's first year. Those years hold no data at all, so every cloud
+    // deck starts its charts and table at the client's first year instead of
+    // drawing them blank with a "$0" under them (Duke, December 2026, for
+    // every brand; HF already did, at Mary's request). A year inside the
+    // client's history that happens to be empty - an event that did not run
+    // - is not trimmed. test/alford/firstyear.js holds every brand to it.
+    function leadYears(v, len) {
+        var end = num(v.EndYear), start = num(v.StartYear);
+        if (end === null || start === null || !len) return 0;
+        return Math.max(0, Math.min(len - 1, start - (end - len + 1)));
+    }
+
     // ---- constituency revenue, shared by slides 7 to 10 ---------------------
     // One year's revenue across a set of constituent types, and the change
     // against the year before it. Slides 7, 8 and 9 each total the types they
@@ -277,12 +290,21 @@
             var slide = p[0], types = p[1];
             for (var i = 1; i <= 5; i++) {
                 (function (i) {
+                    // Box i shows the i-th year the chart plots, which starts
+                    // at the client's first year; boxes past the last year
+                    // come off, and the rest move under their bars, in
+                    // constituencyBoxes.
+                    var year = function (v) {
+                        var k = i - 1 + leadYears(v, 5);
+                        return k > 4 ? -1 : k;
+                    };
                     op(slide, 'TPRYear' + i + 'Total', function (v) {
-                        return cur(constituencyTotal(v, types, i - 1));
+                        return year(v) < 0 ? null : cur(constituencyTotal(v, types, year(v)));
                     });
                     if (i === 1) return;
                     op(slide, 'TPRYear' + i + 'Change', function (v) {
-                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        if (year(v) < 0) return null;
+                        var s = pct(constituencyChange(v, types, year(v)), 1);
                         // No change to report - the year before it raised
                         // nothing, so the sheet's (this-last)/last is #DIV/0!.
                         // Written blank, so the template's sample figure
@@ -293,7 +315,8 @@
                         if (s === '') return '';
                         return s.charAt(0) === '-' ? s : '+' + s;
                     }, null, function (v) {
-                        var s = pct(constituencyChange(v, types, i - 1), 1);
+                        if (year(v) < 0) return null;
+                        var s = pct(constituencyChange(v, types, year(v)), 1);
                         return s === '' ? null : (s.charAt(0) === '-' ? RED : GREEN);
                     });
                 })(i);
@@ -432,8 +455,9 @@
         [[S.constituency, CONSTITUENCY_ORDER],
          [S.constituencyIndFF, CONSTITUENCY_ORDER.slice(0, 3)],
          [S.constituencyInst, CONSTITUENCY_ORDER.slice(3)]].forEach(function (p) {
+            var lead = leadYears(v, c.slide6.categories.length);
             chart(p[0], 'RevenuebyConstituency', {
-                categories: c.slide6.categories,
+                categories: c.slide6.categories.slice(lead),
                 byName: true,
                 fitLabels: true,
                 // The small constituencies are slivers of bar; their labels
@@ -445,7 +469,7 @@
                     // A type that gave nothing in any of the five years is left
                     // out of the stack entirely rather than plotted as zeros.
                     return r.values.some(function (x) { return x !== '' && x !== null; });
-                }).map(function (r) { return { name: r.type, values: r.values }; })
+                }).map(function (r) { return { name: r.type, values: r.values.slice(lead) }; })
             });
         });
         chart(S.landscape, 'GivingbyConstituentcy', {
@@ -560,15 +584,18 @@
         //
         // 1.0 trimmed leading empty years so a young event did not drag a flat
         // line behind it. 2.0 shows the same five years as the rest of the
-        // deck instead, so two events can be read against each other.
+        // deck instead, so two events can be read against each other - from
+        // the client's first year, like every chart (leadYears), but a young
+        // event's own empty years stay.
         var BAND = { gift: 'Gift Revenue', sponsorship: 'Sponsorships' };
         S.events.forEach(function (slide, i) {
             var b = c['slide' + (18 + i)];
             if (!b || !b.bands || !b.bands.length) return;
+            var lead = leadYears(v, b.categories.length);
             chart(slide, 'S' + (18 + i) + '_Chart', {
-                categories: b.categories,
+                categories: b.categories.slice(lead),
                 byName: true,
-                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k] }; }),
+                series: b.bands.map(function (k) { return { name: BAND[k], values: b[k].slice(lead) }; }),
                 fitLabels: true,
                 // Sponsorship beside gift revenue is often a sliver - a few
                 // hundred against tens of thousands - and its label was being
@@ -1189,9 +1216,10 @@
     function tableOps(v) {
         var c = v.charts;
         if (!c || !c.slide6) return [];
-        var years = c.slide6.categories;
+        var lead = leadYears(v, c.slide6.categories.length);
+        var years = c.slide6.categories.slice(lead);
         var byType = Object.create(null);
-        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values; });
+        c.slide6.rows.forEach(function (r) { byType[r.type] = r.values.slice(lead); });
 
         var rows = [[undefined].concat(years)];
         CONSTITUENCY_ORDER.forEach(function (type) {
@@ -1202,10 +1230,71 @@
             })));
         });
         rows.push([undefined].concat(years.map(function (_, i) {
-            return cur(v['TPRYear' + (i + 1) + 'Total']);
+            return cur(v['TPRYear' + (lead + i + 1) + 'Total']);
         })));
 
-        return [{ slide: S.constituencyTable, shape: 'Table 17', rows: rows }];
+        // Years before the client's first come out of the table altogether.
+        return [{ slide: S.constituencyTable, shape: 'Table 17', rows: rows,
+                  drop: lead ? Array.apply(null, Array(lead)).map(function (_, k) { return k + 1; }) : [] }];
+    }
+
+    function dropTableColumns(deck, part, name, drop) {
+        var sh = deck.findShapes(part, name)[0];
+        if (!sh || !drop.length) return 0;
+        var colRe = /<a:gridCol\b([^>]*?)(\/>|>[\s\S]*?<\/a:gridCol>)/g;
+        var cols = sh.xml.match(colRe) || [];
+        if (/gridSpan|hMerge|vMerge/.test(sh.xml) || drop.some(function (k) { return k < 1 || k >= cols.length; })) return 0;
+        var width = function (col) { return +(/\bw="(\d+)"/.exec(col) || [0, 0])[1]; };
+        var freed = drop.reduce(function (a, k) { return a + width(cols[k]); }, 0);
+        var keep = cols.map(function (_, k) { return k; }).filter(function (k) { return drop.indexOf(k) < 0; });
+        var share = Math.floor(freed / (keep.length - 1)), rest = freed - share * (keep.length - 1);
+        var grid = keep.map(function (k, j) {
+            if (j === 0) return cols[k];
+            var w = width(cols[k]) + share + (j === keep.length - 1 ? rest : 0);
+            return cols[k].replace(/\bw="\d+"/, 'w="' + w + '"');
+        }).join('');
+        var x = sh.xml.replace(/<a:tblGrid>[\s\S]*?<\/a:tblGrid>/, function () { return '<a:tblGrid>' + grid + '</a:tblGrid>'; });
+        x = x.replace(/(<a:tr\b[^>]*>)([\s\S]*?)(<\/a:tr>)/g, function (_, open, body, close) {
+            var cells = body.match(/<a:tc\b[\s\S]*?<\/a:tc>/g) || [];
+            var tail = body.slice(body.lastIndexOf('</a:tc>') + 7);
+            return open + cells.filter(function (_, k) { return drop.indexOf(k) < 0; }).join('') + tail + close;
+        });
+        var xml = deck.xml(part);
+        deck.setXml(part, xml.slice(0, sh.start) + x + xml.slice(sh.end));
+        return drop.length;
+    }
+
+    function constituencyBoxes(deck, parts, values) {
+        var log = { moved: 0, removed: 0, missing: [] };
+        var lead = leadYears(values, 5);
+        if (!lead) return log;
+        var n = 5 - lead;
+        [S.constituency, S.constituencyIndFF, S.constituencyInst].forEach(function (slide) {
+            if (pending(slide)) return;
+            var part = parts[slide - 1];
+            if (!part) return;
+            var box = [];
+            for (var i = 1; i <= 5; i++) box[i] = deck.shapeBox(part, 'TPRYear' + i + 'Total');
+            if (box.slice(1).some(function (b) { return !b; })) { log.missing.push(slide + ':TPRYear*Total'); return; }
+            var mid = function (b) { return b.x + b.cx / 2; };
+            var step = (mid(box[5]) - mid(box[1])) / 4, left = mid(box[1]) - step / 2;
+            for (var j = 1; j <= 5; j++) {
+                var names = ['TPRYear' + j + 'Total'].concat(j > 1 ? ['TPRYear' + j + 'Change'] : []);
+                if (j > n) {
+                    names.forEach(function (nm) {
+                        if (deck.removeShape(part, nm)) log.removed++; else log.missing.push(slide + ':' + nm);
+                    });
+                    continue;
+                }
+                var shift = Math.round(left + (j - 0.5) * 5 * step / n - mid(box[j]));
+                names.forEach(function (nm) {
+                    var b = deck.shapeBox(part, nm);
+                    if (b && deck.moveShape(part, nm, b.x + shift, null)) log.moved++;
+                    else log.missing.push(slide + ':' + nm);
+                });
+            }
+        });
+        return log;
     }
 
     function imageOps(deck, parts, opts) {
@@ -1337,9 +1426,18 @@
             bl.missing.forEach(function (m) { log.missing.push(S.board + ':' + m); });
         }
 
+        var cb = constituencyBoxes(deck, parts, values);
+        if (cb.moved) log.constituencyBoxesMoved = cb.moved;
+        if (cb.removed) log.constituencyBoxesRemoved = cb.removed;
+        cb.missing.forEach(function (m) { log.missing.push(m); });
+
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
             if (!part || pending(o.slide)) return;
+            if (o.drop && o.drop.length) {
+                if (dropTableColumns(deck, part, o.shape, o.drop)) log.tableColumnsDropped = o.drop.length;
+                else log.missing.push(o.slide + ':' + o.shape + ' (columns)');
+            }
             if (deck.setTableText(part, o.shape, o.rows)) log.tables = (log.tables || 0) + 1;
             else log.missing.push(o.slide + ':' + o.shape + ' (table)');
         });

@@ -98,6 +98,13 @@ similar charts, most entries survive a change of shape name. For Schultz &
 Williams, whose slides are mostly different, expect to write more of it — but
 the values it draws on already exist.
 
+Every chart and table starts at the client's first year (Duke, December
+2026, for every brand): fewer bars or columns for a short history, never
+blank years with "$0" in front. Take `leadYears`, `constituencyBoxes` and
+`dropTableColumns` from either fill map, and add a short-history build for
+the brand to `BUILDS` in `test/alford/firstyear.js`, which fails until it is
+there.
+
 **4. Add any brand-only figures** to `alford_ppt_compute.js`. Shared file,
 guarded the way `BTT*` is: a value nobody's deck asks for costs nothing.
 
