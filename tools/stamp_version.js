@@ -1,5 +1,6 @@
 /*
- * stamp_version.js — put the current build stamp into mapper.js.
+ * stamp_version.js — put the current build stamp into mapper.js and
+ * sector-selection.js.
  *
  *   node tools/stamp_version.js
  *
@@ -100,4 +101,18 @@ src = src.replace(/var MAPPER_VERSION\s*=\s*'[^']*';/, "var MAPPER_VERSION = '" 
 if (src === before) { console.error('could not find the stamp in mapper.js'); process.exit(1); }
 
 fs.writeFileSync(file, src);
-console.log('stamped ' + version + ', built ' + build);
+
+// sector-selection.js carries the same stamp, and mapper.js warns in the
+// console when the two differ: one of them is a cached copy. Stamped here by
+// hand for a while it fell behind - s35 beside mapper.js's s363 - and every
+// page load warned, so the warning that should mean a stale file meant
+// nothing. Stamped together, check_stamp.js holds them equal.
+const sectorFile = path.join(__dirname, '..', 'sector-selection.js');
+let sector = fs.readFileSync(sectorFile, 'utf8');
+const sectorBefore = sector;
+sector = sector.replace(/var VERSION\s*=\s*'[^']*';/, () => "var VERSION = '" + version + "';");
+sector = sector.replace(/var BUILD\s*=\s*'[^']*';/, () => "var BUILD   = '" + build + "';");
+if (sector === sectorBefore) { console.error('could not find the stamp in sector-selection.js'); process.exit(1); }
+fs.writeFileSync(sectorFile, sector);
+
+console.log('stamped ' + version + ', built ' + build + ', in mapper.js and sector-selection.js');

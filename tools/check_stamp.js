@@ -75,8 +75,21 @@ const theirs = serialOf(git('show ' + base + ':mapper.js'), 'on ' + BASE);
 console.log('served files changed:\n  ' + changed.join('\n  '));
 console.log('serial here s%d, on %s s%d', ours, BASE, theirs);
 
+// The two files carry one stamp: mapper.js warns in the console when they
+// differ, and that warning has to mean a stale cached copy, not a stamp that
+// only reached one of them.
+const sectorStamp = (/var VERSION\s*=\s*'([^']*)'/.exec(git('show HEAD:sector-selection.js', true) || '') || [])[1];
+const mapperStamp = (/var MAPPER_VERSION\s*=\s*'([^']*)'/.exec(git('show HEAD:mapper.js') || '') || [])[1];
+if (sectorStamp !== mapperStamp) {
+    console.log('\nFAIL sector-selection.js is stamped %s but mapper.js %s.\n\n'
+        + 'The page warns whenever the two differ. Stamp both with\n\n'
+        + '  node tools/stamp_version.js\n\n'
+        + 'then commit the stamp and push again.\n', sectorStamp, mapperStamp);
+    process.exit(1);
+}
+
 if (ours > theirs) {
-    console.log('\nok - the serial moved past %s', BASE);
+    console.log('\nok - the serial moved past %s, and both files carry it', BASE);
     process.exit(0);
 }
 
