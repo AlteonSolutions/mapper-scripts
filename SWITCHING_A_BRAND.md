@@ -37,6 +37,15 @@ None of this needs revisiting when a brand moves:
 - `alford_ppt_compute.js` — mostly brand-neutral: it computes the values a
   development analytics deck shows. A brand wanting a figure nobody else shows
   adds it here; it does not get its own copy.
+- `templates/Alford-Cloud-Data-Upload-Template.xlsx` — the upload template a
+  cloud-deck run offers. Each template asks only for the columns its run reads:
+  Alford's deck reads Lifetime Giving and Relationship Manager, HF's Lifetime
+  Giving alone (`HF-Cloud-...`), and everyone else shares
+  `Analytics-Data-Upload-Template.xlsx` with neither. Build a new brand's from
+  the original with `tools/add_upload_columns.js --columns ...`, and name it
+  in `templateUrl()` in both `mapper.js` and `sector-selection.js`. A brand
+  whose deck shows no portfolio figure also keeps the Relationship Managers
+  step off (see the `uRM` gate in `mapper.js`).
 
 ---
 

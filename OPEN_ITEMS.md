@@ -39,6 +39,14 @@ On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
   each client's deck"; there is no such email in this code, so they went in
   the panel instead, as Duke chose.
 
+- **Upload templates split (20 Dec).** SW, Databasey, and Alford and HF
+  without the flag now download an Analytics template with neither pilot
+  column; Alford's pilot gets both, HF's pilot Lifetime Giving only, and HF
+  no longer shows the Relationship Managers step. sector-selection.js picks
+  the template from `clouddeck=1` on its own page; when the mapper runs in the
+  GHL form's iframe, that iframe's address does not carry the flag on, which
+  is worth checking before the pilot runs from a live brand page.
+
 ## Found in the mapper, every brand, not fixed
 
 Shared code that production runs use, so noted rather than changed. Found

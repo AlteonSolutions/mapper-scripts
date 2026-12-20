@@ -155,12 +155,17 @@
 
     // ── TEMPLATE DOWNLOAD LINK ───────────────────────────────────────────────
     // Served from the repository by GitHub Pages, beside this file. mapper.js carries
-    // the same two lines: it offers the same download once the mapper is on screen, and
-    // it has to work without this file on the test pages. Keep them in step.
+    // the same lines: it offers the same download once the mapper is on screen, and
+    // it has to work without this file on the test pages. Keep them in step - and
+    // see mapper.js for why a cloud-deck run gets its own template: each asks only
+    // for the columns its run reads.
+    var cloudDeck = (isAlford || isHF) && new URLSearchParams(window.location.search).get('clouddeck') === '1';
     var TEMPLATE_BASE = 'https://alteonsolutions.github.io/mapper-scripts/templates/';
     var templateUrl = TEMPLATE_BASE + (isStaffing ? 'SW-Interim-Staffing'
         : isDevelopmentAssessment ? 'SW-Development-Assessment'
         : isCampaignCounsel ? 'SW-Campaign-Counsel'
+        : cloudDeck && isAlford ? 'Alford-Cloud'
+        : cloudDeck && isHF ? 'HF-Cloud'
         : 'Analytics') + '-Data-Upload-Template.xlsx';
     var dlWrap = document.createElement('div');
     dlWrap.id = 'template-download-wrap';

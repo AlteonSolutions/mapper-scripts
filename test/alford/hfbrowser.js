@@ -11,8 +11,8 @@
  * hfdeck.js builds the deck in Node, from rows it shapes itself the way the
  * mapper would. That cannot catch the mapper shaping them differently. This
  * goes the whole way: the page in a browser, the sector, the event and
- * spotlight steps answered card by card, the Relationship Managers step, the
- * form with a board size, fundraising expenses and a logo, and the files the
+ * spotlight steps answered card by card, no Relationship Managers step (HF's
+ * deck has no portfolio figure), the form with a board size, fundraising expenses and a logo, and the files the
  * download panel hands over. Then:
  *
  *   - the mapper's own Data File must carry every event row the upload had,
@@ -160,6 +160,9 @@ async function run(port) {
     const appeals = Object.keys(answered).filter(k => /^event:/.test(k)).length;
     check('every appeal was put to the event step', appeals, 9);
 
+    // HF's deck has no portfolio figure, so the run never asks about managers -
+    // even though this upload names some in a Relationship Manager column.
+    check('no Relationship Managers step', await page.isVisible('#managerSelectionSection'), false);
     if (await page.isVisible('#managerSelectionSection')) await page.click('#managerDoneBtn');
     await page.waitForSelector('#allDoneCard', { state: 'visible', timeout: 30000 });
     await page.fill('#demo-client-name', 'Synthetic Arts Center');

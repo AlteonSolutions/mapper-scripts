@@ -82,17 +82,24 @@ function check(name, got, want) {
 
 // Every way in that is NOT the pilot, and the pilot itself for contrast.
 const CASES = [
-    { q: 'brand=sw', who: 'Schultz & Williams', pilot: false, email: 'x@schultzwilliams.com' },
-    { q: 'brand=databasey', who: 'Databasey', pilot: false, email: 'x@anywhere.com' },
-    { q: 'brand=alford', who: 'Alford without the flag', pilot: false, email: 'x@alford.com' },
+    //   template  the upload template offered, which asks for only the
+    //             columns that run reads; managers  whether the run asks
+    //             which relationship managers are current
+    { q: 'brand=sw', who: 'Schultz & Williams', pilot: false, email: 'x@schultzwilliams.com', template: 'Analytics' },
+    { q: 'brand=databasey', who: 'Databasey', pilot: false, email: 'x@anywhere.com', template: 'Analytics' },
+    { q: 'brand=alford', who: 'Alford without the flag', pilot: false, email: 'x@alford.com', template: 'Analytics' },
     { q: 'brand=alford&clouddeck=1', who: 'Alford on the pilot', pilot: true, email: 'x@alford.com',
+      template: 'Alford-Cloud', managers: true,
       folder: 'Alford', deck: { has: 'ContactInfo', lacks: 'BTT_MedianLifetimeValue_Label' } },
     // Hey Fundraiser! went second. Without the flag it must still be exactly
     // the production brand it was; with it, it gets every piece of the pilot,
     // not a subset - the flag is one switch, and half a pilot is a brand that
     // neither the old flow nor the new one fully handles.
-    { q: 'brand=hf', who: 'Hey Fundraiser! without the flag', pilot: false, email: 'x@anywhere.com' },
+    // Its deck reads Lifetime Giving but has no portfolio figure, so it gets
+    // its own template and no managers step.
+    { q: 'brand=hf', who: 'Hey Fundraiser! without the flag', pilot: false, email: 'x@anywhere.com', template: 'Analytics' },
     { q: 'brand=hf&clouddeck=1', who: 'Hey Fundraiser! on the pilot', pilot: true, email: 'x@anywhere.com',
+      template: 'HF-Cloud', managers: false,
       folder: 'HF', deck: { has: 'BTT_MedianLifetimeValue_Label', lacks: 'ContactInfo' } },
 ];
 
@@ -156,6 +163,27 @@ async function run(c, port) {
     check('no relationship-manager count box anywhere',
         await page.evaluate(() => !!document.getElementById('mapper-relationship-managers')), false);
 
+    // The upload template offered, served from the repository rather than
+    // GitHub Pages so the file checked is the one about to be published.
+    const asked = [];
+    await page.route('**/mapper-scripts/templates/*', route => {
+        const name = decodeURIComponent(route.request().url().split('/').pop());
+        asked.push(name);
+        const f = path.join(ROOT, 'templates', name);
+        return fs.existsSync(f) ? route.fulfill({ status: 200, body: fs.readFileSync(f) }) : route.fulfill({ status: 404, body: '' });
+    });
+    const tplBtn = page.locator('button', { hasText: 'Download Template File' });
+    if (await tplBtn.count()) {
+        await Promise.all([page.waitForEvent('download'), tplBtn.first().click()]);
+        check('offers the ' + c.template + ' upload template', asked, [c.template + '-Data-Upload-Template.xlsx']);
+        const tf = path.join(ROOT, 'templates', c.template + '-Data-Upload-Template.xlsx');
+        const th = fs.existsSync(tf) ? XLSX.utils.sheet_to_json(XLSX.readFile(tf).Sheets['Constituent Data'], { header: 1 })[0] : [];
+        check('...which asks for only the columns this run reads',
+            th.filter(h => h === 'Lifetime Giving' || h === 'Relationship Manager'),
+            c.template === 'Alford-Cloud' ? ['Lifetime Giving', 'Relationship Manager']
+                : c.template === 'HF-Cloud' ? ['Lifetime Giving'] : []);
+    } else check('the template download button is there', false, true);
+
     await page.setInputFiles('#fileInput', UPLOAD);
     // Not a two-id selector: Playwright resolves that to the first match and
     // waits on it, which here is the step a production run never shows.
@@ -165,12 +193,13 @@ async function run(c, port) {
     }, null, { timeout: 120000 });
 
     // The managers step, from a file that does carry the column.
-    check(says(c, 'no Relationship Managers step', 'the Relationship Managers step runs'),
-        await page.isVisible('#managerSelectionSection'), c.pilot);
+    const mgr = !!c.managers;
+    check(mgr ? 'the Relationship Managers step runs' : 'no Relationship Managers step',
+        await page.isVisible('#managerSelectionSection'), mgr);
     const steps = await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent));
-    check(says(c, 'not named in the step tracker', 'named in the step tracker'),
-        steps.indexOf('Relationship Managers') >= 0, c.pilot);
-    if (c.pilot) await page.click('#managerDoneBtn');
+    check(mgr ? 'named in the step tracker' : 'not named in the step tracker',
+        steps.indexOf('Relationship Managers') >= 0, mgr);
+    if (mgr) await page.click('#managerDoneBtn');
     await page.waitForSelector('#allDoneCard', { state: 'visible', timeout: 30000 });
 
     // ...and the data file the flow receives.

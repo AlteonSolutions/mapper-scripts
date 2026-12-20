@@ -1,8 +1,25 @@
 /*
- * add_upload_columns.js — the one-off edit that adds Lifetime Giving and
- * Relationship Manager to the Analytics upload template.
+ * add_upload_columns.js — adds Lifetime Giving and/or Relationship Manager to
+ * an upload template built from the original Analytics one.
  *
- *   node tools/add_upload_columns.js templates/Analytics-Data-Upload-Template.xlsx
+ *   node tools/add_upload_columns.js <file.xlsx> [--columns lifetime,manager|lifetime|none]
+ *
+ * Each template asks only for what its run reads (Duke, 20 Dec 2026): a
+ * client should never be asked to find and enter data that is used for
+ * nothing. From the original (git show 2021a42:templates/Analytics-Data-
+ * Upload-Template.xlsx):
+ *
+ *   --columns none               Analytics-Data-Upload-Template.xlsx, shared
+ *                                by SW, Databasey, and Alford and HF without
+ *                                the cloud deck - nothing reads either column
+ *   --columns lifetime,manager   Alford-Cloud-Data-Upload-Template.xlsx: the
+ *                                Alford deck reads both (the default, as
+ *                                this script first ran)
+ *   --columns lifetime           HF-Cloud-Data-Upload-Template.xlsx: the HF
+ *                                deck reads Lifetime Giving only
+ *
+ * "none" adds no column but still rewrites the instructions, so all three
+ * letter their steps the same way.
  *
  * Why a script rather than opening it in Excel: the template's header row is
  * styled, and SheetJS's free build reads styles but does not write them, so a
@@ -124,38 +141,61 @@ function insertCells(rowXml, cells) {
 module.exports = { colToNum, numToCol, shiftColumns, widenTo, inlineCell, numberCell, insertCells };
 
 // ---- the template -------------------------------------------------------
-const NEW_HEADERS = ['Lifetime Giving', 'Relationship Manager'];
+const ALL_HEADERS = ['Lifetime Giving', 'Relationship Manager'];
 const AFTER = 'First Gift Date';
+const PICK = { lifetime: 'Lifetime Giving', manager: 'Relationship Manager' };
+function chosen(argv) {
+    const i = argv.indexOf('--columns');
+    if (i < 0) return ALL_HEADERS.slice();
+    const v = String(argv[i + 1] || '');
+    if (v === 'none') return [];
+    const out = v.split(',').map(k => PICK[k.trim()]);
+    if (!out.length || out.some(h => !h)) { console.error('--columns takes lifetime, manager, both comma-separated, or none'); process.exit(2); }
+    return ALL_HEADERS.filter(h => out.indexOf(h) >= 0);
+}
 
 // The Constituent Data half of the Instructions sheet, rewritten whole. The
 // column letters move, so patching the two or three lines that name one would
 // leave the rest disagreeing with the sheet beside it.
-const CONSTITUENT_STEPS = [
-    ['head', '3.) Constituent Data Sheet:'],
-    ['item', "a) Copy and paste all Constituent/Donor ID's into Column A"],
-    ['item', 'b) Copy and paste all Constituent Names into Column B'],
-    ['item', 'c) Copy and paste all Constituent Types into Column C'],
-    ['item', 'd) Copy and paste all First Gift Dates into Column D'],
-    ['note', "- It's OK if a First Gift Date is outside of the data pull range i.e. 20 years ago"],
-    ['note', "- It's OK if a First Gift Date is missing"],
-    ['item', "e) Optional: Copy and paste each constituent's lifetime giving total into Column E"],
-    ['note', '- Lifetime giving may reach back further than the gifts in this file; if it is left blank the gifts here are used'],
-    ['item', "f) Optional: Enter the Relationship Manager's name in Column F for any constituent in a portfolio"],
-    ['note', '- Leave it blank for constituents who are not in a portfolio. You will be asked which managers are still current'],
-    ['item', "g) Enter 'Yes' in Column G for all Board Members"],
-    ['item', 'h) Copy and paste all Constituent Addresses into Columns H through K'],
-    ['note', "- It's OK if an address is missing"],
-    ['item', "i) Optional: Enter 'Yes' in Column L for any deceased constituents"],
-];
+function constituentSteps(headers) {
+    const L = 'abcdefghijklmnopqrstuvwxyz';
+    let k = 4, col = 5;                       // a)-d) are columns A-D
+    const item = t => ['item', L[k++] + ') ' + t];
+    const steps = [
+        ['head', '3.) Constituent Data Sheet:'],
+        ['item', "a) Copy and paste all Constituent/Donor ID's into Column A"],
+        ['item', 'b) Copy and paste all Constituent Names into Column B'],
+        ['item', 'c) Copy and paste all Constituent Types into Column C'],
+        ['item', 'd) Copy and paste all First Gift Dates into Column D'],
+        ['note', "- It's OK if a First Gift Date is outside of the data pull range i.e. 20 years ago"],
+        ['note', "- It's OK if a First Gift Date is missing"],
+    ];
+    if (headers.indexOf('Lifetime Giving') >= 0) {
+        steps.push(item("Optional: Copy and paste each constituent's lifetime giving total into Column " + numToCol(col++)));
+        steps.push(['note', '- Lifetime giving may reach back further than the gifts in this file; if it is left blank the gifts here are used']);
+    }
+    if (headers.indexOf('Relationship Manager') >= 0) {
+        steps.push(item("Optional: Enter the Relationship Manager's name in Column " + numToCol(col++) + ' for any constituent in a portfolio'));
+        steps.push(['note', '- Leave it blank for constituents who are not in a portfolio. You will be asked which managers are still current']);
+    }
+    steps.push(item("Enter 'Yes' in Column " + numToCol(col++) + ' for all Board Members'));
+    steps.push(item('Copy and paste all Constituent Addresses into Columns ' + numToCol(col) + ' through ' + numToCol(col + 3)));
+    col += 4;
+    steps.push(['note', "- It's OK if an address is missing"]);
+    steps.push(item("Optional: Enter 'Yes' in Column " + numToCol(col) + ' for any deceased constituents'));
+    return steps;
+}
 
 if (require.main === module) main();
 
 function main() {
     const FILE = process.argv[2];
-    if (!FILE) {
-        console.error('usage: node tools/add_upload_columns.js <Analytics-Data-Upload-Template.xlsx>');
+    if (!FILE || FILE.startsWith('--')) {
+        console.error('usage: node tools/add_upload_columns.js <file.xlsx> [--columns lifetime,manager|lifetime|none]');
         process.exit(2);
     }
+    const NEW_HEADERS = chosen(process.argv.slice(3));
+    const CONSTITUENT_STEPS = constituentSteps(NEW_HEADERS);
 
     const zip = fflate.unzipSync(new Uint8Array(fs.readFileSync(FILE)));
     const dec = new TextDecoder('utf-8'), enc = new TextEncoder();
@@ -178,8 +218,8 @@ function main() {
             text: inline ? inline[1] : (shared ? (strings[Number(shared[1])] || '') : ''),
         };
     });
-    if (named.some(h => NEW_HEADERS.indexOf(h.text) >= 0)) {
-        const where = named.filter(h => NEW_HEADERS.indexOf(h.text) >= 0).map(h => h.text + ' in ' + h.col);
+    if (named.some(h => ALL_HEADERS.indexOf(h.text) >= 0)) {
+        const where = named.filter(h => ALL_HEADERS.indexOf(h.text) >= 0).map(h => h.text + ' in ' + h.col);
         console.log('already done - ' + where.join(', '));
         process.exit(0);
     }
@@ -187,7 +227,8 @@ function main() {
     if (!anchor) { console.error('no "' + AFTER + '" header to insert after'); process.exit(1); }
     const at = colToNum(anchor.col) + 1;
 
-    // 1. everything from here rightwards moves two over.
+    // 1. everything from here rightwards moves over, one per new column.
+    if (NEW_HEADERS.length) {
     sheet = shiftColumns(sheet, at, NEW_HEADERS.length);
 
     // 2. the two new header cells, in the style the cell they displaced had -
@@ -202,6 +243,7 @@ function main() {
         + '" width="20" style="2" customWidth="1"/></cols>');
     sheet = widenTo(sheet, colToNum(named[named.length - 1].col) + NEW_HEADERS.length);
     put('xl/worksheets/sheet3.xml', sheet);
+    }
 
     // 3. the instructions, rewritten from "3.) Constituent Data Sheet:" down.
     let notes = text('xl/worksheets/sheet1.xml');
@@ -238,6 +280,8 @@ function main() {
     put('xl/worksheets/sheet1.xml', notes);
 
     fs.writeFileSync(FILE, Buffer.from(fflate.zipSync(zip, { level: 6 })));
-    console.log(NEW_HEADERS.join(' and ') + ' inserted at ' + numToCol(at) + ' and ' + numToCol(at + 1)
+    console.log((NEW_HEADERS.length
+        ? NEW_HEADERS.map((h, k) => h + ' at ' + numToCol(at + k)).join(', ') + ' inserted'
+        : 'no column added')
         + ', and the Constituent Data instructions rewritten (' + CONSTITUENT_STEPS.length + ' lines)');
 }

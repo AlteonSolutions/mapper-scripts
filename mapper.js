@@ -445,9 +445,15 @@
 
     // The upload templates live in the repository and are served by GitHub Pages beside
     // this file, so changing one is a commit rather than a re-upload to GHL's media
-    // library. There is one Analytics template for every brand - SW, Databasey,
-    // HeyFundraiser and Alford all download the same file, which is what the four GHL
-    // pages were already doing - and one per SW analysis type.
+    // library. One per SW analysis type, and the Analytics template shared by every
+    // brand whose run reads the same columns: SW, Databasey, and Alford and
+    // HeyFundraiser without the cloud deck.
+    //
+    // A cloud-deck run reads columns the others do not, and a template asks only for
+    // what its run uses - nobody should hunt down data that goes nowhere (Duke,
+    // 20 Dec 2026). Alford's deck reads Lifetime Giving and Relationship Manager;
+    // HF's reads Lifetime Giving alone. tools/add_upload_columns.js builds all three
+    // Analytics variants from the original.
     //
     // sector-selection.js carries the same two lines, because it offers the download
     // before mapper.js has loaded and mapper.js has to work without it on the test
@@ -457,6 +463,8 @@
         return TEMPLATE_BASE + (isStaffing ? 'SW-Interim-Staffing'
             : isDevelopmentAssessment ? 'SW-Development-Assessment'
             : isCampaignCounsel ? 'SW-Campaign-Counsel'
+            : CLOUD_DECK && isAlford ? 'Alford-Cloud'
+            : CLOUD_DECK && isHF ? 'HF-Cloud'
             : 'Analytics') + '-Data-Upload-Template.xlsx';
     }
     // Databasey is the default/fallback brand; Alford now requires an explicit ?brand=alford match.
@@ -2412,8 +2420,11 @@
                     // stood-down manager's name - is empty when the list is,
                     // so gating it here gates all of it. A production run sees
                     // exactly the flow it always has.
+                    // Alford's alone: HF's deck has no portfolio figure, so
+                    // an HF run never asks which managers are current, even
+                    // for a file that carries the column.
                     var uRM = {};
-                    if (CLOUD_DECK) {
+                    if (CLOUD_DECK && isAlford) {
                         for (var rm = 0; rm < constJson.length; rm++) {
                             var rmVal = (constJson[rm]['Relationship Manager'] || '').toString().trim();
                             if (rmVal) uRM[rmVal] = true;
