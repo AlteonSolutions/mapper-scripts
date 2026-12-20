@@ -2,8 +2,10 @@
 // left behind. Each block is read back out of the reference workbook at the
 // addresses SetChartRanges points its named ranges at, so this compares the
 // numbers the charts were actually drawn from, not a re-derivation of them.
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
 const REF = 'ref/2026.10.21 14.50/Pulmonary Fibrosis Foundation - Corporate Analytics.xlsm';
 const wb = XLSX.readFile(REF, { cellFormula: false, cellNF: false });

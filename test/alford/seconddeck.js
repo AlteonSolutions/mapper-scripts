@@ -1,7 +1,9 @@
 // Diffs the Development deck we built against the one the old pipeline made,
 // skipping the original's four map slides since this build has no maps.
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const DeckMod = require('/home/user/mapper-scripts/alford_deck');
+const DeckMod = require(path.join(ROOT, 'alford_deck'));
 const { Deck } = DeckMod;
 const ORIG = process.env.ORIG_DECK || '/root/.claude/uploads/549be815-f0b1-5478-80b6-56e8fe15cd37/897eb3bb-Pulmonary_Fibrosis_Foundation_-_Development_Analytics.pptx';
 const MINE = process.argv[2];

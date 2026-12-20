@@ -1,10 +1,12 @@
 // Builds the Interactive Modeling workbook and checks it against the one the
 // client was sent: the same sheets in the same state, the same Setup values,
 // the same table, and the two model sheets carried through unchanged.
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { build, Book } = require('/home/user/mapper-scripts/alford_modeling');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { build, Book } = require(path.join(ROOT, 'alford_modeling'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
 const REF = 'ref/2026.10.21 14.50/Pulmonary Fibrosis Foundation - Corporate';
 const src = XLSX.readFile(REF + ' Analytics.xlsm', { cellFormula: false, cellNF: false });

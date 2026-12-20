@@ -6,8 +6,10 @@
 // which is computeAnalytics' own output. That is the real boundary: nothing
 // here recomputes them, so this checks the selection and the ordering, which
 // is all that is left to get wrong.
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { prospecting, toWorkbook, SHEETS } = require('/home/user/mapper-scripts/alford_workbooks');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { prospecting, toWorkbook, SHEETS } = require(path.join(ROOT, 'alford_workbooks'));
 
 const DIR = 'ref/2026.10.21 14.50/';
 const upload = XLSX.readFile(DIR + 'Uploaded Data/Pulmonary Fibrosis Foundation - Corporate Data File.xlsx',

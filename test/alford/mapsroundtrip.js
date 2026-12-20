@@ -6,10 +6,12 @@
 // plumbing rather than anyone's donor list.
 //
 //   MAPS_URL=http://127.0.0.1:5000 node test/alford/mapsroundtrip.js [out.pptx]
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { Deck } = require('/home/user/mapper-scripts/alford_deck');
-const Maps = require('/home/user/mapper-scripts/alford_maps');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { Deck } = require(path.join(ROOT, 'alford_deck'));
+const Maps = require(path.join(ROOT, 'alford_maps'));
 
 const OUT = process.argv[2] || 'maps_roundtrip.pptx';
 const URL = process.env.MAPS_URL;
@@ -84,7 +86,7 @@ Maps.generate(result, { url: URL, token: process.env.MAPS_TOKEN || undefined,
     });
 
     const deck = new Deck(new Uint8Array(fs.readFileSync(
-      '/home/user/mapper-scripts/templates/alford/Alford_Analytics_Deck.pptx')));
+      path.join(ROOT, 'templates/alford/Alford_Analytics_Deck.pptx'))));
     const want = [['AllDonors', 'all'], ['MajorDonors', 'major'],
                   ['RegionalDonors', 'regional'], ['LocalDonors', 'local']];
     const parts = deck.slideParts();

@@ -2,7 +2,9 @@
 // threshold is always one of its edges.
 //
 //   node test/alford/giftlevels.js
-const C = require('/home/user/mapper-scripts/alford_ppt_compute');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const C = require(path.join(ROOT, 'alford_ppt_compute'));
 const { levelsFor, thresholdLevelIndex, giftLevels } = C._internals;
 
 let fails = 0;

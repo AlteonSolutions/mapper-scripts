@@ -56,7 +56,12 @@ because the build reported success.
 
 ## Testing
 
-Run the whole suite, not the files you touched. Twice a behaviour change left
+Every pull request runs the suite — `.github/workflows/tests.yml`, the eleven
+tests that stand on their own. The rest need a delivered deck or a client
+workbook to compare against, which are not in the repo and are not going in
+it: they hold donor data.
+
+Run the whole suite locally anyway, not the files you touched. Twice a behaviour change left
 a test asserting the old behaviour, and both times it was found by running
 everything rather than by noticing.
 

@@ -8,11 +8,13 @@
 // these charts - the two years an Event Spotlight slide is mostly about.
 //
 //   node test/alford/eventcharts.js <processed data file.xlsx>
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const C = require('/home/user/mapper-scripts/alford_ppt_compute');
-const { Deck } = require('/home/user/mapper-scripts/alford_deck');
-const Fill = require('/home/user/mapper-scripts/alford_deck_fill');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const C = require(path.join(ROOT, 'alford_ppt_compute'));
+const { Deck } = require(path.join(ROOT, 'alford_deck'));
+const Fill = require(path.join(ROOT, 'alford_deck_fill'));
 
 const DATA = process.argv[2];
 if (!DATA) { console.error('usage: eventcharts.js <processed data file.xlsx>'); process.exit(2); }

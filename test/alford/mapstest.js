@@ -10,13 +10,15 @@
 //
 // What it checks: the CSV is the shape the service parses, the response
 // decodes, the four slides keep their images and the package stays valid.
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { Deck } = require('/home/user/mapper-scripts/alford_deck');
-const { fill } = require('/home/user/mapper-scripts/alford_deck_fill');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
-const { computeAnalytics } = require('/home/user/mapper-scripts/analytics_compute');
-const Maps = require('/home/user/mapper-scripts/alford_maps');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { Deck } = require(path.join(ROOT, 'alford_deck'));
+const { fill } = require(path.join(ROOT, 'alford_deck_fill'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
+const { computeAnalytics } = require(path.join(ROOT, 'analytics_compute'));
+const Maps = require(path.join(ROOT, 'alford_maps'));
 
 const DATA = process.argv[2];
 const OUT = process.argv[3] || 'maps_deck.pptx';
@@ -139,7 +141,7 @@ Maps.generate(result, { url: URL, token: process.env.MAPS_TOKEN || undefined, or
         boardMemberNumber: 18 });
 
     const deck = new Deck(new Uint8Array(
-      fs.readFileSync('/home/user/mapper-scripts/templates/alford/Alford_Analytics_Deck.pptx')));
+      fs.readFileSync(path.join(ROOT, 'templates/alford/Alford_Analytics_Deck.pptx'))));
     const log = fill(deck, values, {
       XLSX, now: new Date(2026, 9, 1), logo: null,
       maps: { all: m.files.all, major: m.files.major,
