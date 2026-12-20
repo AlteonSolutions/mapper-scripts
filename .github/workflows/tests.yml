@@ -1,0 +1,71 @@
+# Runs the suite on every pull request.
+#
+# Two sessions work in this repo at once, one per brand, and neither knows
+# about the other. Running the tests here rather than trusting each session to
+# do it is what makes two things enforceable instead of remembered: that a
+# brand still on Power Automate sees nothing built for the pilot, and that a
+# branch which is behind main cannot merge - the second only once this check
+# is required, because "require branches to be up to date" has no effect until
+# at least one status check exists.
+#
+# Only the tests that run standalone are here. The rest need a delivered deck
+# or a client workbook to compare against, which are not in the repo and are
+# not going in it - they hold donor data.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A second push to the same branch makes the first run pointless.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # xlsx comes from the SheetJS tarball rather than the registry - see the
+      # note in package.json - so this needs the network, not just a cache.
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # Every test is run even after one fails, and the failures are listed at
+      # the end. Stopping at the first means finding out about the second one
+      # tomorrow, which with two sessions merging into one branch is a day lost
+      # rather than a minute.
+      - name: Suite
+        run: |
+          set -u
+          failed=""
+          for t in brandprofile branches computemirror giftlevels giftpair \
+                   journey mapsconfig shapenames \
+                   downloadpanel managerstep pilotgating; do
+            echo "::group::$t"
+            if node "test/alford/$t.js"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error title=$t::test/alford/$t.js failed"
+              failed="$failed $t"
+            fi
+          done
+          if [ -n "$failed" ]; then
+            echo ""
+            echo "failed:$failed"
+            exit 1
+          fi
+          echo ""
+          echo "all green"
