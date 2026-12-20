@@ -11,9 +11,11 @@
 // So: run both over the same rows and diff every table, cell by cell.
 //
 //   node test/alford/computemirror.js [data.xlsx]
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const moduleCompute = require('/home/user/mapper-scripts/analytics_compute').computeAnalytics;
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const moduleCompute = require(path.join(ROOT, 'analytics_compute')).computeAnalytics;
 
 const DATA = process.argv[2]
   || '/root/.claude/uploads/549be815-f0b1-5478-80b6-56e8fe15cd37/4ac496a5-Pulmonary_Fibrosis_Foundation_-_Development_Data_File.xlsx';
@@ -22,7 +24,7 @@ const DATA = process.argv[2]
 // written as `var computeAnalytics = (function () { ... })();` and depends on
 // nothing outside itself, so it runs unchanged.
 function inlineCompute() {
-  const src = fs.readFileSync('/home/user/mapper-scripts/mapper.js', 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'mapper.js'), 'utf8');
   const at = src.indexOf('var computeAnalytics = (function()');
   if (at < 0) throw new Error('the inline computeAnalytics is not in mapper.js any more');
   let depth = 0, end = -1;

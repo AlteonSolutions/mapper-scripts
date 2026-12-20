@@ -7,8 +7,10 @@
 // the shipped function changes meaning.
 //
 //   node test/alford/mapsconfig.js
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const src = fs.readFileSync('/home/user/mapper-scripts/mapper.js', 'utf8');
+const src = fs.readFileSync(path.join(ROOT, 'mapper.js'), 'utf8');
 
 // Pull out `function cloudMapsConfig(...) { ... }` by balancing braces from
 // the first one after the name.

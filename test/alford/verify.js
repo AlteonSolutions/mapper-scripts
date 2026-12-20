@@ -2,8 +2,10 @@
 // and diffs every named value against what Excel produced for the same client.
 // The boundary is deliberate: the browser's computeAnalytics already made those
 // two sheets, so this tests only what used to be the macro's job.
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 const spec = require('./spec.json');
 const live = new Set(require('./used_live.json'));
 

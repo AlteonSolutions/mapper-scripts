@@ -2,12 +2,14 @@
 // slide and shape by shape: every text run, and every number cached in every
 // chart. Both decks have the same slides in the same order once the deletions
 // are done, so a shape is matched by its slide position and its name.
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const DeckMod = require('/home/user/mapper-scripts/alford_deck');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const DeckMod = require(path.join(ROOT, 'alford_deck'));
 const { Deck } = DeckMod;
-const { fill } = require('/home/user/mapper-scripts/alford_deck_fill');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
+const { fill } = require(path.join(ROOT, 'alford_deck_fill'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
 const REF = 'ref/2026.10.21 14.50/Pulmonary Fibrosis Foundation - Corporate Analytics';
 const wb = XLSX.readFile(REF + '.xlsm', { cellFormula: false, cellNF: false });

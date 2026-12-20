@@ -1,10 +1,12 @@
 // Builds the whole deck the way a real run would: values, charts, the client
 // logo, the four donor maps and the slide deletions, then writes it out.
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
 const fs = require('fs');
-const XLSX = require('/home/user/mapper-scripts/node_modules/xlsx');
-const { Deck } = require('/home/user/mapper-scripts/alford_deck');
-const { fill } = require('/home/user/mapper-scripts/alford_deck_fill');
-const { compute } = require('/home/user/mapper-scripts/alford_ppt_compute');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const { Deck } = require(path.join(ROOT, 'alford_deck'));
+const { fill } = require(path.join(ROOT, 'alford_deck_fill'));
+const { compute } = require(path.join(ROOT, 'alford_ppt_compute'));
 
 const REF = 'ref/2026.10.21 14.50/Pulmonary Fibrosis Foundation - Corporate Analytics';
 const MAPS = 'ref/2026.10.21 14.50/Donor Maps/';
