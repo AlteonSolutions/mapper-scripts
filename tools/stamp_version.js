@@ -12,8 +12,18 @@
  * whether a missing line in the summary meant a bug or a stale script.
  *
  * The serial is the number of commits that have touched any of the files the
- * page serves - mapper.js, the Alford modules it loads and the templates they
- * fill - so it counts up on its own and two different builds cannot share one.
+ * page serves - mapper.js, the brand modules it loads and the templates they
+ * fill - so it counts up on its own.
+ *
+ * Counting is only unique along one line of history. Two branches cut from the
+ * same commit, each adding one change to a served file, both count the same
+ * and both stamp the same serial - and with a brand being worked on in its own
+ * session that is not a corner case, it is the normal shape of a week. Two
+ * builds sharing a serial is the one failure this file exists to prevent, and
+ * it is silent: the serial is the cache-buster on a 4.4MB deck template, so a
+ * browser holding the first build's copy will not fetch the second's. The
+ * client gets last week's template with this week's mapper.js and nothing says
+ * so. Hence the check below - stamp only on top of origin/main.
  *
  * It is also the cache-buster: mapper.js hangs it off the pipeline's URL and
  * the pipeline hangs it off every module and template it fetches, so a browser
@@ -36,6 +46,41 @@ const SERVED = ['mapper.js', 'analytics_compute.js', 'alford_pipeline.js',
                 'alford_ppt_compute.js', 'alford_deck.js', 'alford_deck_fill.js', 'hf_deck_fill.js',
                 'alford_workbooks.js', 'alford_modeling.js', 'alford_maps.js',
                 'templates/'];
+
+// Refuse to stamp a branch that does not already contain origin/main, because
+// the serial it would compute has probably been used. Set STAMP_ANYWAY=1 to
+// override, which is for stamping while offline and not for being in a hurry.
+if (!process.env.STAMP_ANYWAY) {
+    const git = (cmd, ok) => {
+        try { return execSync('git ' + cmd, { cwd: path.join(__dirname, '..'),
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+        catch (e) { if (ok) return null; throw e; }
+    };
+    // A stale origin/main is as misleading as none, so refresh it first. A
+    // failed fetch is reported rather than fatal: the check still means
+    // something against the last known main, and being offline should not stop
+    // a build.
+    if (git('fetch origin main --quiet', true) === null) {
+        console.error('warning: could not reach origin, checking against the main you last fetched');
+    }
+    const head = git('rev-parse HEAD', true);
+    const main = git('rev-parse origin/main', true);
+    if (!main) {
+        console.error('warning: no origin/main to check against - stamping anyway');
+    } else if (head !== main && git('merge-base --is-ancestor ' + main + ' HEAD', true) === null) {
+        const behind = git('rev-list --count HEAD..' + main, true) || '?';
+        console.error(
+            '\nThis branch does not contain origin/main (' + behind + ' commit'
+            + (behind === '1' ? '' : 's') + ' ahead of you).\n\n'
+            + 'Stamping now would almost certainly reuse a serial another branch\n'
+            + 'has already taken, and the serial is the cache-buster on the deck\n'
+            + 'template - two builds sharing one means a browser keeps the older\n'
+            + 'template and nothing reports it.\n\n'
+            + '  git fetch origin main && git rebase origin/main\n\n'
+            + 'then stamp again. STAMP_ANYWAY=1 overrides, for working offline.\n');
+        process.exit(1);
+    }
+}
 
 let serial;
 try {
