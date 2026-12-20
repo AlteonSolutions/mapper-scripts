@@ -52,7 +52,7 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   and the pilot already worked there. The iframe change only matters if a
   page goes back to embedding the form.
 
-## Found in Alford's template, not fixed
+## Alford, a design question
 
 - **A short-history client's first constituency bar sits over a blank year**
   with a "$0" total, as the macro did. HF starts its charts at the client's
