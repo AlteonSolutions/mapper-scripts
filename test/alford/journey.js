@@ -93,6 +93,14 @@ check('the best year for returning donors, group growing',
 check('the best year for returning donors, group still shrinking',
   say(journey([null, [20, 20, 20, 0, 40], [10, 10, 10, 9, 61], [5, 5, 5, 2, 83]]), 2),
   '9 lapsed donors came back this year, the most of any year, though the group still shrank overall.');
+// Two years tie for the most donors back: neither may claim "the most",
+// because each slide is read beside the other.
+const tied = journey([null, [5, 5, 5, 0, 85], [10, 10, 10, 9, 61], [10, 10, 10, 9, 61], [5, 5, 5, 2, 83]]);
+check('a tie for returning donors says "matching", first of the two',
+  say(tied, 2),
+  '9 lapsed donors came back this year, matching the most of any year, helping the group grow this year.');
+check('a tie for returning donors says "matching", second of the two',
+  say(tied, 3).startsWith('9 lapsed donors came back this year, matching the most of any year, '), true);
 check('levelling off', say(mid([10, 10, 10, 0, 70]), 2),
   'Retention is leveling off, with 30 of every 100 still giving.');
 check('the steepest drop', say(journey(
