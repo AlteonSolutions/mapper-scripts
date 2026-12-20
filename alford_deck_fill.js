@@ -1291,7 +1291,6 @@
             var cp = deck.chartPartFor(part, o.shape);
             if (!cp) { log.missing.push(o.slide + ':' + o.shape + ' (chart)'); return; }
             if (deck.setChartData(cp, o.data)) log.charts++;
-            if (opts.XLSX) deck.setChartWorkbook(cp, o.data, opts.XLSX);
             // A series dropped above is gone from the chart, so both of these
             // line up with what is left, not with what was asked for.
             var live = o.data.series.filter(function (s) { return s !== null; });
@@ -1375,6 +1374,14 @@
         }
 
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
+        // Last, once nothing else will change a chart: each chart's embedded
+        // workbook is written from the chart itself, so Edit Data in
+        // PowerPoint finds the figures the slide shows, where the chart looks.
+        if (opts.XLSX) {
+            var wbk = deck.syncChartWorkbooks(opts.XLSX);
+            log.workbooks = wbk.charts;
+            if (wbk.conflicts.length) log.workbookConflicts = wbk.conflicts;
+        }
         return log;
     }
 
