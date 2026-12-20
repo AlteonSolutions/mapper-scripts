@@ -619,7 +619,9 @@
             var b = c.slide21, from = firstFilled(b.series[0].values);
             if (from < 0) return;
             chart(S.spotlights, 'S21_Chart', {
-                categories: b.categories.slice(from),
+                // the compute gives plain years; labelled FY17-style like
+                // every other year in the deck
+                categories: b.categories.slice(from).map(function (y) { return typeof y === 'number' ? fy(y) : y; }),
                 series: b.series.map(function (s) { return { values: s.values.slice(from) }; }),
                 fitLabels: true,
                 hideZeroLabels: true

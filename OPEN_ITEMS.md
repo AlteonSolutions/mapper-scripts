@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, `hfdeck.js` without `--expenses`, on `claude/open-items-hfdeck`.
+Last touched: 20 Dec 2026, Alford's Donor Spotlight years, on `claude/alford-spotlight-fy`.
 
 ---
 
@@ -28,7 +28,7 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
 - **Donor Spotlight shows up to ten years** where the design shows five. That
   is the shared compute's behaviour (it matches the macro). HF now labels them
   FY17-style like its other charts (plain years for a January client);
-  Alford's still reads 2017, 2018...
+  Alford's does too since 20 Dec (FY17-style, as all of Alford's deck).
 - **Mary's three changes (20 Dec), done:** a short-history client's charts and
   table start at its first year, with no blank years in front (the journey
   still shows from two years, as Duke decided); a January fiscal year reads
