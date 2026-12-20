@@ -59,10 +59,10 @@ because the build reported success.
 
 ## Testing
 
-Every pull request runs the suite — `.github/workflows/tests.yml`, the eleven
-tests that stand on their own. The rest need a delivered deck or a client
-workbook to compare against, which are not in the repo and are not going in
-it: they hold donor data.
+Every pull request runs the suite. Which tests is `test/alford/suite.js`, not
+the workflow — add a test and put it in `STANDALONE` there, or in `NEEDS_MORE`
+with the reason it cannot run unattended. CI fails on a test file in neither
+list, because three were once added and silently skipped for a day.
 
 Run the whole suite locally anyway, not the files you touched. Twice a behaviour change left
 a test asserting the old behaviour, and both times it was found by running
