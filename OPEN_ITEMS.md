@@ -54,6 +54,25 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
 
 ---
 
+## Found in one brand, needs the other
+
+A fault one brand's thread found and fixed in its own files that another
+brand's files have too. HF's fill map and build script were ported from
+Alford's, so they share mistakes. The thread that found it fixes only its own
+brand and adds an entry here; the other brand's thread picks it up when it
+starts, does its half, and deletes the entry. Shared code is not for this
+list: a fault in the mapper, the compute, the deck engine or the pipeline
+goes to the shared-layer thread, which fixes it once for every brand.
+
+Each entry says: found in which brand, which brand still needs it, the file,
+what is wrong, and how the fix was checked (the test that now covers it).
+
+*None open.* (Checked 20 Dec: the Estate label format fault on Alford's
+constituency slides is not in HF's template, whose Estate series is already
+`"$"#,##0`.)
+
+---
+
 ## One Power Automate change, waiting on Duke
 
 It blocks nothing today — the code is live and behaves as it did before

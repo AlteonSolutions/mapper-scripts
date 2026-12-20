@@ -28,6 +28,16 @@ serial past main's.
 `test/alford/pilotgating.js` are touched by every brand's work. Rebase onto
 `origin/main` before you start, not only before you merge.
 
+**A fault that is not only yours.** Fix only what your thread owns. If the
+same fault is in another brand's fill module, template or build script, fix
+your brand's and add an entry under "Found in one brand, needs the other" in
+`OPEN_ITEMS.md`; read that section when you start, and do your brand's half
+of anything listed there. If the fault is in shared code (`mapper.js`,
+`alford_pipeline.js`, the compute, the deck engine, the archive and
+diagnostics plumbing), do not fix it in a brand thread: describe it to Duke
+so the shared-layer thread can fix it once for every brand, with both brands
+verified. A rule Duke gives for every brand is saved to memory, not this list.
+
 ## Production safety
 
 The single rule: **nothing changes for a brand that has not moved.** A brand
