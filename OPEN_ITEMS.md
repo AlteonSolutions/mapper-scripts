@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, Estate label format on `claude/estate-label-format`.
+Last touched: 20 Dec 2026, every deck starting at the client's first year, on `claude/alford-first-year`.
 
 ---
 
@@ -51,12 +51,6 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   the page, so the mapper reads `?clouddeck=1` from the page's own address
   and the pilot already worked there. The iframe change only matters if a
   page goes back to embedding the form.
-
-## Alford, a design question
-
-- **A short-history client's first constituency bar sits over a blank year**
-  with a "$0" total, as the macro did. HF starts its charts at the client's
-  first year instead (Mary's call); Alford's design has not been asked.
 
 ---
 
