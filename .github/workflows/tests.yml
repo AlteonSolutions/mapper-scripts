@@ -8,9 +8,10 @@
 # is required, because "require branches to be up to date" has no effect until
 # at least one status check exists.
 #
-# Only the tests that run standalone are here. The rest need a delivered deck
-# or a client workbook to compare against, which are not in the repo and are
-# not going in it - they hold donor data.
+# Which tests run is test/alford/suite.js, not this file, so adding one is a
+# decision made next to the tests rather than remembered here. The ones left
+# out mostly want a delivered deck or a client workbook to compare against,
+# and those hold donor data, so they are not in the repo.
 name: tests
 
 on:
@@ -52,13 +53,17 @@ jobs:
       # the end. Stopping at the first means finding out about the second one
       # tomorrow, which with two sessions merging into one branch is a day lost
       # rather than a minute.
+      # Every test file has to be listed as one CI runs or one it cannot,
+      # with the reason. Three were added by another session and skipped here
+      # for a day without anything saying so.
+      - name: Every test accounted for
+        run: node test/alford/suite.js --check
+
       - name: Suite
         run: |
           set -u
           failed=""
-          for t in brandprofile branches computemirror giftlevels giftpair \
-                   journey mapsconfig shapenames \
-                   downloadpanel managerstep pilotgating; do
+          for t in $(node test/alford/suite.js); do
             echo "::group::$t"
             if node "test/alford/$t.js"; then
               echo "::endgroup::"
