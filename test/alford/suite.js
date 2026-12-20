@@ -19,7 +19,7 @@ const path = require('path');
 const STANDALONE = [
     'alfordfill', 'brandprofile', 'branches', 'computemirror', 'giftlevels',
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
-    'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks',
+    'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
 ];
 
 // Left out, each for a reason. Most want a deck the macro produced or a
@@ -36,8 +36,8 @@ const NEEDS_MORE = {
     'mapsroundtrip':    'needs a running map service',
     'mapstest':         'needs a running map service',
     'modelingtest':     'diffs against a delivered workbook',
-    'packagecheck':     'takes the file to check as an argument',
-    'charthygiene':     'takes the deck to check as an argument',
+    'packagecheck':     'takes the file to check as an argument; deckchecks.js runs it on every built deck',
+    'charthygiene':     'takes the deck to check as an argument; deckchecks.js runs it on every built deck',
     'prospectingtest':  'diffs against a delivered workbook',
     'seconddeck':       'diffs a second client against their original',
     'verify':           'needs the workbook a delivered run produced',
