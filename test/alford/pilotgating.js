@@ -273,10 +273,58 @@ async function run(c, port) {
     await browser.close();
 }
 
+// The form embed. On a brand page the mapper runs inside the form's iframe,
+// and sector-selection.js reloads that iframe with the sector chosen. mapper.js
+// reads the pilot flag from its own address - the iframe's - so the flag has
+// to be carried across, and only for the pilot. Until 20 Dec it was carried
+// for nobody: the page offered the pilot's template and the run inside was a
+// production run.
+//
+// The page is served at the brand's real address, because that is how
+// sector-selection.js tells the brands apart, with nothing fetched from it.
+const EMBEDS = [
+    { url: 'https://getdatabasey.com/sw', who: 'Schultz & Williams', brand: 'sw', pilot: false },
+    { url: 'https://getdatabasey.com/analytics?clouddeck=1', who: 'Databasey, flag in its address', brand: 'databasey', pilot: false },
+    { url: 'https://getdatabasey.com/alfordanalytics', who: 'Alford without the flag', brand: 'alford', pilot: false },
+    { url: 'https://getdatabasey.com/alfordanalytics?clouddeck=1', who: 'Alford on the pilot', brand: 'alford', pilot: true },
+    { url: 'https://getdatabasey.com/heyfundraiser', who: 'Hey Fundraiser! without the flag', brand: 'hf', pilot: false },
+    { url: 'https://getdatabasey.com/heyfundraiser?clouddeck=1', who: 'Hey Fundraiser! on the pilot', brand: 'hf', pilot: true },
+];
+const EMBED_PAGE = '<!DOCTYPE html><html><body>'
+    + '<div class="category-container"><div class="category-row" id="row1"></div><div class="category-row" id="row2"></div></div>'
+    + '<div id="selected-icon-anchor"></div><div id="form-container"><iframe id="ghl-form-iframe" src="about:blank"></iframe></div>'
+    + '<script src="/sector-selection.js"></script></body></html>';
+
+async function embed(e) {
+    console.log('\n' + e.who + ', in the form embed' + (e.pilot ? '  (the pilot)' : ''));
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.route('**/*', route => {
+        const u = new URL(route.request().url());
+        if (u.hostname === 'getdatabasey.com' && u.pathname === '/sector-selection.js')
+            return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(ROOT, 'sector-selection.js')) });
+        if (route.request().url().split('?')[0] === e.url.split('?')[0])
+            return route.fulfill({ contentType: 'text/html', body: EMBED_PAGE });
+        return route.fulfill({ status: 204, body: '' });
+    });
+    await page.goto(e.url, { waitUntil: 'load' });
+    await page.click('.category-btn-icon >> text=Arts & Culture');
+    await page.waitForFunction(() => document.getElementById('ghl-form-iframe').src !== 'about:blank', null, { timeout: 5000 });
+    const q = new URL(await page.$eval('#ghl-form-iframe', f => f.src)).searchParams;
+    check('the form is told the sector and the brand',
+        [q.get('industry'), q.get('brand')], ['arts', e.brand]);
+    check(says(e, 'the form is not put on the pilot', 'the form is put on the pilot'),
+        q.get('clouddeck'), e.pilot ? '1' : null);
+    check('and told nothing else', [...q.keys()],
+        ['industrytype', 'industry', 'brand'].concat(e.pilot ? ['clouddeck'] : []));
+    await browser.close();
+}
+
 (async () => {
     await new Promise(r => server.listen(0, r));
     const port = server.address().port;
     for (const c of CASES) await run(c, port);
+    for (const e of EMBEDS) await embed(e);
     await new Promise(r => server.close(r));
     fs.rmSync(TMP, { recursive: true, force: true });
     console.log('\n%d checked, %d failing', pass + fail, fail);

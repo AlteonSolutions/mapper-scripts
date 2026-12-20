@@ -44,17 +44,16 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   column; Alford's pilot gets both, HF's pilot Lifetime Giving only, and HF
   no longer shows the Relationship Managers step. sector-selection.js picks
   the template from `clouddeck=1` on its own page; when the mapper runs in the
-  GHL form's iframe, that iframe's address does not carry the flag on.
-  **Checked, 20 Dec: it does not, and that turns the whole pilot off.** On a
-  brand page with the form embedded, `selectIndustry()` in
-  `sector-selection.js` reloads the iframe with `industry`, `brand` and
-  `variant` but not `clouddeck`, and `mapper.js` reads `CLOUD_DECK` from the
-  iframe's own address. So the outer page offers the cloud template but the
-  run inside is an ordinary production run: no intake fields, no deck,
-  posted to the analytics webhook. Only the local test page, where the
-  mapper runs in the same document, gets the pilot today. Fix: pass
-  `&clouddeck=1` into the iframe's address when `cloudDeck` is true. Needs
-  doing before the pilot runs from a live brand page.
+  GHL form's iframe, the flag now goes with it (20 Dec): `selectIndustry()`
+  adds `&clouddeck=1` to the iframe's address on the pilot, and nowhere else.
+  Before that the page offered the pilot's template and the run inside the
+  form was an ordinary production one. `pilotgating.js` checks the embed brand
+  by brand. Still to confirm on a live brand page: that it really embeds the
+  form rather than running the mapper inline (`test-live-embed-local.html`,
+  "a copy of the live GHL page", runs it inline), and that the form passes
+  unknown query parameters through to the mapper, as it does `brand`.
+  `sector-selection.js` is not in `tools/served_files.js`, so no serial moves
+  for it: a browser holding the old copy keeps the old behaviour.
 
 ## Found in Alford's template, not fixed
 

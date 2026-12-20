@@ -377,7 +377,13 @@
                 + '?industrytype=' + encodeURIComponent(industryLabel)
                 + '&industry=' + encodeURIComponent(mapperKey)
                 + (isSW ? '&brand=sw' : isDatabasey ? '&brand=databasey' : isHF ? '&brand=hf' : isAlford ? '&brand=alford' : '')
-                + (isStaffing ? '&variant=staffing' : isDevelopmentAssessment ? '&variant=developmentassessment' : isCampaignCounsel ? '&variant=campaigncounsel' : '');
+                + (isStaffing ? '&variant=staffing' : isDevelopmentAssessment ? '&variant=developmentassessment' : isCampaignCounsel ? '&variant=campaigncounsel' : '')
+                // mapper.js reads the pilot flag from its own address, which in
+                // the form embed is this iframe's, not the page's. Without this
+                // the page offered the pilot's template and the run inside was
+                // an ordinary production one. Only ever added on the pilot, so
+                // every other address is exactly what it was.
+                + (cloudDeck ? '&clouddeck=1' : '');
             iframeEl.src = newSrc;
         } else {
             // Same document, so tell mapper.js directly rather than across a frame.
