@@ -20,6 +20,7 @@ const STANDALONE = [
     'alfordfill', 'brandprofile', 'branches', 'computemirror', 'giftlevels',
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
     'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
+    'chartworkbook',
 ];
 
 // Left out, each for a reason. Most want a deck the macro produced or a

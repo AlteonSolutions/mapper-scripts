@@ -1121,34 +1121,168 @@
         return changed > 0;
     };
 
-    // The workbook behind a chart, so "Edit Data" shows what the slide shows.
-    // Needs a writer; in the browser that is the SheetJS already loaded for the
-    // upload, in Node the xlsx package.
-    Deck.prototype.setChartWorkbook = function (chartPart, data, XLSX) {
-        var rels = this.xml(chartPart.replace(/charts\/([^/]+)$/, 'charts/_rels/$1.rels'));
-        if (!rels) return false;
-        var m = /Target="([^"]*embeddings\/[^"]+)"/.exec(rels);
-        if (!m) return false;
-        var target = 'ppt/' + m[1].replace(/^\.\.\//, '');
-        if (!this.files[target]) return false;
-        // Most charts here are plotted by rows, so the workbook is one row per
-        // series. A chart laid out down columns passes its own grid instead.
-        var aoa = data.aoa;
-        if (!aoa) {
-            aoa = [[''].concat(data.categories || [])];
-            // a dropped series still takes its row, so the rows below keep their
-            // place and every other series' range stays where the chart expects it
-            (data.series || []).forEach(function (s) {
-                if (!s) { aoa.push([]); return; }
-                aoa.push([s.name === undefined ? '' : s.name].concat(s.values));
+    // ---- the workbook behind a chart ----------------------------------------
+    // "Edit Data" opens the workbook embedded with a chart, and PowerPoint then
+    // reads every range the chart names - the series' names, categories and
+    // values, and any data labels taken from cells - and redraws from what it
+    // finds there, number formats included. So the workbook has to hold, at
+    // the cells the chart names, exactly what the chart shows.
+    //
+    // It used to be written one row per series in the order the fill wrote
+    // them, while the chart kept the template's references. Where the fill
+    // matched series by name or dropped one, or the chart reads its series
+    // down columns, Edit Data read another constituency's revenue under each
+    // name, or blanks - and every cell was General, so every label lost its
+    // format. Nothing showed until somebody edited a figure.
+    //
+    // Written now from the chart itself, after the fill has finished with it:
+    // each cached value goes to the cell its reference names, with the cached
+    // number format. A data-label range is text in the same cells a hidden
+    // label series reads as numbers (Excel reads text as 0), so text wins
+    // there over a zero; any other two values meeting in one cell is reported.
+    function unXml(v) {
+        return v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+                .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    }
+    function colNum(letters) {
+        var n = 0;
+        for (var i = 0; i < letters.length; i++) n = n * 26 + letters.charCodeAt(i) - 64;
+        return n - 1;
+    }
+    // "Sheet1!$B$2:$F$2" -> { sheet, cells: [{r, c}, ...] } in reading order.
+    function rangeCells(ref) {
+        var m = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(ref.trim());
+        if (!m) return null;
+        var sheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+        var c0 = colNum(m[3]), r0 = Number(m[4]) - 1;
+        var c1 = m[5] ? colNum(m[5]) : c0, r1 = m[6] ? Number(m[6]) - 1 : r0;
+        var cells = [];
+        for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) cells.push({ r: r, c: c });
+        return { sheet: sheet, cells: cells };
+    }
+    function cachePoints(block) {
+        var pts = {}, re = /<c:pt idx="(\d+)"[^>]*>\s*<c:v>([\s\S]*?)<\/c:v>/g, m;
+        while ((m = re.exec(block))) pts[m[1]] = unXml(m[2]);
+        return pts;
+    }
+    // Every range a chart names, with what it caches: [{ref, text, points, format}].
+    function chartRanges(xml) {
+        var out = [];
+        var sers = xml.match(/<(c|c15):ser>[\s\S]*?<\/\1:ser>/g) || [];
+        sers.forEach(function (ser) {
+            ['tx', 'cat', 'val', 'xVal', 'yVal', 'bubbleSize'].forEach(function (tag) {
+                var b = new RegExp('<c:' + tag + '>([\\s\\S]*?)</c:' + tag + '>').exec(ser);
+                if (!b) return;
+                var ref = (/<c:f>([^<]*)<\/c:f>/.exec(b[1]) || /<c15:sqref>([^<]*)<\/c15:sqref>/.exec(b[1]) || [])[1];
+                if (!ref) return;
+                var num = /<c:numCache>([\s\S]*?)<\/c:numCache>/.exec(b[1]);
+                var str = /<c:strCache>([\s\S]*?)<\/c:strCache>/.exec(b[1]);
+                var cache = num || str;
+                if (!cache) return;
+                out.push({ ref: unXml(ref), text: !num, points: cachePoints(cache[1]),
+                           format: num ? unXml((/<c:formatCode>([^<]*)<\/c:formatCode>/.exec(num[1]) || [])[1] || 'General') : null });
             });
-        }
-        var ws = XLSX.utils.aoa_to_sheet(aoa);
+            var dl = /<c15:datalabelsRange>([\s\S]*?)<\/c15:datalabelsRange>/.exec(ser);
+            if (dl) {
+                var ref = (/<c15:f>([^<]*)<\/c15:f>/.exec(dl[1]) || [])[1];
+                var cache = /<c15:dlblRangeCache>([\s\S]*?)<\/c15:dlblRangeCache>/.exec(dl[1]);
+                if (ref && cache) out.push({ ref: unXml(ref), text: true, label: true, points: cachePoints(cache[1]), format: null });
+            }
+        });
+        return out;
+    }
+    // The workbook a chart's ranges describe. Returns { book: {sheet: {cellKey: cell}},
+    // conflicts: [...] } - a cell is { t: 'n'|'s', v, z }.
+    function workbookFromChart(xml) {
+        var book = {}, conflicts = [];
+        chartRanges(xml).forEach(function (rg) {
+            var where = rangeCells(rg.ref);
+            if (!where) { conflicts.push('cannot read the range ' + rg.ref); return; }
+            var sheet = book[where.sheet] || (book[where.sheet] = {});
+            where.cells.forEach(function (at, k) {
+                var p = rg.points[k];
+                var key = at.r + ',' + at.c;
+                var had = sheet[key];
+                var cell;
+                if (p === undefined) cell = null;                       // a gap: leave the cell empty
+                else if (rg.text) cell = { t: 's', v: p };
+                else cell = { t: 'n', v: Number(p), z: rg.format };
+                if (!cell) return;
+                if (!had) { sheet[key] = cell; return; }
+                if (had.t === cell.t && had.v === cell.v) {
+                    if (cell.z && cell.z !== 'General') had.z = cell.z;
+                    return;
+                }
+                // Text over a zero (or a zero under text): a label range on a
+                // series that is drawn as nothing.
+                if (had.t === 's' && cell.t === 'n' && cell.v === 0) return;
+                if (had.t === 'n' && had.v === 0 && cell.t === 's') { sheet[key] = cell; return; }
+                conflicts.push(where.sheet + '!' + key + ': ' + JSON.stringify(had.v) + ' and ' + JSON.stringify(cell.v));
+            });
+        });
+        return { book: book, conflicts: conflicts };
+    }
+
+    // Write one chart's workbook from the chart as it now stands. Returns the
+    // list of conflicts (empty when the chart is self-consistent), or null when
+    // the chart has no embedded workbook to write.
+    Deck.prototype.syncChartWorkbook = function (chartPart, XLSX) {
+        var rels = this.xml(chartPart.replace(/charts\/([^/]+)$/, 'charts/_rels/$1.rels'));
+        if (!rels) return null;
+        var m = /Target="([^"]*embeddings\/[^"]+)"/.exec(rels);
+        if (!m) return null;
+        var target = 'ppt/' + m[1].replace(/^\.\.\//, '');
+        if (!this.files[target]) return null;
+        var built = workbookFromChart(this.xml(chartPart));
         var wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+        var names = Object.keys(built.book);
+        if (!names.length) names = ['Sheet1'];
+        names.forEach(function (name) {
+            var cells = built.book[name] || {}, ws = {}, maxR = 0, maxC = 0;
+            Object.keys(cells).forEach(function (key) {
+                var rc = key.split(','), r = Number(rc[0]), c = Number(rc[1]);
+                var cell = cells[key], out = { t: cell.t, v: cell.v };
+                if (cell.t === 'n' && cell.z && cell.z !== 'General') out.z = cell.z;
+                ws[XLSX.utils.encode_cell({ r: r, c: c })] = out;
+                if (r > maxR) maxR = r;
+                if (c > maxC) maxC = c;
+            });
+            ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxR, c: maxC } });
+            // Wide enough to read a constituency's name or a dollar figure
+            // when somebody opens Edit Data.
+            var width = [];
+            Object.keys(cells).forEach(function (key) {
+                var c = Number(key.split(',')[1]), v = cells[key];
+                var len = v.t === 's' ? String(v.v).length : Math.round(Math.abs(v.v)).toLocaleString('en-US').length + 2;
+                width[c] = Math.max(width[c] || 10, Math.min(len + 2, 60));
+            });
+            ws['!cols'] = width.map(function (w) { return { wch: w || 10 }; });
+            XLSX.utils.book_append_sheet(wb, ws, name);
+        });
         this.files[target] = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
-        return true;
+        return built.conflicts;
     };
+
+    // Every chart still on a slide, so a fill can write all the workbooks last,
+    // once nothing else will change a chart.
+    Deck.prototype.syncChartWorkbooks = function (XLSX) {
+        var self = this, done = {}, out = { charts: 0, conflicts: [] };
+        this.slideParts().forEach(function (sp) {
+            var rels = self.xml('ppt/slides/_rels/' + sp.split('/').pop() + '.rels') || '';
+            var re = /Target="\.\.\/charts\/([^"]+\.xml)"/g, m;
+            while ((m = re.exec(rels))) {
+                var cp = 'ppt/charts/' + m[1];
+                if (done[cp]) continue;
+                done[cp] = true;
+                var c = self.syncChartWorkbook(cp, XLSX);
+                if (c === null) continue;
+                out.charts++;
+                c.forEach(function (x) { out.conflicts.push(cp + ': ' + x); });
+            }
+        });
+        return out;
+    };
+    Deck._workbookFromChart = workbookFromChart;
 
     // Which chart part a named chart shape on a slide points at.
     Deck.prototype.chartPartFor = function (slidePart, shapeName) {
