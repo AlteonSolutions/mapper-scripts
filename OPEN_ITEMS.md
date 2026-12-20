@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, every deck starting at the client's first year, on `claude/alford-first-year`.
+Last touched: 20 Dec 2026, `hfdeck.js` without `--expenses`, on `claude/open-items-hfdeck`.
 
 ---
 
@@ -51,6 +51,18 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   the page, so the mapper reads `?clouddeck=1` from the page's own address
   and the pilot already worked there. The iframe change only matters if a
   page goes back to embedding the form.
+- **`hfdeck.js` crashes on a real upload given without `--expenses`.** For
+  an upload, `EXPENSES` defaults to none (line 79), so the full build has no
+  cost-to-raise figure either. The sparse-build checks then read that
+  figure's position off the full deck (`BTT_CostToRaiseDollar_Metric`,
+  around line 571), get nothing, and stop with `TypeError: Cannot read
+  properties of null (reading 'y')` before the summary - so the run reports
+  nothing at all. The command in the first bullet above for a real HF upload
+  hits this unless it adds `--expenses <n>`. `firstyear.js` passes
+  `--expenses 250000` to get past it. Fix in `hfdeck.js`: skip or adapt the
+  "steps up into the slot" checks when the full build has no expenses, and
+  check that a real-upload run without `--expenses` reaches its summary.
+  Found 20 Dec while writing `firstyear.js`; no deck is affected.
 
 ---
 
