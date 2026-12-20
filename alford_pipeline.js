@@ -176,7 +176,11 @@
     //           boardMemberNumber, fundraisingExpenses, logo: {bytes, ext}, now,
     //           brand: which deck profile to build - 'alford' if not given,
     //           maps: {url, orgName, centerCity, ...} or absent for no maps }
-    // onStep  optional progress callback, so the caller can show what is happening
+    // onStep  optional progress callback, so the caller can show what is happening:
+    //         onStep(text, info), where info.stage names the step for a caller
+    //         that tracks progress (numbers, prospecting, template,
+    //         template-done, maps-sent, maps-back, maps-none, deck, modeling)
+    //         and text is the line for a log.
     //
     // Returns { deck, prospecting, modeling } as Uint8Arrays, plus interactive
     // when the maps came back, and the computed values, so a caller can report a
@@ -191,10 +195,10 @@
             var XLSX = root.XLSX;
             if (!XLSX) throw new Error('the spreadsheet engine has not loaded');
 
-            step('Working out the numbers');
+            step('Working out the numbers', { stage: 'numbers' });
             var values = root.AlfordPPTCompute.compute(result.gift, result.constituent, params);
 
-            step('Building the prospecting workbook');
+            step('Building the prospecting workbook', { stage: 'prospecting' });
             var prospectingSheets = root.AlfordWorkbooks.prospecting(result);
             var prospecting = new Uint8Array(XLSX.write(
                 root.AlfordWorkbooks.toWorkbook(prospectingSheets, XLSX),
@@ -211,9 +215,14 @@
                     .then(function (m) { return { maps: m }; },
                           function (e) { return { error: e && e.message ? e.message : String(e) }; });
 
-            step('Fetching the ' + profile.label + ' deck template');
+            step('Fetching the ' + profile.label + ' deck template', { stage: 'template' });
             return Promise.all([
-                fetchBytes(asset(profile.deck)),
+                // Said when it lands, so a progress display can move on to the
+                // maps wait - the template is seconds, the maps are minutes.
+                fetchBytes(asset(profile.deck)).then(function (b) {
+                    step('Deck template fetched', { stage: 'template-done' });
+                    return b;
+                }),
                 fetchBytes(asset(profile.macro)),
                 mapsJob
             ]).then(function (got) {
@@ -229,10 +238,10 @@
                     mapFiles = { all: f.all, major: f.major, regional: f.regional, local: f.local };
                 } else if (mapResult && mapResult.error) {
                     mapError = mapResult.error;
-                    step('No maps: ' + mapError + ' - the four map slides come out');
+                    step('No maps: ' + mapError + ' - the four map slides come out', { stage: 'maps-none' });
                 }
 
-                step('Filling the deck');
+                step('Filling the deck', { stage: 'deck' });
                 var deckDoc = new root.AlfordDeck.Deck(templates[0]);
                 var log = root[GLOBALS[profile.fillModule]].fill(deckDoc, values, {
                     XLSX: XLSX,
@@ -251,7 +260,7 @@
                         + ' the template does not have - ' + log.missing.join(', '));
                 }
 
-                step('Building the modeling workbook');
+                step('Building the modeling workbook', { stage: 'modeling' });
                 var modeling = root.AlfordModeling.build(templates[1], values, result.constituent);
 
                 var out = {

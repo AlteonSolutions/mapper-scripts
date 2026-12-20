@@ -158,7 +158,7 @@
         if (config.centerLon !== undefined && config.centerLon !== null) body.center_lon = config.centerLon;
 
         var rows = result.allDonors.rows.length;
-        step('Sending ' + rows + ' donor addresses to the map service');
+        step('Sending ' + rows + ' donor addresses to the map service', { stage: 'maps-sent', addresses: rows });
 
         var headers = { 'Content-Type': 'application/json' };
         // The service refuses the generate endpoints without this once it is
@@ -210,7 +210,7 @@
                 ? data.center.city + (data.center.state ? ', ' + data.center.state : '')
                   + (data.center.source ? ' (' + data.center.source + ')' : '')
                 : 'donor density';
-            step(got.length + ' maps back, centred on ' + where);
+            step(got.length + ' maps back, centred on ' + where, { stage: 'maps-back', timings: data.timings || null });
 
             return {
                 files: files,

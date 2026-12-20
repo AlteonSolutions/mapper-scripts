@@ -735,6 +735,320 @@
         };
     })();
 
+    // What a cloud run shows while it works, in place of MapperStatus's single
+    // line. Cloud runs only: a production run never builds this, and
+    // pilotgating.js holds it to that.
+    //
+    // A cloud run is a few seconds of work in this browser and then, if the
+    // client has addresses, minutes waiting on the map service, which reports
+    // nothing until it is done. So the bar is weighted by how long each step is
+    // expected to take, not by how many steps there are - equal steps would
+    // race through five in two seconds and then sit still on the sixth.
+    //
+    // The steps show as a reel: the last one finished, faded, with a check;
+    // the current one, with a pulsing dot; the next one, faded. Each step rolls
+    // the reel up a row.
+    //
+    // "Time left" is an estimate. The maps wait is modelled as the service
+    // waking up plus a rate per donor sent, and corrected by the runs this
+    // browser has already made. When a run outlasts its estimate it says so
+    // rather than counting below zero.
+    var CloudProgress = (function () {
+        if (!CLOUD_DECK) return null;
+
+        // Starting guesses, to be corrected by real runs: about fifty seconds
+        // waking the service was seen on one client, and a client with 12,000
+        // addresses spends a few minutes on the Census batch geocoder. Every
+        // run records what it took, in the diagnostics and in this browser,
+        // and the estimate scales itself to those.
+        var MAPS_WAKE_S = 45, MAPS_PER_DONOR_S = 0.012;
+        var STORE = 'mapperMapsTimings';
+
+        // est is seconds. The maps step's comes from the model above.
+        var STAGES = [
+            { id: 'entries',     label: 'Checking your entries',            est: 0.3 },
+            { id: 'datafile',    label: 'Preparing the data file',          est: 2 },
+            { id: 'numbers',     label: 'Working out the numbers',          est: 0.6 },
+            { id: 'prospecting', label: 'Building the prospecting workbook', est: 0.6 },
+            { id: 'template',    label: 'Fetching the deck template',       est: 3 },
+            { id: 'maps',        label: 'Making the donor maps',            est: null },
+            { id: 'deck',        label: 'Filling the deck',                 est: 1.5 },
+            { id: 'modeling',    label: 'Building the modeling workbook',   est: 1 },
+            { id: 'done',        label: 'Ready to download',                est: 0 }
+        ];
+        // MapperStatus's lines, as they arrive on a cloud run. The three
+        // ignored ones are instant, or say something the pipeline's own steps
+        // say better.
+        var FROM_LINE = { 'Checking Your Entries': 'entries', 'Uploading Client Data File': 'datafile' };
+        var IGNORE = { 'Uploading Client Logo': 1, 'Reviewing Client Data File': 1, 'Building the Deck': 1 };
+        // The line a run falls back to when its build fails and it posts to
+        // the analytics flow after all, said in the reel's own words.
+        var RENAME = { 'Formatting Client Data File': 'Sending your data for processing' };
+        var MIN_DWELL = 500, ROW = 26;
+
+        var plan, cur, shown, queue, draining, pct, t0, maps, timer, box, col, fill, track, leftEl, elEl, live;
+
+        function reset() {
+            plan = STAGES.map(function (s) { return { id: s.id, label: s.label, est: s.est }; });
+            cur = -1; shown = -1; queue = []; draining = false; pct = 0; t0 = Date.now();
+            maps = { sentAt: null, donors: null, back: false, est: null };
+        }
+        reset();
+
+        function readTimings() {
+            try { return JSON.parse(localStorage.getItem(STORE) || '[]') || []; } catch (e) { return []; }
+        }
+        function baseMaps(n) { return MAPS_WAKE_S + (n || 0) * MAPS_PER_DONOR_S; }
+        // How far off the starting guesses this browser's runs have been: the
+        // median of actual over guessed, kept within reason so one odd run
+        // cannot send the estimate somewhere silly.
+        function mapsFactor() {
+            var r = readTimings().map(function (t) { return t.s / baseMaps(t.n); })
+                .filter(function (x) { return x > 0 && isFinite(x); }).sort(function (a, b) { return a - b; });
+            if (!r.length) return 1;
+            var m = r[Math.floor(r.length / 2)];
+            return Math.max(0.25, Math.min(5, m));
+        }
+        function estOf(s) {
+            if (s.id !== 'maps') return s.est;
+            if (maps.est === null) maps.est = baseMaps(maps.donors === null ? 1500 : maps.donors) * mapsFactor();
+            return maps.est;
+        }
+        function idx(id) { for (var i = 0; i < plan.length; i++) if (plan[i].id === id) return i; return -1; }
+
+        function ensure() {
+            if (box) return true;
+            var anchor = document.getElementById('customSubmitBtn');
+            if (!anchor) return false;
+            if (!document.getElementById('mapper-cloud-progress-style')) {
+                var st = document.createElement('style');
+                st.id = 'mapper-cloud-progress-style';
+                st.textContent =
+                    '#mapperCloudProgress{max-width:400px;margin:16px auto 0;font-family:Roboto,sans-serif;}'
+                  + '#mapperCloudProgress .cp-rot{height:' + (ROW * 3) + 'px;overflow:hidden;margin-bottom:10px;'
+                  + '-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.25) 0,#000 34%,#000 66%,rgba(0,0,0,.25) 100%);'
+                  + 'mask-image:linear-gradient(to bottom,rgba(0,0,0,.25) 0,#000 34%,#000 66%,rgba(0,0,0,.25) 100%);}'
+                  + '#mapperCloudProgress .cp-col{transition:transform .5s cubic-bezier(.22,.9,.3,1.15);}'
+                  + '#mapperCloudProgress .cp-col.instant,#mapperCloudProgress .cp-col.instant .cp-row{transition:none;}'
+                  + '#mapperCloudProgress .cp-row{height:' + ROW + 'px;display:flex;align-items:center;justify-content:center;'
+                  + 'gap:9px;font-size:13px;color:#9ca3af;opacity:.6;white-space:nowrap;transition:opacity .4s,color .4s;}'
+                  + '#mapperCloudProgress .cp-ic{width:14px;flex:none;display:inline-flex;justify-content:center;}'
+                  + '#mapperCloudProgress .cp-det{font-size:11.5px;font-weight:400;color:#9ca3af;}'
+                  + '#mapperCloudProgress .cp-row.done{color:#4b5563;}'
+                  + '#mapperCloudProgress .cp-row.done .cp-ic::before{content:"\\2713";color:' + themeColor + ';font-weight:700;font-size:12px;}'
+                  + '#mapperCloudProgress .cp-row.next .cp-ic::before{content:"";width:7px;height:7px;border-radius:50%;border:1.5px solid #c4c4c4;}'
+                  + '#mapperCloudProgress .cp-row.now{opacity:1;color:' + themeColor + ';font-weight:600;font-size:14px;}'
+                  + '#mapperCloudProgress .cp-row.now .cp-ic::before{content:"";width:8px;height:8px;border-radius:50%;'
+                  + 'background:' + themeColor + ';animation:mapperCpPulse 1.1s ease-in-out infinite;}'
+                  + '#mapperCloudProgress .cp-row.now.final .cp-ic::before{content:"\\2713";width:auto;height:auto;'
+                  + 'background:none;animation:none;color:' + themeColor + ';font-weight:700;font-size:13px;}'
+                  + '@keyframes mapperCpPulse{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}'
+                  + '#mapperCloudProgress .cp-track{height:8px;background:#ececec;border-radius:99px;overflow:hidden;}'
+                  + '#mapperCloudProgress .cp-fill{height:100%;width:0;background:' + themeColor + ';border-radius:99px;'
+                  + 'transition:width .6s ease;position:relative;}'
+                  + '#mapperCloudProgress .cp-fill.wait::after{content:"";position:absolute;inset:0;border-radius:99px;'
+                  + 'background:repeating-linear-gradient(-45deg,rgba(255,255,255,.22) 0 8px,transparent 8px 16px);'
+                  + 'background-size:22px 22px;animation:mapperCpStripe 1s linear infinite;}'
+                  + '@keyframes mapperCpStripe{to{background-position:22px 0}}'
+                  + '#mapperCloudProgress .cp-sub{display:flex;justify-content:space-between;margin-top:7px;font-size:12px;'
+                  + 'color:#6b7280;font-variant-numeric:tabular-nums;}'
+                  + '#mapperCloudProgress .cp-left.slow{color:#92400e;}'
+                  + '#mapperCloudProgress .cp-el{color:#9ca3af;}'
+                  + '#mapperCloudProgress .cp-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}'
+                  + '@media (prefers-reduced-motion: reduce){#mapperCloudProgress *{transition:none!important;animation:none!important;}}';
+                document.head.appendChild(st);
+            }
+            box = document.createElement('div');
+            box.id = 'mapperCloudProgress';
+            box.innerHTML = '<div class="cp-rot"><div class="cp-col"></div></div>'
+                + '<div class="cp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Building your files">'
+                + '<div class="cp-fill"></div></div>'
+                + '<div class="cp-sub"><span class="cp-left"></span><span class="cp-el"></span></div>'
+                + '<span class="cp-live" aria-live="polite"></span>';
+            (anchor.parentNode || document.body).insertBefore(box, anchor.nextSibling);
+            col = box.querySelector('.cp-col'); fill = box.querySelector('.cp-fill');
+            track = box.querySelector('.cp-track'); leftEl = box.querySelector('.cp-left');
+            elEl = box.querySelector('.cp-el'); live = box.querySelector('.cp-live');
+            drawRows();
+            return true;
+        }
+
+        // The rows, redrawn when the plan changes - a run with no maps loses
+        // that row, a fallback to the analytics flow gains its own - and put
+        // back where they were without rolling.
+        function drawRows() {
+            if (!col) return;
+            col.className = 'cp-col instant';
+            col.innerHTML = '<div class="cp-row"></div>' + plan.map(function (s, i) {
+                return '<div class="cp-row' + (i === plan.length - 1 ? ' final' : '') + '" data-stage="' + s.id + '">'
+                     + '<span class="cp-ic"></span><span class="cp-nm"></span><span class="cp-det"></span></div>';
+            }).join('');
+            var rows = col.querySelectorAll('.cp-row[data-stage]');
+            plan.forEach(function (s, i) { rows[i].querySelector('.cp-nm').textContent = s.label; });
+            paintRows(true);
+        }
+        function paintRows(instant) {
+            if (!col) return;
+            var rows = col.querySelectorAll('.cp-row[data-stage]');
+            for (var i = 0; i < rows.length; i++) {
+                rows[i].classList.toggle('done', i < shown);
+                rows[i].classList.toggle('now', i === shown);
+                rows[i].classList.toggle('next', i > shown);
+                rows[i].querySelector('.cp-det').textContent =
+                    (i === shown && plan[i].id === 'maps' && maps.donors !== null)
+                        ? maps.donors.toLocaleString('en-US') + ' donors' : '';
+            }
+            col.style.transform = 'translateY(' + (-Math.max(0, shown) * ROW) + 'px)';
+            if (instant) { void col.offsetHeight; col.className = 'cp-col'; }
+            if (shown >= 0 && live) live.textContent = plan[shown].label;
+        }
+
+        // Steps can arrive faster than they can be read, so each is held on
+        // screen for a moment. That delays only what is shown; the run goes
+        // on underneath at full speed.
+        function pump() {
+            if (!queue.length) { draining = false; return; }
+            draining = true;
+            var id = queue.shift(), i = idx(id);
+            if (i > shown) { shown = i; paintRows(false); }
+            if (shown >= plan.length - 1) { queue = []; draining = false; tick(); stop(); return; }
+            setTimeout(pump, MIN_DWELL);
+        }
+        function stop() { if (timer) { clearInterval(timer); timer = null; } }
+        function advance(id) {
+            var i = idx(id);
+            if (i < 0 || i <= cur) return;
+            cur = i;
+            if (plan[i].id === 'maps') plan[i].startedAt = Date.now();
+            if (!ensure()) return;
+            queue.push(id);
+            if (!draining) pump();
+            tick();
+            if (!timer) timer = setInterval(tick, 500);
+        }
+        function dropStage(id) {
+            var i = idx(id);
+            if (i < 0 || i <= cur) return;
+            plan.splice(i, 1);
+            drawRows();
+        }
+
+        function fmtClock(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60); }
+        function fmtLeft(s) {
+            if (s <= 10) return 'a few seconds left';
+            if (s < 60) return 'about ' + Math.ceil(s / 10) * 10 + ' seconds left';
+            var m = Math.round(s / 60);
+            return 'about ' + m + ' minute' + (m === 1 ? '' : 's') + ' left';
+        }
+
+        // The bar and the time left, from the estimates. The bar only ever
+        // moves forward: a better estimate arriving mid-run changes how fast
+        // it goes, never where it is.
+        function tick() {
+            if (!box || cur < 0) return;
+            var now = Date.now(), last = plan.length - 1;
+            var total = 0, before = 0;
+            for (var i = 0; i < last; i++) { total += estOf(plan[i]); if (i < cur) before += estOf(plan[i]); }
+            var s = plan[cur], frac = 0, left = 0, slow = false, waiting = false, known = true;
+            if (shown >= last) {
+                pct = 100;
+            } else {
+                var est = estOf(s);
+                if (s.id === 'maps') {
+                    // Timed from when the donors were sent, which overlaps the
+                    // template fetch, not from when the row came up.
+                    var el = (now - (maps.sentAt || s.startedAt || now)) / 1000;
+                    frac = Math.min(0.95, 1 - Math.exp(-el / (0.55 * est)));
+                    left = est - el;
+                    slow = left <= 0;
+                    waiting = true;
+                } else {
+                    frac = 0.4;
+                    left = est * (1 - frac);
+                }
+                for (var j = cur + 1; j < last; j++) left += estOf(plan[j]);
+                // Until the donors are counted the maps estimate is a guess
+                // about a client of no particular size; say nothing rather
+                // than a number that changes a moment later.
+                if (idx('maps') > cur && maps.donors === null) known = false;
+                pct = Math.max(pct, Math.min(99, total ? 100 * (before + frac * est) / total : 0));
+            }
+            fill.style.width = pct.toFixed(1) + '%';
+            fill.classList.toggle('wait', waiting);
+            track.setAttribute('aria-valuenow', String(Math.round(pct)));
+            leftEl.className = 'cp-left' + (slow ? ' slow' : '');
+            leftEl.textContent = shown >= last ? ''
+                : slow ? 'Taking longer than usual \u2013 still working'
+                : !known ? 'Working out the time left'
+                : fmtLeft(left);
+            elEl.textContent = fmtClock((now - t0) / 1000);
+        }
+
+        return {
+            // From MapperStatus: its own lines, as a cloud run sets them.
+            line: function (text) {
+                if (IGNORE[text]) return;
+                if (FROM_LINE[text]) { advance(FROM_LINE[text]); return; }
+                // Anything else is a turn the plan did not expect - the
+                // fallback to the analytics flow after a failed build - so it
+                // takes the rest of the reel.
+                plan = plan.slice(0, cur + 1).concat([{ id: 'x' + plan.length, label: RENAME[text] || text, est: 3 },
+                                                      { id: 'done', label: 'Submitted', est: 0 }]);
+                drawRows();
+                advance(plan[cur + 1].id);
+            },
+            // From the pipeline's own steps.
+            stage: function (info) {
+                var st = info && info.stage;
+                if (!st) return;
+                if (st === 'maps-sent') {
+                    maps.sentAt = Date.now(); maps.donors = info.addresses || 0; maps.est = null;
+                } else if (st === 'template') {
+                    // The donors are sent before the template is fetched, so a
+                    // run that has not sent them by now is not making maps.
+                    if (maps.sentAt === null) dropStage('maps');
+                    advance('template');
+                } else if (st === 'template-done') {
+                    if (maps.sentAt !== null && !maps.back) advance('maps');
+                } else if (st === 'maps-back') {
+                    maps.back = true;
+                    var took = (Date.now() - maps.sentAt) / 1000, guess = estOf({ id: 'maps' });
+                    try {
+                        var t = readTimings();
+                        t.push({ n: maps.donors, s: Math.round(took) });
+                        localStorage.setItem(STORE, JSON.stringify(t.slice(-12)));
+                    } catch (e) {}
+                    MapperDiag.step('Donor maps timing', Math.round(took) + ' s for ' + maps.donors
+                        + ' donors - the estimate was ' + Math.round(guess) + ' s');
+                } else if (st === 'maps-none') {
+                    dropStage('maps');
+                } else {
+                    advance(st);
+                }
+            },
+            // The last row joins the queue like any other, so a quick run
+            // still shows the steps before it rather than jumping to the end.
+            done: function (text) {
+                if (!ensure()) return;
+                var last = plan.length - 1;
+                if (text) {
+                    plan[last].label = text;
+                    col.querySelectorAll('.cp-row[data-stage]')[last].querySelector('.cp-nm').textContent = text;
+                }
+                if (cur >= last) return;
+                cur = last;
+                tick();
+                queue.push(plan[last].id);
+                if (!draining) pump();
+            },
+            hide: function () {
+                stop();
+                if (box) { box.parentNode && box.parentNode.removeChild(box); box = null; col = null; }
+                reset();
+            }
+        };
+    })();
+
     // What the person submitting sees while they wait. Deliberately separate from
     // MapperDiag: that one records timings and sizes for support and stays hidden
     // unless something goes wrong, which leaves a spinner and no explanation on a
@@ -785,12 +1099,21 @@
             write(queue.shift(), true);
             setTimeout(pump, MIN_DWELL);
         }
+        // A cloud run shows CloudProgress instead. The calls below are the
+        // same on both paths, so the submission code does not need to know.
+        if (CloudProgress) return {
+            set:   function(text) { CloudProgress.line(text); },
+            done:  function(text) { CloudProgress.done(text); },
+            hide:  function() { CloudProgress.hide(); },
+            stage: function(info) { CloudProgress.stage(info); }
+        };
         return {
             set:  function(text) { queue.push(text); if (!draining) pump(); },
             // The final state jumps the queue: it is followed by a redirect, and
             // anything still waiting to be shown would be cut off by it anyway.
             done: function(text) { queue = []; draining = false; write(text, false); },
-            hide: function() { queue = []; draining = false; if (box) box.style.display = 'none'; }
+            hide: function() { queue = []; draining = false; if (box) box.style.display = 'none'; },
+            stage: function() {}
         };
     })();
 
@@ -4103,7 +4426,10 @@
                         ? categories.slice() : null,
                     logo: logo,
                     maps: mapsCfg
-                }, function (what) { MapperDiag.step('Pilot build', what); });
+                }, function (what, info) {
+                    MapperDiag.step('Pilot build', what);
+                    MapperStatus.stage(info);
+                });
             });
         }).then(function (out) {
             // Handed over on the page rather than pushed at the browser.
