@@ -235,6 +235,12 @@ rename(5, 'Google Shape;241;p5', '$0.79 Million by source of contributions', 'Cl
     renameChart(5, 'Google Shape;237;p5', 'GivingbyConstituentcy');
 })();
 
+// ---------------------------------------------------------------- slide 6
+// The national landscape's heading carries a year: written by the fill, so a
+// calendar-year client reads 2025 here as everywhere else.
+console.log('\nslide 6 - national landscape');
+rename(6, 'Google Shape;252;p6', 'FY25 National Landscape', 'Landscape Title');
+
 // ------------------------------------------------------------ slides 7, 8
 // The two constituency stacks. The totals and changes above the bars carry
 // across from Alford's slides 8 and 9 by position - all but one, which the

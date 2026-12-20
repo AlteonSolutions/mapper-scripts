@@ -325,7 +325,8 @@ const LY = Math.min(END, (new Date(Date.UTC(2026, 11, 19)).getUTCMonth() >= fySt
 const money = x => '$' + Math.round(x).toLocaleString('en-US');
 const pct0 = x => Math.round(x * 100) + '%';
 const pct1 = x => { const s = (Math.round(x * 1000) / 10).toFixed(1); return (x >= 0 ? '+' : '') + s + '%'; };
-const fy2 = y => 'FY' + String(y).slice(-2);
+// a calendar-year client (fiscal year from January) reads 2025, any other FY25
+const fy2 = y => fyStart === 0 ? String(y) : 'FY' + String(y).slice(-2);
 const median = a => { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
 
 let pass = 0, fail = 0;
@@ -463,7 +464,11 @@ check('median gift', text(D, '!!StatVal2'), money(median(base.map(([, v]) => v))
 
 console.log('\nslide 22 - retention by gift level, newest year first');
 const rbl = chartSeries(D, 'RetentionByAmount');
-check('series order', Object.keys(rbl), [fy2(LY), fy2(LY - 1), fy2(LY - 2)]);
+// read in document order: an object's keys put "2023"-style names in
+// numeric order whatever order the chart holds them in
+check('series order', (D.xml(D.chartPartFor(partWith(D, 'RetentionByAmount'), 'RetentionByAmount'))
+    .match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1]),
+    [fy2(LY), fy2(LY - 1), fy2(LY - 2)]);
 (function () {
     const band = (v, lo, hi) => v >= lo && (hi === null || v <= hi);
     const B = [[500, 999.99], [1000, 4999.99], [5000, 9999.99], [10000, 24999.99], [25000, 99999.99], [100000, null]];
@@ -524,6 +529,24 @@ evNames.forEach((name, i) => {
 });
 check('an event slide for each event and no more',
     D.slideParts().filter(p => /S\d\d_EventName/.test(D.shapeNames(p).join('|'))).length, evNames.length);
+
+console.log('\nyear labels, %s', fyStart === 0 ? 'calendar years' : 'fiscal years');
+(function () {
+    const parts = Object.keys(D.files).filter(p => /^ppt\/(slides\/slide|charts\/chart)\d+\.xml$/.test(p));
+    const found = [];
+    parts.forEach(p => {
+        const x = D.xml(p) || '';
+        const texts = (x.match(/<(a:t|c:v)>[^<]*<\/\1>/g) || []).map(t => t.replace(/<[^>]+>/g, ''));
+        texts.forEach(t => {
+            if (fyStart === 0 ? /\bFY ?\d{2}\b/.test(t) : false) found.push(p.split('/').pop() + ': ' + t);
+        });
+    });
+    if (fyStart === 0) check('no FY label anywhere in the deck', found.slice(0, 8), []);
+    // the spotlight chart's years read like every other chart's
+    const sp = chartSeries(D, 'S21_Chart');
+    const cats = sp ? Object.values(Object.values(sp)[0].cats) : null;
+    if (sp) check('spotlight years labelled like the rest', cats && cats.every(c => (fyStart === 0 ? /^\d{4}$/ : /^FY\d{2}$/).test(c)), true);
+})();
 
 console.log('\npictures');
 check(HAS_LOGO ? 'the logo is swapped in, label kept' : 'no logo, and no label over a blank',

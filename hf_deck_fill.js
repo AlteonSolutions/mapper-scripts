@@ -45,6 +45,7 @@
         about:            3,
         takeaways:        4,
         landscape:        5,
+        nationalLandscape: 6,
         constituencyIndFF:   7,
         constituencyInst:    8,
         constituencyTable:   9,
@@ -143,7 +144,35 @@
         s = (dot < 0 ? group(s) : group(s.slice(0, dot)) + s.slice(dot));
         return (r < 0 ? '-' : '') + s + '%';
     }
-    function fy(y) { return 'FY' + String(y).slice(-2); }
+    // A year's label. A client whose fiscal year starts in January keeps its
+    // books by the calendar year, so the deck says 2025 rather than FY25
+    // (Mary, December 2026); every other client reads FY25. fill() sets the
+    // mode from the client's values before it writes anything.
+    var FULL_YEARS = false;
+    function fy(y) { return FULL_YEARS ? String(y) : 'FY' + String(y).slice(-2); }
+
+    // The shared compute labels its years FY25 whatever the client. For a
+    // calendar-year client every such label in the values becomes the full
+    // year, the century taken from the run's last year. A copy: the caller's
+    // values are not touched.
+    function calendarYears(values) {
+        var end = num(values.EndYear) || new Date().getFullYear();
+        var century = end - end % 100;
+        function full(yy) { var y = century + yy; return y > end + 1 ? y - 100 : y; }
+        return (function walk(o) {
+            if (typeof o === 'string') {
+                var m = /^FY(\d{2})$/.exec(o);
+                return m ? String(full(+m[1])) : o;
+            }
+            if (Array.isArray(o)) return o.map(walk);
+            if (o && typeof o === 'object' && !(o instanceof Date)) {
+                var out = {};
+                for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = walk(o[k]);
+                return out;
+            }
+            return o;
+        })(values);
+    }
 
     // How many years of a window of `len` ending at EndYear fall before the
     // client's first year. Those years have no data at all, so HF's charts
@@ -252,6 +281,9 @@
         op(S.landscape, 'Title', function (v) {
             return fy(v.LastFY) + ' Giving Compared to ' + fy(v.LandscapeFY || v.LastFY) + ' National Landscape';
         });
+        op(S.nationalLandscape, 'Landscape Title', function (v) {
+            return fy(v.LandscapeFY || v.LastFY) + ' National Landscape';
+        });
         op(S.landscape, 'Client Name', function (v) { return v.ClientName; });
         op(S.landscape, 'Client Total Giving', function (v) {
             return money2((num(v.LYTotalRaised) || 0) / 1000000) + ' Million by source of contributions';
@@ -268,6 +300,7 @@
 
         // Retention, overall and by constituent type
         op(S.retention, 'FYBox', function (v) { return fy(v.LastFY); });
+        op(S.analysisOfDonors, 'SWS13_AverageGiftsHeader', function (v) { return fy(v.LastFY) + ' Average Gift'; });
         [['Individual', 'Individuals', 'IndividualsChange'],
          ['FamilyFoundation', 'FamilyFoundations', 'FamilyFoundationChange'],
          ['Foundation', 'Foundations', 'FoundationsChange'],
@@ -439,7 +472,8 @@
             var b = c.slide21, from = firstFilled(b.series[0].values);
             if (from < 0) return;
             chart(S.spotlights, 'S21_Chart', {
-                categories: b.categories.slice(from),
+                // the compute gives plain years; HF labels them like the rest
+                categories: b.categories.slice(from).map(function (y) { return typeof y === 'number' ? fy(y) : y; }),
                 series: b.series.map(function (s) { return { values: s.values.slice(from) }; }),
                 fitLabels: true,
                 hideZeroLabels: true
@@ -958,6 +992,12 @@
     //            images: false to skip every image }
     function fill(deck, values, opts) {
         opts = opts || {};
+        FULL_YEARS = num(values.FYStartMonthNumber) === 1;
+        if (FULL_YEARS) values = calendarYears(values);
+        try { return fillWith(deck, values, opts); }
+        finally { FULL_YEARS = false; }
+    }
+    function fillWith(deck, values, opts) {
         var parts = deck.slideParts();
         var log = { text: 0, skipped: 0, charts: 0, images: 0, missing: [] };
         function partFor(n) { return parts[n - 1] || null; }
