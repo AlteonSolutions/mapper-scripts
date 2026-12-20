@@ -19,7 +19,10 @@ branches cut from the same commit compute the same number, and two builds
 sharing a serial means a browser keeps the older template and nothing reports
 it. `tools/stamp_version.js` refuses to stamp a branch that does not contain
 `origin/main`; **stamp last, immediately before merging**, and if main has
-moved since, rebase and stamp again.
+moved since, rebase and stamp again. Rebasing without stamping again is the
+easy mistake — there is no prompt for it — so CI runs `tools/check_stamp.js`,
+which fails a pull request that changes a served file without moving the
+serial past main's.
 
 **Shared files.** `mapper.js`, `alford_pipeline.js` and
 `test/alford/pilotgating.js` are touched by every brand's work. Rebase onto

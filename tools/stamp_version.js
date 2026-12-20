@@ -40,12 +40,9 @@ const { execSync } = require('child_process');
 const file = path.join(__dirname, '..', 'mapper.js');
 let src = fs.readFileSync(file, 'utf8');
 
-// Everything the page fetches at run time. analytics_compute.js is in the list
-// because mapper.js carries a copy of it inline.
-const SERVED = ['mapper.js', 'analytics_compute.js', 'alford_pipeline.js',
-                'alford_ppt_compute.js', 'alford_deck.js', 'alford_deck_fill.js', 'hf_deck_fill.js',
-                'alford_workbooks.js', 'alford_modeling.js', 'alford_maps.js',
-                'templates/'];
+// Everything the page fetches at run time, kept beside the check that the
+// stamp is not stale so the two cannot disagree about what counts.
+const SERVED = require('./served_files');
 
 // Refuse to stamp a branch that does not already contain origin/main, because
 // the serial it would compute has probably been used. Set STAMP_ANYWAY=1 to

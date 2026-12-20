@@ -39,6 +39,12 @@ jobs:
       - name: Install
         run: npm install --no-audit --no-fund
 
+      # Before the suite, because it is the cheap one and it fails for a
+      # reason the suite cannot see: a branch rebased after it was stamped
+      # carries a serial the branch that overtook it has already used.
+      - name: Build serial
+        run: node tools/check_stamp.js
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
