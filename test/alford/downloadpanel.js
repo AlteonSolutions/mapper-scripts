@@ -285,6 +285,8 @@ async function run() {
     check('three files are listed', names.length, 3);
     check('named for the client', names[0], 'Panel Test Analytics.pptx');
     check('nothing downloaded on its own', await page.evaluate(() => window.__dl), 0);
+    // Hey Fundraiser!'s walkthrough videos are HF's alone
+    check('no walkthrough videos on Alford\'s panel', await page.$$eval('#mapperFiles .mf-videos', e => e.length), 0);
     // A pilot run no longer posts to the analytics flow: it has already built
     // a deck, and that flow's job is to build one. What it still does is
     // archive - the upload, the deliverables, and the processed data file.

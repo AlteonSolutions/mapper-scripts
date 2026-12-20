@@ -307,6 +307,16 @@
     // that brand by brand, flag and no flag.
     var CLOUD_DECK = (isAlford || isHF) && _urlParams.get('clouddeck') === '1';
 
+    // Mary's two walkthrough videos, listed under the files in Hey
+    // Fundraiser!'s download panel. The one place the links live: change a
+    // url here to swap it, and leave one blank ('') to drop its line. Both
+    // are placeholders until Mary sends the real ones. HF only - no other
+    // brand's panel shows them.
+    var HF_VIDEOS = [
+        { label: 'How to read your analytics', url: 'https://example.com/heyfundraiser/how-to-read-your-analytics' },
+        { label: 'How to read your money map', url: 'https://example.com/heyfundraiser/how-to-read-your-money-map' }
+    ];
+
     // Where the donor maps come from. There is deliberately no default: the
     // request carries donor names and home addresses, so a run only posts them
     // somewhere it has been told to, and a run told nothing builds the deck with
@@ -3887,7 +3897,8 @@
             + '<div class="mf-all"><button type="button" class="mf-btn mf-btn-all" data-file="all">'
             + 'Download all ' + out.files.length + ' files (.zip)</button></div>'
             + '<div class="mf-note">These are built in your browser and are only here until you '
-            + 'leave this page. Save them before you close it.</div>';
+            + 'leave this page. Save them before you close it.</div>'
+            + videoLinks();
         card.appendChild(wrap);
 
         wrap.addEventListener('click', function (e) {
@@ -3905,6 +3916,19 @@
             (document.head || document.documentElement).appendChild(st);
         }
         setTimeout(function () { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+    }
+
+    // HF's walkthrough videos, under the files. A video with no url is left
+    // out; with neither, the section is not drawn at all.
+    function videoLinks() {
+        if (!isHF) return '';
+        var live = HF_VIDEOS.filter(function (v) { return v && v.url && String(v.url).trim(); });
+        if (!live.length) return '';
+        return '<div class="mf-videos"><div class="mf-head">Videos from Mary</div>'
+            + live.map(function (v) {
+                return '<div class="mf-video"><a href="' + escapeHtml(String(v.url).trim())
+                     + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(v.label) + '</a></div>';
+            }).join('') + '</div>';
     }
 
     function sizeOf(bytes) {
@@ -3968,6 +3992,9 @@
             '#mapperFiles .mf-btn-all{padding:12px 32px;font-size:14px;}',
             '#mapperFiles .mf-note{margin-top:14px;font-size:12px;color:#6b7280;text-align:center;',
             '  line-height:1.5;}',
+            '#mapperFiles .mf-videos{margin-top:22px;border-top:1px solid #e6e8eb;padding-top:16px;}',
+            '#mapperFiles .mf-video{padding:6px 0;font-size:14px;}',
+            '#mapperFiles .mf-video a{color:' + themeColor + ';font-weight:600;text-decoration:underline;}',
             '@media(max-width:520px){#mapperFiles .mf-row{flex-direction:column;align-items:stretch;gap:8px;}',
             '  #mapperFiles .mf-btn{width:100%;}}',
         ].join('\n');

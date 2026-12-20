@@ -25,9 +25,19 @@ On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
 - **"Donor Lifetime Value" was relabelled "Median Donor Lifetime Value"** on
   the takeaways slide, because the figure is a median. A design decision made
   in code; confirm with HF's designer.
-- **Donor Spotlight shows up to ten years labelled 2017, 2018...** where the
-  design shows five labelled FY21-FY25. That is the shared compute's behaviour
-  (it matches the macro) and Alford's deck does the same.
+- **Donor Spotlight shows up to ten years** where the design shows five. That
+  is the shared compute's behaviour (it matches the macro). HF now labels them
+  FY17-style like its other charts (plain years for a January client);
+  Alford's still reads 2017, 2018...
+- **Mary's three changes (20 Dec), done:** a short-history client's charts and
+  table start at its first year, with no blank years in front (the journey
+  still shows from two years, as Duke decided); a January fiscal year reads
+  2025 instead of FY25 everywhere; and the download panel lists her two
+  walkthrough videos. **The video URLs are placeholders** on example.com:
+  swap them in `HF_VIDEOS` in `mapper.js` when Mary sends the real ones, or
+  blank one to drop its line. Mary asked for them in "the email that sends
+  each client's deck"; there is no such email in this code, so they went in
+  the panel instead, as Duke chose.
 
 ## Found in the mapper, every brand, not fixed
 
@@ -50,6 +60,11 @@ in `hf_deck_fill.js`.
 
 - **Two journey years can both claim "the most of any year"** for lapsed
   donors coming back, when they tie.
+- **A stale sample change under a constituency bar.** When the year before
+  raised nothing (a client with less than five years), the change box keeps
+  the template's sample figure (such as "-14.3%") instead of going blank,
+  and the first bars sit over a blank year with a "$0" total. Seen on a
+  four-year client in HF before the fix there.
 - **Gift-level legends.** The first gift-level slide's legend reads "2023,
   2024, 2025" where the design says "FY23". The other two are never written:
   the fill expects to copy the first slide's legend across, but the 2.0

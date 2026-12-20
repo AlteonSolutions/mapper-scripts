@@ -183,6 +183,12 @@ async function run(port) {
             page.locator('#mapperFiles .mf-row').nth(i).locator('.mf-btn').click()]);
         await dl.saveAs(path.join(OUT, names[i]));
     }
+    // Mary's two videos sit under the files, each a link out in a new tab
+    const videos = await page.$$eval('#mapperFiles .mf-video a', e => e.map(a =>
+        [a.textContent, /^https:\/\//.test(a.getAttribute('href')), a.target]));
+    check('the two walkthrough videos are linked', videos,
+        [['How to read your analytics', true, '_blank'], ['How to read your money map', true, '_blank']]);
+    await page.locator('#mapperFiles').screenshot({ path: path.join(OUT, 'panel.png') });
     check('nothing went to the analytics flow', await page.evaluate(() => window.__submitted), null);
     const dataFile = await page.evaluate(() => {
         const f = window.__archived.filter(a => / Data File\.xlsx$/.test(a.name) && !/ - /.test(a.name));
