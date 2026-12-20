@@ -36,6 +36,7 @@ for `xlsx`.
 | `browsertest.js` | drives `test-alford-pipeline.html` in a real browser and writes out what it produced |
 | `seconddeck.js` | diffs a second client's deck against its original, skipping the four map slides |
 | `hfdeck.js` | builds the Hey Fundraiser! deck from a seeded synthetic client, or a real upload given as an argument, derives its figures a second time from the raw rows and reads them back out of the finished slides and charts; builds it again without logo, board size, expenses or maps to check what comes off. Needs no client files |
+| `hfbrowser.js` | runs the synthetic HF upload in `fixtures/` through the real mapper in a browser - every mapping card answered where a person clicks, the form with board size, expenses and a logo - then checks the mapper's Data File kept every event row, every file handed over is sound, and `hfdeck.js --deck` finds nothing wrong with the deck. Needs no client files |
 | `shapenames.js` | checks every brand's template carries each shape its fill map writes, exactly once; `node shapenames.js hf` for one brand |
 | `pilotgating.js` | drives the mapper brand by brand, flag and no flag, and checks that only a brand on the pilot sees any of it - and that the deck a pilot brand is handed is built on its own template |
 | `modelingtest.js` | builds the Interactive Modeling workbook and checks its sheets, Setup values, table and surviving names against the delivered one |

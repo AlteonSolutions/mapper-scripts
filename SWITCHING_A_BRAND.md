@@ -129,6 +129,11 @@ Steps 1 to 6 done, 20 Dec, on `claude/hf-deck`; waiting on step 7.
   argument), derives the figures again from the raw rows, and reads them back
   out of the finished slide and chart XML. It builds twice, once without the
   optional inputs, so the arms that take things off the deck are checked too.
+- With no real client file yet, the client is a synthetic upload in
+  `test/alford/fixtures/`. `test/alford/hfbrowser.js` runs it through the real
+  mapper in a browser and hands the deck it gets back to `hfdeck.js --deck`.
+  That found what the Node build alone could not: on the pilot's event grid,
+  the word "Sponsorship" in the middle of each button swallowed the click.
 - `tools/build_hf_deck.js` names the shapes in the designed Google Slides
   export. Most names are carried from Alford 2.0 by exact geometry - the HF
   slides are Alford's re-skinned - and the rest renamed against their text.
@@ -179,6 +184,10 @@ Collected from the Alford run, because all of these cost a round trip:
 - **Google Slides exports icons beside their group, not in it.** Remove or
   move the group and the white glyph stays behind, invisible on white or
   sitting on the wrong circle. Name the glyph and take it with its group.
+- **The Node build is not the page.** It shapes the mapper's rows itself, so
+  it cannot see the mapper shaping them differently - or a step a person
+  cannot get through. Drive the page with the same upload and check the deck
+  it hands back (`hfbrowser.js`), clicking where a person clicks.
 - **`String.replace` reads `$` in the replacement.** Chart XML is full of
   `"$"#,##0`; pass a function as the replacement, never a string built from
   file content.

@@ -2067,10 +2067,18 @@
                     e.target.style.background = 'white'; e.target.style.color = themeColor; e.target.style.borderColor = themeColor;
                 }
                 updateManagerCount();
-            } else if (e.target.classList.contains('category-btn')) {
-                var appeal = e.target.getAttribute('data-appeal');
-                var cat = e.target.getAttribute('data-category');
-                var type = e.target.getAttribute('data-mapping-type');
+            } else if (e.target.closest && e.target.closest('.category-btn')) {
+                // The button, not whatever inside it was clicked. The pilot's
+                // event grid labels each button with its kind in a span of its
+                // own - "Gift", "Sponsorship" - and that word sits in the middle
+                // of the button, exactly where a person clicks. Reading the
+                // span's attributes found none, so the click did nothing and
+                // the appeal stayed unmapped. A button with no span inside
+                // resolves to itself, so every other step is unchanged.
+                var btnEl = e.target.closest('.category-btn');
+                var appeal = btnEl.getAttribute('data-appeal');
+                var cat = btnEl.getAttribute('data-category');
+                var type = btnEl.getAttribute('data-mapping-type');
                 if (type === 'event') selectCategory(appeal, cat);
                 else if (type === 'spotlight') selectSpotlight(appeal, cat);
                 else if (type === 'appealcategory') selectAppealCategory(appeal, cat);

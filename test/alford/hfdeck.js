@@ -12,6 +12,21 @@
  *                           as the mapper's event step does; repeatable
  *   --spotlight "<appeal>=<name>"                   likewise for spotlights
  *   --out <dir>             where to write the decks (default a temp folder)
+ *   --deck <file.pptx>      check this deck instead of building one - the deck
+ *                           a pilot run handed over for the same upload, say.
+ *                           Give the same --board/--expenses/--event options
+ *                           the run had, and --no-logo / --no-maps if it had
+ *                           none. The second, sparse build is skipped.
+ *   --write-upload <file>   write the synthetic client out as an upload - the
+ *                           workbook a client sends - and stop. It can then be
+ *                           checked through the file path, or run through the
+ *                           mapper by hand. Its appeals map as:
+ *                             Gala Tickets=Annual Gala:Gift
+ *                             Gala Sponsorship=Annual Gala:Sponsorship
+ *                             Golf Registration=Golf Tournament:Gift
+ *                             Golf Sponsorship=Golf Tournament:Sponsorship
+ *                             Season Tickets=Season Ticket Holders
+ *                             Single Tickets=Tickets
  *
  * The HF deck is new, so there is nothing to diff it against - and making a
  * known-good copy by hand would only encode somebody's arithmetic as truth.
@@ -62,6 +77,8 @@ const FY_MONTH = opt('fy', 'July');
 const THRESHOLD = Number(opt('threshold', 10000));
 const BOARD = Number(opt('board', 18));
 const EXPENSES = opt('expenses', UPLOAD ? null : '250000');
+const DECK = opt('deck', null);
+const HAS_LOGO = args.indexOf('--no-logo') < 0, HAS_MAPS = args.indexOf('--no-maps') < 0;
 const OUT = opt('out', fs.mkdtempSync(path.join(os.tmpdir(), 'hfdeck-')));
 fs.mkdirSync(OUT, { recursive: true });
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -153,9 +170,23 @@ function fromFile(file) {
     return {
         gift: g.rows.map(r => G.map(i => (i < 0 ? '' : r[i]))),
         cons: c.rows.map(r => Cn.map(i => (i < 0 ? '' : r[i]))),
-        name: path.basename(file).replace(/\.[^.]+$/, ''),
+        // "<Client> - Development Data File.xlsx" is how uploads are named
+        name: path.basename(file).replace(/\.[^.]+$/, '').replace(/\s+-\s+.*Data File$/i, ''),
         events: parse(many('event')), spotlights: parse(many('spotlight'))
     };
+}
+
+if (opt('write-upload')) {
+    const c = synthetic(), file = opt('write-upload');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Constituent ID', 'Gift Date', 'Gift Amount',
+        'Gift Appeal', 'Gift Type']].concat(c.gift)), 'Gift Data');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Constituent ID', 'Constituent Name',
+        'Constituent Type', 'First Gift Date', 'Lifetime Giving', 'Relationship Manager', 'Board Member?',
+        'Street Address', 'City', 'State', 'Zip Code', 'Deceased?']].concat(c.cons)), 'Constituent Data');
+    XLSX.writeFile(wb, file, { compression: true });
+    console.log('wrote %s: %d gifts, %d constituents', file, c.gift.length, c.cons.length);
+    process.exit(0);
 }
 
 const client = UPLOAD ? fromFile(UPLOAD) : synthetic();
@@ -177,7 +208,10 @@ const consRows = client.cons.filter(r => ids.has(String(r[0]).trim()))
     .map(r => [r[0], r[1], r[2], r[3], r[6], r[7], r[8], r[9], r[10], r[11], r[4], r[5]]);
 
 const result = computeAnalytics(giftRows, consRows, {
-    fyStartMonth: FY_MONTH, threshold: THRESHOLD, today: new Date(Date.UTC(2026, 11, 19))
+    fyStartMonth: FY_MONTH, threshold: THRESHOLD, today: new Date(Date.UTC(2026, 11, 19)),
+    // as mapper.js asks for on a pilot run; without it Lifetime Giving and
+    // Relationship Manager never reach the deck's compute
+    includeLifetimeAndManager: true
 });
 
 function build(full) {
@@ -296,11 +330,17 @@ function check(what, got, want) {
 }
 
 // ---- full build ----------------------------------------------------------
-console.log('\nbuilding with every pilot input');
-const F = build(true);
-const D = F.deck;
-check('nothing the fill wrote went nowhere', F.log.missing, []);
-console.log('  (written to %s)', F.file);
+let D;
+if (DECK) {
+    console.log('\nchecking %s', DECK);
+    D = new Deck(new Uint8Array(fs.readFileSync(DECK)));
+} else {
+    console.log('\nbuilding with every pilot input');
+    const F = build(true);
+    D = F.deck;
+    check('nothing the fill wrote went nowhere', F.log.missing, []);
+    console.log('  (written to %s)', F.file);
+}
 
 console.log('\nslide 4 - takeaways, %s', fy2(LY));
 const ly = donorsIn(LY), prev = donorsIn(LY - 1);
@@ -310,6 +350,17 @@ check('Unique Donors', text(D, 'Unique Donors'), ly.length.toLocaleString('en-US
 check('Total Raised', text(D, 'Total Raised'), money(lyTotal));
 check('Retention Rate', text(D, 'Retention Rate', 'Takeaways Title'),
     pct0(prev.filter(([id]) => lySet.has(id)).length / prev.length));
+(function () {
+    // the client's own lifetime figure where they gave one, the gifts in the
+    // file where they did not; the median of everyone's above zero
+    const inFile = {};
+    gifts.forEach(g => { inFile[g.id] = (inFile[g.id] || 0) + g.amt; });
+    const v = client.cons.filter(r => inFile[String(r[0]).trim()] !== undefined).map(r => {
+        const own = r[4] === '' || r[4] === null || r[4] === undefined ? null : Number(r[4]);
+        return own === null || isNaN(own) ? inFile[String(r[0]).trim()] : own;
+    }).filter(x => x > 0);
+    check('Median Donor Lifetime Value', text(D, 'BTT_MedianLifetimeValue'), money(median(v)));
+})();
 check('Gave $249 or less', text(D, 'Small Gift Percentage'),
     pct0(ly.filter(([, v]) => v < 250).length / ly.length));
 if (EXPENSES) {
@@ -451,9 +502,16 @@ check('an event slide for each event and no more',
     D.slideParts().filter(p => /S\d\d_EventName/.test(D.shapeNames(p).join('|'))).length, evNames.length);
 
 console.log('\npictures');
-check('the logo is swapped in, label kept', [!!partWith(D, 'ClientLogo'), !!partWith(D, 'ClientLogoLabel')], [true, true]);
-check('all four map slides kept', ['AllDonors', 'MajorDonors', 'RegionalDonors', 'LocalDonors']
-    .map(n => !!partWith(D, n)), [true, true, true, true]);
+check(HAS_LOGO ? 'the logo is swapped in, label kept' : 'no logo, and no label over a blank',
+    [!!partWith(D, 'ClientLogo'), !!partWith(D, 'ClientLogoLabel')], [HAS_LOGO, HAS_LOGO]);
+check(HAS_MAPS ? 'all four map slides kept' : 'no maps: the four map slides come out',
+    ['AllDonors', 'MajorDonors', 'RegionalDonors', 'LocalDonors'].map(n => !!partWith(D, n)),
+    [HAS_MAPS, HAS_MAPS, HAS_MAPS, HAS_MAPS]);
+
+if (DECK) {
+    console.log('\n%d checked, %d failing', pass + fail, fail);
+    process.exit(fail ? 1 : 0);
+}
 
 // ---- sparse build --------------------------------------------------------
 console.log('\nbuilding without the optional inputs - no logo, no board size, no expenses, no maps');

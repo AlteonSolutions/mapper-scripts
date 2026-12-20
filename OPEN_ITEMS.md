@@ -12,9 +12,12 @@ Last touched: 20 Dec 2026, Hey Fundraiser! deck on `claude/hf-deck`.
 On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
 `SWITCHING_A_BRAND.md` are done; it has only ever seen synthetic data.
 
-- **No real client file yet.** `test/alford/hfdeck.js` checks the deck against
-  a seeded synthetic client. Run it on a real HF upload before piloting:
-  `node test/alford/hfdeck.js <upload.xlsx> --event "<appeal>=<event>:Gift" ...`
+- **No real client file yet.** Until there is one, the client is synthetic:
+  `test/alford/fixtures/Synthetic Arts Center - Development Data File.xlsx`,
+  written by `hfdeck.js --write-upload`. `hfbrowser.js` runs it through the
+  real mapper and checks the deck handed back. When a real HF upload exists,
+  run `node test/alford/hfdeck.js <upload.xlsx> --event "<appeal>=<event>:Gift" ...`
+  on it, and the deck its pilot run produced with `--deck`.
 - **The modeling workbook is Alford's.** HF has no macro, so its profile builds
   the modeling file from Alford's, which names no brand but colours about a
   dozen cell styles Alford teal (006D63). Needs HF's own colours, or a
@@ -25,6 +28,20 @@ On `claude/hf-deck`, behind `?clouddeck=1`, not merged. Steps 1-6 of
 - **Donor Spotlight shows up to ten years labelled 2017, 2018...** where the
   design shows five labelled FY21-FY25. That is the shared compute's behaviour
   (it matches the macro) and Alford's deck does the same.
+
+## Found in the mapper, every brand, not fixed
+
+Shared code that production runs use, so noted rather than changed. Found
+driving the synthetic HF upload through the page, 20 Dec.
+
+- **A quick double-click on a mapping answer skips the next card.** Each click
+  schedules its own move to the next card, so two clicks inside half a second
+  move two cards and the one between is never answered - its appeal simply
+  maps to nothing, and the step still reports that everything was mapped.
+  Seen on the event step; the spotlight, constituent and gift-type steps are
+  written the same way.
+- **The step tracker leaves out Spotlight Mapping** for an Arts & Culture run,
+  although the step itself runs. Cosmetic.
 
 ## Found in Alford's fill while porting it, not fixed
 
