@@ -25,6 +25,17 @@
  *
  * Every rename asserts what it is about to touch - by the shape's own text
  * where that is unique, and otherwise by its side of the slide.
+ *
+ * The renames cannot run twice - they assert the designer's names, which the
+ * built template no longer has - so the script refuses its own output. A
+ * correction made after the template was built, while the designed deck is
+ * not to hand, goes in as a PATCH step: written so it holds on either deck,
+ * it runs in the full build like any other, and alone with
+ *
+ *   node tools/build_deck_2_0.js --patch <template.pptx> <out.pptx>
+ *
+ * on the committed template. The next full rebuild from the designed deck
+ * then makes the same correction, so nothing is lost by having patched.
  */
 'use strict';
 
@@ -32,10 +43,12 @@ const fs = require('fs');
 const path = require('path');
 const { Deck } = require(path.join(__dirname, '..', 'alford_deck'));
 
-const SRC = process.argv[2];
-const OUT = process.argv[3];
+const ARGS = process.argv.slice(2);
+const PATCH = ARGS.indexOf('--patch') >= 0;
+const [SRC, OUT] = ARGS.filter(a => a !== '--patch');
 if (!SRC || !OUT) {
-    console.error('usage: node tools/build_deck_2_0.js <designed.pptx> <out.pptx>');
+    console.error('usage: node tools/build_deck_2_0.js <designed.pptx> <out.pptx>\n'
+        + '       node tools/build_deck_2_0.js --patch <template.pptx> <out.pptx>');
     process.exit(2);
 }
 
@@ -125,6 +138,19 @@ function renameOnly(slide, name, newName) {
     if (all.length !== 1) return fail(`slide ${slide}: expected one "${name}", found ${all.length}`);
     if (!deck.renameShapeAt(p, name, 0, newName)) return fail(`slide ${slide}: rename ${name} failed`);
     did(`slide ${slide}: ${name} -> ${newName}`);
+}
+
+// Steps that hold on the designed deck and on the built template alike. See
+// the head of the file; each is defined with the rest of its kind below.
+const PATCH_STEPS = [estateFormats];
+if (PATCH) {
+    console.log('patch - only the steps that hold on a built template');
+    PATCH_STEPS.forEach(step => step());
+    console.log('\n%d edits, %d failures', edits, problems);
+    if (problems) { console.log('\nnot written - fix the failures above'); process.exit(1); }
+    fs.writeFileSync(OUT, Buffer.from(deck.save()));
+    console.log('\nwrote ' + OUT);
+    process.exit(0);
 }
 
 // ---------------------------------------------------------------- slide 4
@@ -392,6 +418,40 @@ console.log('\ncurrency formats');
     });
     did(`${fixed} two-decimal currency format${fixed === 1 ? '' : 's'} squared off on ${charts} chart${charts === 1 ? '' : 's'}`);
 })();
+
+// Estate on the constituency charts. Every other series there caches its
+// values as "$"#,##0; Estate's say General, and with no format of their own
+// the bar labels take that one - "409664" in a column of "$323,798". The fill
+// keeps whatever format the template caches, so it is corrected here.
+// A PATCH step: it holds on the built template too.
+estateFormats();
+function estateFormats() {
+    const MONEY = '"$"#,##0';
+    [[7, 'RevenuebyConstituency'], [8, 'RevenuebyConstituency']].forEach(function (pair) {
+        const cp = deck.chartPartFor(part(pair[0]), pair[1]);
+        if (!cp) return fail(`slide ${pair[0]}: ${pair[1]} has no chart`);
+        const xml = deck.xml(cp);
+        const sers = xml.match(/<c:ser>[\s\S]*?<\/c:ser>/g) || [];
+        const nameOf = s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1];
+        const fmtOf = s => (/<c:val>[\s\S]*?<c:formatCode>([^<]*)<\/c:formatCode>/.exec(s) || [])[1];
+        const estate = sers.filter(s => nameOf(s) === 'Estate');
+        if (estate.length !== 1) return fail(`slide ${pair[0]}: expected one Estate series, found ${estate.length}`);
+        // The rest must agree on the format Estate is being brought into line
+        // with; if the designer has changed theirs, so should this step.
+        const others = sers.filter(s => s !== estate[0]).map(fmtOf);
+        if (!others.length || others.some(f => f !== MONEY)) {
+            return fail(`slide ${pair[0]}: the other series are not all ${MONEY} (${JSON.stringify(others)})`);
+        }
+        const had = fmtOf(estate[0]);
+        if (had === MONEY) return did(`slide ${pair[0]}: Estate already ${MONEY}`);
+        if (had !== 'General') return fail(`slide ${pair[0]}: Estate's format is ${JSON.stringify(had)}, not General`);
+        // Only the value cache's format - the category cache keeps its own.
+        const fixedSer = estate[0].replace(/(<c:val>[\s\S]*?<c:formatCode>)General(<\/c:formatCode>)/,
+            (m, a, b) => a + MONEY + b);
+        deck.setXml(cp, xml.replace(estate[0], () => fixedSer));
+        did(`slide ${pair[0]}: Estate General -> ${MONEY}`);
+    });
+}
 
 // --------------------------------------------- slide 12 squared up
 // Average and Median Gift are a mirror pair with a column of type labels down
