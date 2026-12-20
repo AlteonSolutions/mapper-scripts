@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, Alford fill fixes on `claude/alford-fill-fixes`.
+Last touched: 20 Dec 2026, mapper click and tracker fixes on `claude/vibrant-galileo-6ixfzh`.
 
 ---
 
@@ -44,22 +44,17 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   column; Alford's pilot gets both, HF's pilot Lifetime Giving only, and HF
   no longer shows the Relationship Managers step. sector-selection.js picks
   the template from `clouddeck=1` on its own page; when the mapper runs in the
-  GHL form's iframe, that iframe's address does not carry the flag on, which
-  is worth checking before the pilot runs from a live brand page.
-
-## Found in the mapper, every brand, not fixed
-
-Shared code that production runs use, so noted rather than changed. Found
-driving the synthetic HF upload through the page, 20 Dec.
-
-- **A quick double-click on a mapping answer skips the next card.** Each click
-  schedules its own move to the next card, so two clicks inside half a second
-  move two cards and the one between is never answered - its appeal simply
-  maps to nothing, and the step still reports that everything was mapped.
-  Seen on the event step; the spotlight, constituent and gift-type steps are
-  written the same way.
-- **The step tracker leaves out Spotlight Mapping** for an Arts & Culture run,
-  although the step itself runs. Cosmetic.
+  GHL form's iframe, that iframe's address does not carry the flag on.
+  **Checked, 20 Dec: it does not, and that turns the whole pilot off.** On a
+  brand page with the form embedded, `selectIndustry()` in
+  `sector-selection.js` reloads the iframe with `industry`, `brand` and
+  `variant` but not `clouddeck`, and `mapper.js` reads `CLOUD_DECK` from the
+  iframe's own address. So the outer page offers the cloud template but the
+  run inside is an ordinary production run: no intake fields, no deck,
+  posted to the analytics webhook. Only the local test page, where the
+  mapper runs in the same document, gets the pilot today. Fix: pass
+  `&clouddeck=1` into the iframe's address when `cloudDeck` is true. Needs
+  doing before the pilot runs from a live brand page.
 
 ## Found in Alford's template, not fixed
 
