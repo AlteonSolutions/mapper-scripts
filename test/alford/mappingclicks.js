@@ -9,8 +9,11 @@
  *   - A quick double-click on a mapping answer skipped the next card. Each
  *     click scheduled its own move on, so two clicks inside the half-second
  *     delay moved two cards, and the appeal between was never shown and
- *     mapped to nothing. Every card here is answered with a double-click,
- *     and every appeal must still be put to the step and mapped.
+ *     mapped to nothing. Every card of the event, spotlight, constituent-type
+ *     and gift-type steps is answered with a double-click, and every one must
+ *     still be put to its step and mapped. (Pledge status and appeal category
+ *     carry the same guard but run only on SW's analysis types, which this
+ *     upload does not reach.)
  *
  *   - When the sector arrived after the upload, the spotlight step ran but
  *     the step tracker, built at upload, never listed it. The local test
@@ -29,7 +32,26 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..', '..');
 const { chromium } = require('playwright');
 
-const UPLOAD = path.join(__dirname, 'fixtures', 'Synthetic Arts Center - Development Data File.xlsx');
+const XLSX = require(path.join(ROOT, 'node_modules/xlsx'));
+const FIXTURE = path.join(__dirname, 'fixtures', 'Synthetic Arts Center - Development Data File.xlsx');
+
+// The fixture's constituent and gift types are all ones the mapper already
+// knows, so those two steps would never show a card. A copy with some of each
+// renamed the way client databases spell them gives each step several cards.
+const UPLOAD = (function () {
+    const wb = XLSX.readFile(FIXTURE, { cellDates: true });
+    const CONS = { 'Individual': 'Indiv', 'Family Foundation': 'Fam Fdn', 'Corporation': 'Corp', 'Organization': 'Org' };
+    const cons = XLSX.utils.sheet_to_json(wb.Sheets['Constituent Data'], { header: 1 });
+    cons.forEach((r, i) => { if (i && CONS[r[2]]) r[2] = CONS[r[2]]; });
+    const gift = XLSX.utils.sheet_to_json(wb.Sheets['Gift Data'], { header: 1 });
+    const GT = ['Check', 'Credit Card', 'Stock', 'Cash'];
+    gift.forEach((r, i) => { if (i) r[4] = GT[i % GT.length]; });
+    wb.Sheets['Constituent Data'] = XLSX.utils.aoa_to_sheet(cons);
+    wb.Sheets['Gift Data'] = XLSX.utils.aoa_to_sheet(gift);
+    const f = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'mappingclicks-')), 'Mapping Clicks - Development Data File.xlsx');
+    XLSX.writeFile(wb, f);
+    return f;
+})();
 const RUNS = [
     { name: 'Databasey, production', query: 'brand=databasey' },
     { name: 'Hey Fundraiser!, pilot', query: 'brand=hf&clouddeck=1' },
@@ -98,8 +120,8 @@ async function run(port, browser, r) {
     await page.waitForSelector('#fileInput', { state: 'attached' });
     await page.setInputFiles('#fileInput', UPLOAD);
     await page.waitForSelector('#categoryInput', { state: 'visible', timeout: 60000 });
-    check('the sector was not known at upload', await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent)),
-          ['Special Event Mapping']);
+    check('the sector was not known at upload: no spotlight step yet',
+          (await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent))).indexOf('Spotlight Mapping'), -1);
     await page.fill('#categoryInput', 'Annual Gala');
     await page.click('#addCategoryBtn');
     await page.click('#startMappingBtn');
@@ -119,6 +141,23 @@ async function run(port, browser, r) {
     const spots = await doubleClickThrough(page, 'spotlight', '#spotlightCompletionCard');
     check('every appeal was put to the spotlight step', spots.length, total);
     check('and every one was mapped', await page.textContent('#spotlightProgressText'), total + ' of ' + total + ' mapped');
+
+    // The constituent-type and gift-type steps carry the same guard, and every
+    // brand runs them, so they are double-clicked through as well.
+    await page.click('#startConstituentMappingBtn');
+    await page.waitForSelector('#constituentMappingSection', { state: 'visible' });
+    for (const [type, done, progress, what] of [
+        ['constituent', '#constituentCompletionCard', '#constituentProgressText', 'constituent type'],
+        ['gifttype', '#giftTypeCompletionCard', '#giftTypeProgressText', 'gift type']]) {
+        if (type === 'gifttype') {
+            await page.click('#startGiftTypeMappingBtn');
+            await page.waitForSelector('#giftTypeMappingSection', { state: 'visible' });
+        }
+        const shown = await doubleClickThrough(page, type, done);
+        const m = /(\d+) of (\d+)/.exec(await page.textContent(progress)) || [];
+        check('every ' + what + ' was put to the step', shown.length, +m[2]);
+        check('and every one was mapped', [+m[1], +m[2] >= 3], [+m[2], true]);
+    }
 
     check('no page errors', errors, []);
     await page.close();
