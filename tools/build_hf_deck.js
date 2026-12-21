@@ -603,6 +603,141 @@ console.log('\nnotes and comments');
     did(`${notes} notes pages and ${comments} comment threads detached`);
 })();
 
+// ------------------------------------------------------------ polish
+// Duke's review of the first built deck, 21 Dec 2026.
+
+// The colour tabs - the icon tabs on slide 3, the change tabs and the FY tab
+// on slide 21 - fold over the card's edge, and the fold is a trapezoid or a
+// pair of small triangles behind the tab. Where the designer drew the fold
+// darker than its tab ("Counting & Accounting", "What's Not Included",
+// "Historical Retention", Organizations) it reads as a fold. Elsewhere the
+// fold is the tab's own colour, so the tab looks pasted on - or, under
+// Individuals, lighter than the tab. Every fold that is not already darker
+// becomes its tab's colour 35% darker, the step the designer's own folds take.
+console.log('\npolish - folds a shade darker than their tabs');
+(function () {
+    const THEME = {};
+    const theme = deck.xml('ppt/theme/theme1.xml') || '';
+    theme.replace(/<a:(accent\d)><a:srgbClr val="([0-9A-F]{6})"/g, (m, k, v) => { THEME[k] = v; return m; });
+    const hexOf = fill => {
+        const s = /<a:srgbClr val="([0-9A-F]{6})"\/>/.exec(fill);
+        if (s) return s[1];
+        const t = /<a:schemeClr val="(accent\d)"\/>/.exec(fill);
+        return t ? THEME[t[1]] : null;
+    };
+    // HSL lightness times k, hue and saturation kept.
+    const darker = (hex, k) => {
+        const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+        const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+        let h = 0;
+        if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        if (h < 0) h += 6;
+        const L = l * k, C = (1 - Math.abs(2 * L - 1)) * s, X = C * (1 - Math.abs(h % 2 - 1)), m = L - C / 2;
+        const [R, G, B] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X]
+            : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
+        return [R, G, B].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+    };
+    const lightness = hex => {
+        const v = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+        return (Math.max(...v) + Math.min(...v)) / 510;
+    };
+    const fillOf = sh => (/<p:spPr>[\s\S]*?(<a:solidFill>[\s\S]*?<\/a:solidFill>)/.exec(sh.xml) || [])[1];
+
+    // [slide, tab, its folds, the fold colour the design has now]
+    const TABS = [
+        [3, 'Google Shape;107;p3', ['Google Shape;106;p3'], '272D40'],
+        [3, 'Google Shape;117;p3', ['Google Shape;116;p3'], 'BA2785'],
+        [3, 'Google Shape;123;p3', ['Google Shape;122;p3'], 'BBA16F'],
+        [3, 'Google Shape;143;p3', ['Google Shape;142;p3'], '2B2B2B'],
+        [21, 'FYBox', ['Google Shape;1858;p22', 'Google Shape;1859;p22'], '272D40'],
+        [21, 'CorporationsChange', ['Google Shape;1871;p22', 'Google Shape;1872;p22'], 'BA2785'],
+        [21, 'FoundationsChange', ['Google Shape;1879;p22', 'Google Shape;1880;p22'], 'BBA16F'],
+        [21, 'FamilyFoundationChange', ['Google Shape;1887;p22', 'Google Shape;1888;p22'], 'BBA16F'],
+        [21, 'IndividualsChange', ['Google Shape;1895;p22', 'Google Shape;1896;p22'], 'BA2785'],
+    ];
+    // and the ones the designer already folded darker, left alone - checked,
+    // so a redesign that changes them is noticed rather than missed
+    const ALREADY = [
+        [3, 'Google Shape;126;p3', 'Google Shape;125;p3'], [3, 'Google Shape;133;p3', 'Google Shape;132;p3'],
+        [21, 'OrganizationsChange', 'Google Shape;1863;p22'], [21, 'Google Shape;1852;p22', 'Google Shape;1853;p22'],
+    ];
+    const one = (slide, name) => {
+        const all = deck.findShapes(part(slide), name);
+        if (all.length !== 1) { fail(`slide ${slide}: expected one "${name}", found ${all.length}`); return null; }
+        return all[0];
+    };
+    ALREADY.forEach(([slide, tabName, foldName]) => {
+        const tab = one(slide, tabName), fold = one(slide, foldName);
+        if (!tab || !fold) return;
+        const t = hexOf(fillOf(tab) || ''), f = hexOf(fillOf(fold) || '');
+        if (!t || !f || !(lightness(f) < lightness(t))) {
+            fail(`slide ${slide}: ${foldName} (${f}) was expected darker than its tab ${tabName} (${t})`);
+        }
+    });
+    TABS.forEach(([slide, tabName, folds, was]) => {
+        const tab = one(slide, tabName);
+        if (!tab) return;
+        if (!/round2SameRect/.test(tab.xml)) return fail(`slide ${slide}: ${tabName} is not a tab shape`);
+        const tabHex = hexOf(fillOf(tab) || '');
+        if (!tabHex) return fail(`slide ${slide}: ${tabName} has no solid fill`);
+        const to = darker(tabHex, 0.65);
+        folds.forEach(foldName => {
+            const fold = one(slide, foldName);
+            if (!fold) return;
+            if (!/prst="(trapezoid|rtTriangle)"/.test(fold.xml)) return fail(`slide ${slide}: ${foldName} is not a fold shape`);
+            const fill = fillOf(fold);
+            if (!fill || hexOf(fill) !== was) {
+                return fail(`slide ${slide}: ${foldName} is ${fill && hexOf(fill)}, expected ${was}`);
+            }
+            const xml = deck.xml(part(slide));
+            const body = fold.xml.replace(fill, '<a:solidFill><a:srgbClr val="' + to + '"/></a:solidFill>');
+            deck.setXml(part(slide), xml.slice(0, fold.start) + body + xml.slice(fold.end));
+        });
+        did(`slide ${slide}: ${tabName} (${tabHex}) folds ${was} -> ${to}`);
+    });
+})();
+
+// Slide 2's six cards are sized for the design's sample wording in Google
+// Slides' rendering of Montserrat. PowerPoint sets Montserrat wider, and the
+// Growth card ran out of its grey box, with Loyalty touching the bottom.
+// Every card steps down together so the six stay alike: heading, the italic
+// list of measures, and the body.
+console.log('\npolish - slide 2 card text');
+(function () {
+    const CARDS = ['Google Shape;73;p2', 'Google Shape;77;p2', 'Google Shape;81;p2',
+                   'Google Shape;85;p2', 'Google Shape;89;p2', 'Google Shape;93;p2'];
+    const SIZES = { 1200: 1100, 900: 800, 1000: 900 };
+    CARDS.forEach(name => {
+        const all = deck.findShapes(part(2), name);
+        if (all.length !== 1) return fail(`slide 2: expected one "${name}", found ${all.length}`);
+        const sh = all[0];
+        const found = [...new Set((sh.xml.match(/\bsz="(\d+)"/g) || []).map(s => s.slice(4, -1)))].sort();
+        if (found.join() !== '1000,1200,900') return fail(`slide 2: ${name} has sizes ${found.join()}, expected 1000,1200,900`);
+        const xml = deck.xml(part(2));
+        const body = sh.xml.replace(/\bsz="(\d+)"/g, (m, v) => 'sz="' + SIZES[v] + '"');
+        deck.setXml(part(2), xml.slice(0, sh.start) + body + xml.slice(sh.end));
+        did(`slide 2: ${name} ${JSON.stringify(textOf(sh).slice(0, 28))} 12/9/10pt -> 11/8/9pt`);
+    });
+})();
+
+// Retention by Gift Level labels its bars at 12pt, as large as its axis, and
+// three bars a level with a label each crowd the slide.
+console.log('\npolish - retention by gift level labels');
+(function () {
+    const cp = deck.chartPartFor(part(22), 'RetentionByAmount');
+    if (!cp) return fail('slide 22: RetentionByAmount has no chart');
+    const xml = deck.xml(cp);
+    let n = 0;
+    const out = xml.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/g, function (lbls) {
+        if (!/<c:showVal val="1"\/>/.test(lbls)) return lbls;
+        return lbls.replace(/\bsz="1200"/g, () => { n++; return 'sz="1000"'; });
+    });
+    if (n !== 3) return fail(`slide 22: expected 12pt labels on three series, found ${n}`);
+    deck.setXml(cp, out);
+    did('slide 22: data labels 12pt -> 10pt on all three years');
+})();
+
 // ------------------------------------------------------------- slide 27
 // A third event spotlight, cloned from the second, as 2.0's build does: the
 // flow fills as many as the client designated and deletes the rest, so the

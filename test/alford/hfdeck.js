@@ -423,6 +423,96 @@ check('the table lists HF\'s order', table.slice(1, 1 + ORDER.length).map(r => r
         names.slice().sort(), types.filter(t => five.some(y => rev([t], y))).sort());
 });
 
+console.log('\nthe colour tabs - each fold darker than its tab');
+(function () {
+    // A tab folds over its card's edge; the fold is drawn behind it, in the
+    // same group, as a trapezoid or two small triangles. Duke's rule (21 Dec):
+    // the fold is a darker shade of its tab, never the same colour or lighter.
+    const theme = {};
+    (D.xml('ppt/theme/theme1.xml') || '').replace(/<a:(accent\d)><a:srgbClr val="([0-9A-F]{6})"/g, (m, k, v) => { theme[k] = v; return m; });
+    const hex = sp => {
+        const f = /<p:spPr>[\s\S]*?<a:solidFill><a:(srgbClr|schemeClr) val="(\w+)"\/>/.exec(sp);
+        return f ? (f[1] === 'srgbClr' ? f[2] : theme[f[2]]) : null;
+    };
+    const light = h => { const v = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (Math.max(...v) + Math.min(...v)) / 510; };
+    const bad = [];
+    let tabs = 0;
+    D.slideParts().forEach((p, n) => {
+        // innermost groups: a group's own shapes, without any group nested in it
+        const xml = D.xml(p);
+        const groups = xml.match(/<p:grpSp>(?:(?!<p:grpSp>)[\s\S])*?<\/p:grpSp>/g) || [];
+        groups.forEach(g => {
+            const sps = g.match(/<p:sp>[\s\S]*?<\/p:sp>/g) || [];
+            const tab = sps.filter(sp => /prst="round2SameRect"/.test(sp));
+            const folds = sps.filter(sp => /prst="(trapezoid|rtTriangle)"/.test(sp));
+            if (tab.length !== 1 || !folds.length) return;
+            tabs++;
+            const t = hex(tab[0]);
+            folds.forEach(f => {
+                const c = hex(f);
+                if (!t || !c || !(light(c) < light(t))) bad.push('slide ' + (n + 1) + ': ' + c + ' on ' + t);
+            });
+        });
+    });
+    check('tabs with a fold', tabs >= 13, true);
+    check('every fold darker than its tab', bad, []);
+})();
+
+console.log('\nslide 10 - revenue and donors by fiscal year');
+(function () {
+    const p = partWith(D, 'TotalRevenueandDonorChart');
+    const cp = p && D.chartPartFor(p, 'TotalRevenueandDonorChart');
+    if (!cp) return check('the revenue and donor chart is there', false, true);
+    const xml = D.xml(cp);
+    const sers = (xml.match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []);
+    const vals = s => {
+        const v = (/<c:val>[\s\S]*?<\/c:val>/.exec(s) || [''])[0], out = [];
+        (v.match(/<c:pt idx="\d+">\s*<c:v>[^<]*<\/c:v>/g) || []).forEach(pt => {
+            const m = /idx="(\d+)">\s*<c:v>([^<]*)</.exec(pt); out[Number(m[1])] = Number(m[2]);
+        });
+        return out;
+    };
+    const [rest, large, donors] = sers.map(vals);
+    const span = donors.map((_, i) => LY - donors.length + 1 + i);
+    check('years, oldest to last full', chartCategories(xml), span.map(fy2));
+    check('columns: each year\'s revenue, outliers included', span.map((_, i) => round2((rest[i] || 0) + (large[i] || 0))),
+        span.map(y => round2(donorsIn(y).reduce((a, [, v]) => a + v, 0))));
+    check('line: each year\'s donors', donors, span.map(y => donorsIn(y).length));
+
+    // Where the donor line runs into a column, its label must be readable
+    // there. Judged with margins of its own rather than the fill's figures: a
+    // point whose label is plainly inside the navy column needs a white
+    // label, and a point above its column keeps the design's dark grey. The
+    // band in between - a label near the column's top - is not judged here.
+    const maxOf = axId => {
+        const ax = (xml.match(/<c:valAx>[\s\S]*?<\/c:valAx>/g) || []).find(a => a.indexOf('<c:axId val="' + axId + '"/>') >= 0);
+        const m = ax && /<c:max val="([^"]+)"\/>/.exec(ax);
+        return m ? Number(m[1]) : null;
+    };
+    const ids = block => ((/<c:(barChart|lineChart)>[\s\S]*?<\/c:\1>/.exec(block) || [''])[0].match(/<c:axId val="(\d+)"\/>/g) || [])
+        .map(a => /\d+/.exec(a)[0]);
+    const colMax = maxOf(ids((/<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml) || [''])[0])[1]);
+    const lineMax = maxOf(ids((/<c:lineChart>[\s\S]*?<\/c:lineChart>/.exec(xml) || [''])[0])[1]);
+    const totals = span.map((_, i) => (rest[i] || 0) + (large[i] || 0));
+    check('both axes fixed, and above the data', [colMax >= Math.max(...totals), lineMax >= Math.max(...donors)], [true, true]);
+    const h = Number((/<c:plotArea><c:layout>[\s\S]*?<c:h val="([^"]+)"/.exec(xml) || [])[1]);
+    const plotH = D.shapeBox(p, 'TotalRevenueandDonorChart').cy / 12700 * h;
+    const lineSer = sers[2];
+    const own = {};
+    (lineSer.match(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g) || []).forEach(l => {
+        own[Number(/<c:idx val="(\d+)"/.exec(l)[1])] = {
+            white: /<a:srgbClr val="FFFFFF"\/>/.test(l), pos: (/<c:dLblPos val="(\w+)"/.exec(l) || [])[1] };
+    });
+    const inside = [], clear = [];
+    donors.forEach((v, i) => {
+        const y = v / lineMax * plotH, top = totals[i] / colMax * plotH;
+        if (y + 22 < top) inside.push(i);            // a 9pt label and its gap, and room to spare
+        else if (y > top + 2) clear.push(i);
+    });
+    check('labels plainly on a column are white', inside.map(i => !!(own[i] && own[i].white)), inside.map(() => true));
+    check('labels above their column keep the design\'s colour and place', clear.map(i => own[i] || null), clear.map(() => null));
+})();
+
 console.log('\nslide 11 - transactions per month');
 const tx = chartSeries(D, 'TransactionsPerMonth');
 [LY - 2, LY - 1, LY].forEach(y => {
