@@ -79,7 +79,7 @@ function build(label, fromFY, toFY) {
         .map(r => [r[0], r[1], r[2], r[3], r[6], r[7], r[8], r[9], r[10], r[11], r[4], r[5]]);
     const result = computeAnalytics(giftRows, consRows, {
         fyStartMonth: 'July', threshold: 10000, today: new Date(Date.UTC(2026, 11, 19)),
-        includeLifetimeAndManager: true
+        includeLifetimeAndManager: true, lastFullYearOnly: true
     });
     const values = compute(result.gift, result.constituent, {
         fyStartMonth: 'July', threshold: 10000, clientName: 'Synthetic Arts Center',

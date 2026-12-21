@@ -106,8 +106,10 @@ for (const threshold of [10000, 15000, 25000]) {
   // Both shapes: the sheet every submission gets, and the two extra columns
   // the deck pilot asks for. Gating one of them in only one of the two copies
   // is exactly the drift this check exists to catch.
+  // The pilot pass also stops at the last full fiscal year. The invented
+  // gifts run to December 2026, so it has unfinished-year gifts to drop.
   const params = { fyStartMonth: 'July', threshold: threshold, donorJourney: true,
-                   includeLifetimeAndManager: EXTRAS };
+                   includeLifetimeAndManager: EXTRAS, lastFullYearOnly: EXTRAS };
   const label = threshold.toLocaleString() + (EXTRAS ? ' with the pilot columns' : '');
   const a = inline(gift.map(r => r.slice()), cons.map(r => r.slice()), params);
   const b = moduleCompute(gift.map(r => r.slice()), cons.map(r => r.slice()), params);
