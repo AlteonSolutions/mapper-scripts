@@ -173,6 +173,9 @@ async function run(browser, port, o) {
         check('the time left is gone once finished', r.samples[r.samples.length - 1].left, '');
         check('the run\'s maps time is remembered', r.stored && r.stored.map(t => t.n), [60]);
         check('no single status line beside it', r.line, false);
+        // The mapping before submit takes a good while in this test; the clock
+        // counts only from the click.
+        check('the clock starts at submit, not when the page opened', r.samples[0] && r.samples[0].el, '0:00');
         check('no page errors', r.errors, []);
 
         console.log('\nno addresses, so no maps');
