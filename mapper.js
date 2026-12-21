@@ -923,6 +923,9 @@
         function advance(id) {
             var i = idx(id);
             if (i < 0 || i <= cur) return;
+            // The clock starts with the first step, which is the submit click -
+            // not when the page loaded, which would count the mapping too.
+            if (cur < 0) t0 = Date.now();
             cur = i;
             if (plan[i].id === 'maps') plan[i].startedAt = Date.now();
             if (!ensure()) return;
