@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, the findings pills note dropped, on `claude/drop-pills-note`.
+Last touched: 23 Dec 2026, the run monitor rebased onto main, on `claude/nice-mendel-iws90c`.
 
 ---
 
@@ -86,12 +86,25 @@ brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
 
 ---
 
+## The run monitor, waiting to be deployed
+
+Built 21 Dec 2026 (`monitor/`, `run_monitor.js`): a private portal of cloud
+runs, live and over time. Not deployed, and nothing is sent until it is:
+`RUN_MONITOR_URL` in `mapper.js` is `''`, and empty means the reporting script
+is never loaded. `monitor/infra/deploy.sh` creates it in Azure beside
+donormaps; it has not been run. Then set `RUN_MONITOR_URL`, re-stamp, and do
+a pilot run of each brand to watch it arrive. `monitor/README.md` has the
+steps and the decisions behind them.
+
+---
+
 ## Benchmarking, a design waiting on Duke
 
 `BENCHMARKING.md` (23 Dec 2026): storing each cloud run's top-level figures,
 unattributed, so a deck can say where a client stands among organisations
-like it. It ends with six decisions for Duke. It builds on the run monitor,
-which is not yet merged or deployed.
+like it. It ends with six decisions for Duke, and a review from the portal
+thread (open writes, joinability, the organisation key, Table Storage or
+Azure SQL). It builds on the run monitor, which is not yet deployed.
 
 ## One Power Automate change, waiting on Duke
 

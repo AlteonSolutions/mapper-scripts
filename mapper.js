@@ -500,6 +500,27 @@
             + '. One of the two is a cached copy; reload with cache disabled to pair them.');
     }
 
+    // ---- Run monitoring (cloud runs only) ---------------------------------------
+    // Tells Alteon's run monitor what a cloud run is doing: run_monitor.js,
+    // loaded alongside and never waited on; the contract is monitor/EVENTS.md.
+    // Calls queue on window.MapperRunMonitorQ until it arrives. A production
+    // run gets a function that does nothing and no script is loaded, and
+    // pilotgating.js holds it to that. Empty URL: nothing is sent.
+    var RUN_MONITOR_URL = '';
+    var runMonitor = (function () {
+        var url = CLOUD_DECK && (_urlParams.get('runmonitor') || RUN_MONITOR_URL);
+        if (!url) return function () {};
+        try {
+            var q = window.MapperRunMonitorQ = window.MapperRunMonitorQ || [];
+            q.url = url; q.serial = MAPPER_VERSION; q.brand = isAlford ? 'alford' : 'hf';
+            var s = document.createElement('script');
+            s.src = XLSX_URL.replace(/vendor\/.*$/, 'run_monitor.js') + '?v=' + encodeURIComponent(MAPPER_VERSION);
+            s.async = true;
+            (document.head || document.documentElement).appendChild(s);
+        } catch (e) {}
+        return function () { try { window.MapperRunMonitorQ.push(arguments); } catch (e) {} };
+    })();
+
     // ---- Submission diagnostics ------------------------------------------------
     // The submit button spins until the page navigates away, so a stall anywhere in
     // build -> encode -> POST looks identical to "still working".
@@ -578,6 +599,7 @@
         function add(label, detail, level) {
             if (t0 === null) t0 = now();
             steps.push({ label: label, detail: detail || '', at: now() - t0, level: level || 'info' });
+            runMonitor('diag', level || 'info', label, detail || '');
             render();
         }
         function report() {
@@ -716,7 +738,8 @@
             // maps the deck goes without (Duke, December 2026). Brands still
             // on the flow keep the panel opening as it always has.
             warn:  function(label, detail) { add(label, detail, 'warn'); if (!CLOUD_DECK) reveal(); setStatus(label, 'warn'); },
-            fail:  function(label, detail) { done = true; add(label, detail, 'error'); reveal();
+            fail:  function(label, detail) { done = true; add(label, detail, 'error');
+                     runMonitor('failed', label, detail || ''); reveal();
                      setStatus('Stopped — ' + label + '.', 'error');
                      persist();
                      offerToSend();
@@ -1003,6 +1026,7 @@
         return {
             // From MapperStatus: its own lines, as a cloud run sets them.
             line: function (text) {
+                runMonitor('line', text);
                 if (IGNORE[text]) return;
                 if (FROM_LINE[text]) { advance(FROM_LINE[text]); return; }
                 // Anything else is a turn the plan did not expect - the
@@ -1017,6 +1041,7 @@
             stage: function (info) {
                 var st = info && info.stage;
                 if (!st) return;
+                runMonitor('stage', info);
                 if (st === 'maps-sent') {
                     maps.sentAt = Date.now(); maps.donors = info.addresses || 0; maps.est = null;
                 } else if (st === 'template') {
@@ -1034,6 +1059,7 @@
                         t.push({ n: maps.donors, s: Math.round(took) });
                         localStorage.setItem(STORE, JSON.stringify(t.slice(-12)));
                     } catch (e) {}
+                    runMonitor('maps', maps.donors, took, guess);
                     MapperDiag.step('Donor maps timing', Math.round(took) + ' s for ' + maps.donors
                         + ' donors - the estimate was ' + Math.round(guess) + ' s');
                 } else if (st === 'maps-none') {
@@ -2183,7 +2209,7 @@
                 // Fired now, not after the build. The bytes are already on disk, so this
                 // uploads while generateExcelBlob is still computing and packaging - the
                 // slowest part of the submission - rather than adding to it.
-                var originalSent = sendOriginalWorkbook({
+                var runMeta = {
                     submissionId: submissionId,
                     clientName: clientName,
                     email: email,
@@ -2191,7 +2217,12 @@
                     analysisType: isStaffing ? 'Interim Staffing'
                         : isDevelopmentAssessment ? 'Development Assessment'
                         : isCampaignCounsel ? 'Campaign Counsel' : 'Analytics'
-                });
+                };
+                var originalSent = sendOriginalWorkbook(runMeta);
+                if (CLOUD_DECK) runMonitor('run', { submissionId: submissionId, clientName: clientName.trim(),
+                    email: email.trim(), analysisType: runMeta.analysisType,
+                    archiveFolder: archiveFolder({ analysisType: runMeta.analysisType, formSource: runMeta.formSource,
+                        clientName: clientName.trim(), submissionId: submissionId }) }, MapperDiag.report);
 
                 setTimeout(function() {
                     MapperDiag.step('Building the data file', 'computing and packaging - the slow step on large files');
@@ -2276,6 +2307,7 @@
                                   bytes: blob }]);
                         }
                         MapperDiag.ok('Finished', 'your files are below - nothing was sent to the analytics flow');
+                        runMonitor('finished', 'handed', pendingDeliverables.out.files, blob);
                         MapperDiag.persist();
                         MapperStatus.done('Ready to download');
                         btn.disabled = true;
@@ -2359,6 +2391,7 @@
                                         handing ? 'your files are below'
                                         : held ? 'with notes - see below' : 'redirecting');
                                     MapperDiag.persist();
+                                    runMonitor('finished', 'submitted');
                                     MapperStatus.done(handing ? 'Ready to download' : 'Submitted');
                                     if (handing) {
                                         // The panel stays shut: on a cloud run
