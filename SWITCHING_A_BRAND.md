@@ -32,8 +32,8 @@ None of this needs revisiting when a brand moves:
 - `templates/alford/Alford_Analytics_Deck_2.0.pptx` — the design itself
 - `alford_deck_fill.js` — the map from computed values to that deck's slide and
   shape names. This is the brand-specific artefact.
-- its entry in `PROFILES` in `alford_pipeline.js`, and the fill module's
-  global in `GLOBALS` beside it
+- its entry in `PROFILES` in `alford_pipeline.js` (deck, macro, fill module
+  and brand colour), and the fill module's global in `GLOBALS` beside it
 - `templates/alford/Alford_Analytics_Macro.xlsm` – the macro workbook the
   Interactive Modeling file is built from. It names no brand, but its cell
   styles are Alford teal, so every brand needs its own copy in its own
@@ -96,8 +96,15 @@ asserting what it is about to touch and failing loudly if the designer has
 moved it. Do not rename by hand in PowerPoint — names drift the moment a shape
 is copied or grouped. `shapenames.js` catches that drift later.
 
-The modeling workbook gets the brand's colours the same way (Duke, December
-2026, for every brand): no client opens a modeling file in Alford teal.
+Both workbooks a client is handed are in the brand's colours (Duke, December
+2026, for every brand). The prospecting workbook needs only a `colour` in the
+brand's `PROFILES` entry: its deck theme's accent 1, six hex digits.
+`alford_workbooks.js` styles the headers in it - white bold on the brand
+colour, frozen - and sizes the columns and rows; `brandprofile.js` fails a
+profile without one, or with one that is not its deck's accent 1.
+
+The modeling workbook takes more: no client opens a modeling file in Alford
+teal.
 `tools/build_hf_macro.js` is the pattern. It copies Alford's macro to
 `templates/<brand>/`, swaps the teal for the brand's colours in
 `xl/styles.xml` and nothing else, and fails if the colours it expects have

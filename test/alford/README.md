@@ -29,7 +29,7 @@ for `xlsx`.
 | `prospectingtest.js` | diffs the prospecting workbook against the delivered one, cell by cell |
 | `packagecheck.js` | checks any .pptx or .xlsx against the structural rules Office enforces |
 | `charthygiene.js` | checks any deck for the chart faults only PowerPoint shows — hidden series, a point labelled twice, a series name on a label that was not moved, a zero still labelled |
-| `brandprofile.js` | checks each brand's deck profile against the filesystem — the template and macro it names are there, its fill module sets the global the pipeline looks for, and a brand with no profile is refused rather than quietly served Alford's deck |
+| `brandprofile.js` | checks each brand's deck profile against the filesystem — the template and macro it names are there, its brand colour is its deck theme's accent 1, its fill module sets the global the pipeline looks for, and a brand with no profile is refused rather than quietly served Alford's deck |
 | `suite.js` | not a test — the list of which tests CI runs and why the others cannot; `--check` fails if a test file is in neither list |
 | `giftpair.js` | checks that slide 12's Average and Median Gift are still a mirror pair — same chart widths, the type labels centred between them, each heading and note in its chart's column, the two notes level with their accent lines |
 | `managerstep.js` | drives the Relationship Managers step in a real browser, on a fixture it writes itself, and reads the submitted workbook to see that a stood-down manager's name actually left the file |
@@ -47,6 +47,7 @@ for `xlsx`.
 | `shapenames.js` | checks every brand's template carries each shape its fill map writes, exactly once; `node shapenames.js hf` for one brand |
 | `pilotgating.js` | drives the mapper brand by brand, flag and no flag, and checks that only a brand on the pilot sees any of it - and that the deck a pilot brand is handed is built on its own template |
 | `cloudprogress.js` | drives a Hey Fundraiser! pilot run with the map service faked and watches the steps and progress bar a cloud run shows: every step in order, the bar only moving forward and ending full, a time left while the maps are out, the run's maps time remembered; no maps step without addresses; "Taking longer than usual" past the estimate; a failed build following the fallback to "Submitted". Needs no client files |
+| `prospectingstyle.js` | for every brand with a deck profile, builds the prospecting workbook the way the pipeline does and checks it is styled in the profile's colour - white bold headers on the brand colour, frozen, wrapped; columns sized to their contents; taller rows - that every cell reads back as it was written, and that `packagecheck.js` passes it. A run with no brand colour stops. `--out <dir>` keeps the files. Needs no client files |
 | `modelingtest.js` | builds the Interactive Modeling workbook and checks its sheets, Setup values, table and surviving names against the delivered one |
 
 `decktest.js` carries a list of differences with a known cause. It prints
