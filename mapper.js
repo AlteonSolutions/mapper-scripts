@@ -4290,27 +4290,29 @@
         var wrap = document.createElement('section');
         wrap.id = 'mapperFiles';
         wrap.setAttribute('aria-labelledby', 'mapperFilesTitle');
-        // The deck leads: it is what the run was for. The rest follow it.
+        // Most people want everything, so the zip is the answer and each file
+        // on its own steps back to a small link. A file is named by what it is
+        // for; its file name and size are the small print under that.
         var rows = out.files.map(function (f, i) {
             var ext = (String(f.name).split('.').pop() || '').toUpperCase();
-            return '<li class="mf-row' + (i === 0 ? ' mf-lead' : '') + '">'
+            return '<li class="mf-row">'
                  + '<span class="mf-doc" aria-hidden="true"><span>' + escapeHtml(ext) + '</span></span>'
-                 + '<span class="mf-meta"><span class="mf-name">' + escapeHtml(f.name) + '</span>'
-                 + '<span class="mf-what">' + escapeHtml(f.what) + '</span></span>'
-                 + '<span class="mf-size">' + sizeOf(f.bytes) + '</span>'
-                 + '<button type="button" class="mf-btn" data-file="' + i + '" aria-label="Download '
-                 + escapeHtml(f.name) + '">Download</button>'
+                 + '<span class="mf-meta"><span class="mf-what">' + escapeHtml(f.what) + '</span>'
+                 + '<span class="mf-small"><span class="mf-name">' + escapeHtml(f.name) + '</span>, '
+                 + sizeOf(f.bytes) + '</span></span>'
+                 + '<button type="button" class="mf-btn" data-file="' + i + '" aria-label="Download just '
+                 + escapeHtml(f.name) + '">Just this one</button>'
                  + '</li>';
         }).join('');
-        wrap.innerHTML = '<div class="mf-top"><span class="mf-tick" aria-hidden="true"></span><div>'
+        wrap.innerHTML = '<span class="mf-tick" aria-hidden="true"></span>'
             + '<h3 class="mf-title" id="mapperFilesTitle">Your files are ready</h3>'
             + (tookText ? '<p class="mf-sub">Built in ' + tookText + '.</p>' : '')
-            + '</div></div>'
-            + '<ul class="mf-list">' + rows + '</ul>'
             + '<button type="button" class="mf-btn-all" data-file="all">'
-            + 'Download all ' + out.files.length + ' files (.zip)</button>'
-            + '<p class="mf-keep" role="note">These files were built in your browser and are only here '
-            + 'until you leave this page. Download them before you close it.</p>'
+            + '<span class="mf-all-main">Download all ' + out.files.length + ' files</span>'
+            + '<span class="mf-all-sub">Everything in one .zip</span></button>'
+            + '<ul class="mf-list">' + rows + '</ul>'
+            + '<p class="mf-keep" role="note">These files are only on this page. '
+            + 'Download them before you close it.</p>'
             + videoLinks();
 
         wrap.addEventListener('click', function (e) {
@@ -4370,7 +4372,7 @@
             out.files.forEach(function (f) { downloadBytes(f.bytes, f.name); });
             return;
         }
-        var was = btn.textContent;
+        var was = btn.innerHTML;
         btn.textContent = 'Zipping...';
         btn.disabled = true;
         // Let the button repaint before the main thread goes away.
@@ -4387,7 +4389,7 @@
                 MapperDiag.warn('Could not zip the files',
                     (err && err.message ? err.message : String(err)) + ' - download them one at a time');
             }
-            btn.textContent = was;
+            btn.innerHTML = was;
             btn.disabled = false;
         }, 30);
     }
@@ -4403,66 +4405,51 @@
     function deliverableStyles() {
         var c = themeColor;
         return [
-            '#mapperFiles{margin-top:26px;text-align:left;color:#1f2933;}',
+            '#mapperFiles{margin-top:26px;text-align:center;color:#1f2933;}',
             '#mapperFiles *{box-sizing:border-box;}',
             '@keyframes mapperFilesIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}',
             '#mapperFiles{animation:mapperFilesIn .5s cubic-bezier(.2,.8,.2,1) both;}',
-            // Header: a filled brand check, what happened, how long it took.
-            '#mapperFiles .mf-top{display:flex;align-items:center;gap:14px;margin-bottom:16px;padding-left:6px;}',
-            '#mapperFiles .mf-tick{flex:none;width:38px;height:38px;border-radius:50%;background:' + c + ';',
-            '  position:relative;box-shadow:0 0 0 6px ' + tint(.1) + ';}',
-            '#mapperFiles .mf-tick::after{content:"";position:absolute;left:14px;top:9px;width:8px;height:15px;',
-            '  border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg);}',
-            '#mapperFiles .mf-title{margin:0;font-size:19px;line-height:1.25;font-weight:700;color:#1f2933;letter-spacing:-.01em;}',
-            '#mapperFiles .mf-sub{margin:3px 0 0;font-size:13px;color:#6b7280;}',
-            // One list, hairlines between; only the deck row stands out.
-            '#mapperFiles .mf-list{list-style:none;margin:0;padding:0;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;}',
-            '#mapperFiles .mf-row{display:flex;align-items:center;gap:14px;padding:13px 16px;margin:0;}',
-            '#mapperFiles .mf-row + .mf-row{border-top:1px solid #eef0f2;}',
-            '#mapperFiles .mf-lead{background:' + tint(.06) + ';padding:18px 16px;}',
-            // A small document, its corner turned, naming the file type.
+            // A drawn check in a ring, what happened, how long it took.
+            '#mapperFiles .mf-tick{display:block;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;',
+            '  border:3px solid ' + c + ';position:relative;}',
+            '#mapperFiles .mf-tick::after{content:"";position:absolute;left:19px;top:9px;width:11px;height:21px;',
+            '  border:solid ' + c + ';border-width:0 3.5px 3.5px 0;transform:rotate(45deg);}',
+            '#mapperFiles .mf-title{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:#1f2933;letter-spacing:-.01em;}',
+            '#mapperFiles .mf-sub{margin:5px 0 0;font-size:13.5px;color:#6b7280;}',
+            // The answer: one solid button, everything in it.
+            '#mapperFiles .mf-btn-all{display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin-top:20px;',
+            '  min-width:250px;background:' + c + ';color:#fff;border:0;border-radius:12px;padding:16px 44px;',
+            '  font-family:inherit;font-size:17px;font-weight:700;cursor:pointer;transition:opacity .15s ease;}',
+            '#mapperFiles .mf-btn-all:hover{opacity:.92;}',
+            '#mapperFiles .mf-all-sub{font-size:12px;font-weight:400;opacity:.8;}',
+            // What is inside, each with a quiet way to take just that one.
+            '#mapperFiles .mf-list{list-style:none;margin:22px auto 0;padding:0;max-width:460px;text-align:left;',
+            '  border-top:1px solid #e5e7eb;}',
+            '#mapperFiles .mf-row{display:flex;align-items:center;gap:12px;padding:11px 0;margin:0;border-bottom:1px solid #e5e7eb;}',
             '#mapperFiles .mf-doc{flex:none;position:relative;width:32px;height:40px;border-radius:4px;',
             '  background:' + tint(.12) + ';color:' + c + ';display:flex;align-items:flex-end;justify-content:center;',
             '  padding-bottom:5px;clip-path:polygon(0 0,70% 0,100% 22%,100% 100%,0 100%);}',
             '#mapperFiles .mf-doc::before{content:"";position:absolute;right:0;top:0;width:30%;height:22%;',
             '  background:' + tint(.28) + ';border-bottom-left-radius:3px;}',
             '#mapperFiles .mf-doc span{font-size:8.5px;font-weight:800;letter-spacing:.02em;}',
-            '#mapperFiles .mf-row .mf-doc{margin:0 3px;}',
-            '#mapperFiles .mf-lead .mf-doc{width:38px;height:48px;margin:0;background:' + c + ';color:#fff;}',
-            '#mapperFiles .mf-lead .mf-doc::before{background:rgba(255,255,255,.35);}',
-            '#mapperFiles .mf-lead .mf-doc span{font-size:9.5px;}',
             '#mapperFiles .mf-meta{flex:1;min-width:0;display:flex;flex-direction:column;}',
-            '#mapperFiles .mf-name{font-size:14px;font-weight:600;color:#1f2933;',
+            '#mapperFiles .mf-what{font-size:14px;color:#1f2933;}',
+            '#mapperFiles .mf-small{font-size:12px;color:#6b7280;margin-top:1px;',
             '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-            '#mapperFiles .mf-lead .mf-name{font-size:15.5px;}',
-            '#mapperFiles .mf-what{font-size:12.5px;color:#6b7280;margin-top:2px;}',
-            '#mapperFiles .mf-size{flex:none;font-size:12px;color:#9ca3af;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;}',
-            // Single files: quiet outline buttons. The deck's is solid.
-            '#mapperFiles .mf-btn{flex:none;background:#fff;color:' + c + ';border:1.5px solid ' + tint(.45) + ';',
-            '  border-radius:8px;padding:8px 16px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;',
-            '  transition:background .15s ease,border-color .15s ease;}',
-            '#mapperFiles .mf-btn:hover{background:' + tint(.08) + ';border-color:' + c + ';}',
-            '#mapperFiles .mf-lead .mf-btn{background:' + c + ';color:#fff;border-color:' + c + ';}',
-            '#mapperFiles .mf-lead .mf-btn:hover{background:' + c + ';opacity:.9;}',
-            // Everything at once: the one full-width solid button.
-            '#mapperFiles .mf-btn-all{display:block;width:100%;margin-top:14px;background:' + c + ';color:#fff;',
-            '  border:none;border-radius:10px;padding:14px 20px;font-family:inherit;font-size:15px;font-weight:700;',
-            '  cursor:pointer;transition:opacity .15s ease;}',
-            '#mapperFiles .mf-btn-all:hover{opacity:.92;}',
+            '#mapperFiles .mf-btn{flex:none;background:none;border:0;padding:6px 2px;color:' + c + ';',
+            '  font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;',
+            '  text-decoration:underline;text-underline-offset:3px;}',
+            '#mapperFiles .mf-btn:hover{text-decoration-thickness:2px;}',
             '#mapperFiles .mf-btn[disabled],#mapperFiles .mf-btn-all[disabled]{opacity:.6;cursor:default;}',
             '#mapperFiles button:focus-visible{outline:3px solid ' + tint(.45) + ';outline-offset:2px;}',
-            // The one thing they must not miss: said plainly, beside the files.
-            '#mapperFiles .mf-keep{margin:12px 0 0;padding:11px 14px 11px 40px;position:relative;font-size:13px;',
-            '  line-height:1.5;color:#374151;background:' + tint(.06) + ';border-radius:10px;}',
-            '#mapperFiles .mf-keep::before{content:"!";position:absolute;left:13px;top:11px;width:18px;height:18px;',
-            '  border-radius:50%;background:' + c + ';color:#fff;font-size:12px;font-weight:800;line-height:18px;text-align:center;}',
-            '#mapperFiles .mf-videos{margin-top:22px;padding-top:16px;border-top:1px solid #e5e7eb;}',
+            // The one thing they must not miss.
+            '#mapperFiles .mf-keep{margin:18px auto 0;max-width:460px;font-size:12.5px;line-height:1.45;',
+            '  color:#92400e;background:#fffbeb;border-radius:8px;padding:10px 14px;}',
+            '#mapperFiles .mf-videos{max-width:460px;margin:22px auto 0;padding-top:16px;border-top:1px solid #e5e7eb;text-align:left;}',
             '#mapperFiles .mf-videos .mf-head{font-size:14px;font-weight:700;color:#1f2933;margin-bottom:6px;}',
             '#mapperFiles .mf-video{padding:5px 0;font-size:14px;}',
             '#mapperFiles .mf-video a{color:' + c + ';font-weight:600;text-decoration:underline;text-underline-offset:3px;}',
-            '@media(max-width:520px){#mapperFiles .mf-row{flex-wrap:wrap;}',
-            '  #mapperFiles .mf-size{min-width:0;}',
-            '  #mapperFiles .mf-btn{width:100%;}}',
+            '@media(max-width:520px){#mapperFiles .mf-btn-all{display:flex;width:100%;min-width:0;padding:16px 20px;}}',
             '@media(prefers-reduced-motion:reduce){#mapperFiles{animation:none;}}',
         ].join('\n');
     }
