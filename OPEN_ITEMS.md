@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 20 Dec 2026, Alford's Donor Spotlight years, on `claude/alford-spotlight-fy`.
+Last touched: 21 Dec 2026, HF deck polish, on `claude/hf-deck-polish`.
 
 ---
 
@@ -63,9 +63,24 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-*None open.* (Checked 20 Dec: the Estate label format fault on Alford's
-constituency slides is not in HF's template, whose Estate series is already
-`"$"#,##0`.)
+- **Donor labels unreadable on revenue columns.** Found in HF, Alford still
+  needs it. The revenue-and-donors chart (HF slide 10, Alford slide 11,
+  `TotalRevenueandDonorChart`) puts each donor count just above its point,
+  and where the line runs inside a column the label is dark grey on the
+  column. Alford's columns are dark teal (006E63), so the same thing happens.
+  HF's fix is `contrastLineLabels` in `hf_deck_fill.js`, switched on by
+  `lineLabelContrast` on the chart: both axes are fixed, each label is placed
+  against the column behind it, and it turns white there (or moves below its
+  point if it would straddle the column's top). Checked by `hfdeck.js`
+  ("labels plainly on a column are white") and exercised by `hftheatre.js`,
+  whose donor line does cross a column. The function is the same for any
+  brand and could move into the deck engine; that is the shared layer's call.
+- **Colour tab folds.** Found in HF, for Duke to decide for Alford. HF's
+  colour tabs (slides 3 and 21) fold over the card's edge, and most folds
+  were drawn in the tab's own colour, so Duke had them made a shade darker
+  (`tools/build_hf_deck.js`, "polish"; checked by `hfdeck.js`, "every fold
+  darker than its tab"). Alford's template has fold shapes on slides 3, 23
+  and 31-34; nobody has looked at their colours.
 
 ---
 
