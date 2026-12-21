@@ -264,6 +264,13 @@ async function run(c, port) {
         [await page.$('#mapperCloudProgress') !== null, await page.$('#mapperSubmitStatus') !== null],
         c.pilot ? [true, false] : [false, true]);
 
+    // No logo is attached here, so every run logs a warning. A production run
+    // opens the diagnostics panel for it, as it always has; a cloud run keeps
+    // it shut and opens it only for a run that stopped.
+    check(says(c, 'a warning opens the diagnostics panel, as it always has',
+                  'a warning leaves the diagnostics panel shut'),
+        await page.isVisible('#mapperDiagBox'), !c.pilot);
+
     // And the deck handed over is the brand's own. Two decks that both build
     // look alike from outside; each case names a shape only its brand's
     // template carries, and one only the other brand's does.

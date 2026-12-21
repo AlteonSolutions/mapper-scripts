@@ -293,14 +293,14 @@ async function run() {
     check('nothing was posted to the analytics flow',
         await page.evaluate(() => window.__submitted), null);
     check('the page did not navigate away', /test-upload-local/.test(page.url()), true);
-    // The panel opens for a run with something wrong with it and stays shut
-    // otherwise. Both runs here warn - no map service is reachable from a
-    // test - so what is worth asserting is the button, which belongs only to a
-    // run that actually stopped. The quiet-clean-run path cannot be reached
-    // offline, because the maps always fail here.
-    check('the diagnostics panel is open, because this run warned',
-        await page.isVisible('#mapperDiagBox'), true);
-    // A warning opens the panel; only a run that stopped offers the button.
+    // On a cloud run the diagnostics panel opens only for a run that stopped
+    // (Duke, December 2026). This one warned - no map service is reachable
+    // from a test, and no logo was attached - and finished, so the panel
+    // stays shut and the warnings are only in the log.
+    check('the diagnostics panel stays shut, though this run warned',
+        await page.isVisible('#mapperDiagBox'), false);
+    check('the warnings are still in the log',
+        /\n!? *WARN|No donor maps|No logo attached/.test(await page.evaluate(() => sessionStorage.getItem('mapperDiagReport') || '')), true);
     check('no Send diagnostics button, because nothing failed',
         await page.evaluate(() => !!document.getElementById('mapperDiagSend')), false);
     // The page used to navigate away from this button, so nobody saw it

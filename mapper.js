@@ -710,7 +710,12 @@
                      add('Submit clicked', heap() ? 'heap ' + heap() : ''); },
             step:  function(label, detail) { add(label, detail); setStatus(label + '…'); },
             ok:    function(label, detail) { done = true; add(label, detail); setStatus(label, 'info'); },
-            warn:  function(label, detail) { add(label, detail, 'warn'); reveal(); setStatus(label, 'warn'); },
+            // A warning is kept in the log either way. On a cloud run it does
+            // not open the panel: the person submitting sees diagnostics only
+            // when something stops the run (fail), not for a missing logo or
+            // maps the deck goes without (Duke, December 2026). Brands still
+            // on the flow keep the panel opening as it always has.
+            warn:  function(label, detail) { add(label, detail, 'warn'); if (!CLOUD_DECK) reveal(); setStatus(label, 'warn'); },
             fail:  function(label, detail) { done = true; add(label, detail, 'error'); reveal();
                      setStatus('Stopped — ' + label + '.', 'error');
                      persist();
@@ -2214,7 +2219,6 @@
                         MapperDiag.ok('Finished', 'your files are below - nothing was sent to the analytics flow');
                         MapperDiag.persist();
                         MapperStatus.done('Ready to download');
-                        if (MapperDiag.hasWarnings()) MapperDiag.reveal();
                         btn.disabled = true;
                         btn.innerHTML = 'Finished';
                         showDeliverables(pendingDeliverables.out, pendingDeliverables.client);
@@ -2298,12 +2302,10 @@
                                     MapperDiag.persist();
                                     MapperStatus.done(handing ? 'Ready to download' : 'Submitted');
                                     if (handing) {
-                                        // Only a run with something wrong with
-                                        // it opens the panel. warn() and fail()
-                                        // open it themselves, so a clean run
-                                        // simply never does - the files are the
-                                        // message, not the timings.
-                                        if (MapperDiag.hasWarnings()) MapperDiag.reveal();
+                                        // The panel stays shut: on a cloud run
+                                        // only a stopping error opens it, and
+                                        // fail() does that itself. The files
+                                        // are the message, not the timings.
                                         // The button was left spinning because
                                         // the page used to navigate away from
                                         // it. Staying put means it sits there
