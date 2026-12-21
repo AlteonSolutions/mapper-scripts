@@ -26,7 +26,11 @@
  *   //   a "Yes", a code - and only blank-or-not is ever looked at.
  *   //   (Dates may be Excel serial numbers, JS Date objects, or ISO strings.)
  *   // params: { fyStartMonth, endYear, dataYears, threshold,
- *   //           donorJourneyYear=null, donorJourney=true }
+ *   //           donorJourneyYear=null, donorJourney=true,
+ *   //           includeLifetimeAndManager=false, lastFullYearOnly=false }
+ *   //   lastFullYearOnly drops every gift after endYear (the current, unfinished
+ *   //   fiscal year) before anything is totalled. The cloud deck sets it; the
+ *   //   analytics flow does not, and gets the file it always has.
  *   // returns { gift: {columns:[...], rows:[[...]]},
  *   //           constituent: {columns:[...], rows:[[...]]} }
  *
@@ -162,13 +166,23 @@ function computeAnalytics(giftRows, consRows, params) {
     : (years.length >= 6 ? years[5] : null);
 
   // ---- prep gift rows ----
-  const G = giftRows.map(r => {
+  // A cloud run stops at the last full fiscal year (Duke, December 2026, for
+  // every brand): a gift dated after endYear - the current, unfinished year -
+  // counts toward nothing, and a donor whose only gifts are there is not a
+  // donor of this analysis. Cutting here, before any total is taken, keeps
+  // every figure on one rule: Total Giving, the gift sheet, and whatever the
+  // deck counts over Gift Data. Gifts before the window stay - lifetime means
+  // the whole history up to that year. Undated gifts cannot be placed and
+  // stay as they were. Off for the analytics flow, which gets the file it
+  // always has.
+  const lastFullYearOnly = !!params.lastFullYearOnly;
+  const G = giftRows.map((r, src) => {
     const cid = normId(r[0]);
     const date = toDate(r[1]);
     const amt = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? 0 : Number(r[2]);
     const fy = date ? fyOf(date, fyStart) : null;
-    return { cid, date, amt, type: r[3], event: r[4], spot: r[5], fy };
-  });
+    return { cid, date, amt, type: r[3], event: r[4], spot: r[5], fy, src };
+  }).filter(g => !(lastFullYearOnly && g.fy !== null && g.fy > endYear));
 
   // ---- one-pass gift aggregates ----
   const tot = new Map();          // cid -> sum
@@ -369,7 +383,8 @@ function computeAnalytics(giftRows, consRows, params) {
   // real client that was 33,684 of 44,488 rows (76%), and GenerateGivingCircles copies the
   // whole workbook through a save/reopen/save cycle before deleting Gift Data from the copy.
   // Post-window (current, incomplete FY) and blank/unparseable-date rows are kept: they are
-  // recent or unclassifiable, not stale. Every aggregate above was built from the full set,
+  // recent or unclassifiable, not stale - unless lastFullYearOnly took the post-window
+  // ones out above, as it does on a cloud run. Every aggregate above was built from the full set,
   // so Total Giving stays lifetime and the First Gift Date fallback still sees 1997 gifts.
   const giftOut = G.map((g, idx) => {
     const gpy = g.fy !== null ? gpyKey.get(g.cid + '|' + g.fy) : '';
@@ -386,7 +401,7 @@ function computeAnalytics(giftRows, consRows, params) {
     const fgdSerial = fgd ? Math.round((fgd.getTime() - EXCEL_EPOCH_MS) / DAY_MS) : null;
     const t = consType.get(g.cid);
     let nat = TYPE_MAP.hasOwnProperty(t) ? TYPE_MAP[t] : 'Individuals';
-    const raw = giftRows[idx];
+    const raw = giftRows[g.src];
     // raw[0] is the original Constituent ID — pass through as-is (normId only used internally for matching).
     // raw[6] is the kind of event revenue - gift or sponsorship - which only
     // means anything where raw[4] names an event.

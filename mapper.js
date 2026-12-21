@@ -1355,11 +1355,14 @@
             // there's nothing to populate it with).
             var djYear = (params.donorJourneyYear != null) ? params.donorJourneyYear
                 : (years.length >= 6 ? years[5] : null);
-            var G = giftRows.map(function(r) {
+            // A cloud run stops at the last full fiscal year: gifts after endYear
+            // count toward nothing. See analytics_compute.js, which this mirrors.
+            var lastFullYearOnly = !!params.lastFullYearOnly;
+            var G = giftRows.map(function(r, src) {
                 var cid = _normId(r[0]), date = _toDate(r[1]);
                 var amt = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? 0 : Number(r[2]);
-                return { cid: cid, date: date, amt: amt, type: r[3], event: r[4], spot: r[5], fy: date ? _fyOf(date, fyStart) : null };
-            });
+                return { cid: cid, date: date, amt: amt, type: r[3], event: r[4], spot: r[5], fy: date ? _fyOf(date, fyStart) : null, src: src };
+            }).filter(function(g) { return !(lastFullYearOnly && g.fy !== null && g.fy > endYear); });
             var tot = {}, minFyMap = {}, minDateMap = {}, matFull = {}, gpyKey = {};
             for (var gi = 0; gi < G.length; gi++) {
                 var g = G[gi]; if (g.cid === null) continue;
@@ -1515,7 +1518,7 @@
                 var fgd2Serial = fgd2 ? Math.round((fgd2.getTime() - _EXCEL_EPOCH_MS) / _DAY_MS) : null;
                 var t2 = consTypeMap[g.cid];
                 var nat = _TYPE_MAP.hasOwnProperty(t2) ? _TYPE_MAP[t2] : 'Individuals';
-                var raw = giftRows[idx];
+                var raw = giftRows[g.src];
                 // raw[6] is the kind of event revenue - gift or sponsorship -
                 // which only means anything where raw[4] names an event.
                 return [raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], gpy, month, fy2, dj2, fgd2Serial, nat,
@@ -4755,7 +4758,10 @@
                     var _ucResult = computeAnalytics(_ucGiftRows, _ucConsRows, { fyStartMonth: _ucFyMonth, threshold: _ucThreshold, donorJourney: !isSW,
                         // Only the pilot's deck reads these two, so only the
                         // pilot's data file carries them.
-                        includeLifetimeAndManager: CLOUD_DECK });
+                        includeLifetimeAndManager: CLOUD_DECK,
+                        // A cloud run stops at the last full fiscal year; the
+                        // analytics flow keeps the file it has always had.
+                        lastFullYearOnly: CLOUD_DECK });
                     _ucGiftSheet = _ucAoaSheet(_ucResult.gift.columns, _ucResult.gift.rows);
                     _ucConstSheet = _ucAoaSheet(_ucResult.constituent.columns, _ucResult.constituent.rows);
                     // FGD is output as an integer Excel serial to avoid SheetJS timezone fractional offset.

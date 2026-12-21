@@ -211,7 +211,9 @@ const result = computeAnalytics(giftRows, consRows, {
     fyStartMonth: FY_MONTH, threshold: THRESHOLD, today: new Date(Date.UTC(2026, 11, 19)),
     // as mapper.js asks for on a pilot run; without it Lifetime Giving and
     // Relationship Manager never reach the deck's compute
-    includeLifetimeAndManager: true
+    includeLifetimeAndManager: true,
+    // and, as on a pilot run, nothing after the last full fiscal year
+    lastFullYearOnly: true
 });
 
 function build(full) {
@@ -358,11 +360,16 @@ check('Total Raised', text(D, 'Total Raised'), money(lyTotal));
 check('Retention Rate', text(D, 'Retention Rate', 'Takeaways Title'),
     pct0(prev.filter(([id]) => lySet.has(id)).length / prev.length));
 (function () {
-    // the client's own lifetime figure where they gave one, the gifts in the
-    // file where they did not; the median of everyone's above zero
+    // The donors of the analysis - a gift in the window, which ends at the
+    // last full fiscal year - each at the client's own lifetime figure where
+    // they gave one, else every gift of theirs up to the end of that year,
+    // however far back. Gifts in the unfinished year count toward nothing
+    // (Duke, December 2026). The median of everyone's above zero.
+    const first = Math.max(Math.min(...gifts.map(g => g.fy)), LY - 9);
+    const inWindow = new Set(gifts.filter(g => g.fy >= first && g.fy <= LY).map(g => g.id));
     const inFile = {};
-    gifts.forEach(g => { inFile[g.id] = (inFile[g.id] || 0) + g.amt; });
-    const v = client.cons.filter(r => inFile[String(r[0]).trim()] !== undefined).map(r => {
+    gifts.forEach(g => { if (g.fy <= LY) inFile[g.id] = (inFile[g.id] || 0) + g.amt; });
+    const v = client.cons.filter(r => inWindow.has(String(r[0]).trim())).map(r => {
         const own = r[4] === '' || r[4] === null || r[4] === undefined ? null : Number(r[4]);
         return own === null || isNaN(own) ? inFile[String(r[0]).trim()] : own;
     }).filter(x => x > 0);
