@@ -64,15 +64,14 @@
             macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
             fillModule: 'alford_deck_fill'
         },
-        // Hey Fundraiser!'s 360° Analytics. Its own deck and fill map; the
-        // modeling workbook is built from Alford's macro, which carries no
-        // brand name - only Alford's teal in a dozen cell styles. HF has no
-        // macro of its own, and inventing one would be a design decision, not
-        // a port; see OPEN_ITEMS.md.
+        // Hey Fundraiser!'s 360° Analytics. Its own deck and fill map, and its
+        // own macro file for the modeling workbook: Alford's model with HF's
+        // colours in place of Alford's teal, made by tools/build_hf_macro.js
+        // from Alford's. HF has no macro of its own beyond that.
         hf: {
             label: 'Hey Fundraiser!',
             deck: 'templates/hf/HF_Analytics_Deck.pptx',
-            macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
+            macro: 'templates/hf/HF_Analytics_Macro.xlsm',
             fillModule: 'hf_deck_fill'
         }
     };

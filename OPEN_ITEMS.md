@@ -18,10 +18,6 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   real mapper and checks the deck handed back. When a real HF upload exists,
   run `node test/alford/hfdeck.js <upload.xlsx> --event "<appeal>=<event>:Gift" ...`
   on it, and the deck its pilot run produced with `--deck`.
-- **The modeling workbook is Alford's.** HF has no macro, so its profile builds
-  the modeling file from Alford's, which names no brand but colours about a
-  dozen cell styles Alford teal (006D63). Needs HF's own colours, or a
-  decision that it does not matter.
 - **"Donor Lifetime Value" was relabelled "Median Donor Lifetime Value"** on
   the takeaways slide, because the figure is a median. A design decision made
   in code; confirm with HF's designer.

@@ -154,9 +154,10 @@ Steps 1 to 6 done, 20 Dec, and merged behind the flag; waiting on step 7.
   export. Most names are carried from Alford 2.0 by exact geometry - the HF
   slides are Alford's re-skinned - and the rest renamed against their text.
 - `hf_deck_fill.js` is the fill map, ported from Alford's.
-- The modeling workbook is built from Alford's macro, which carries no brand
-  name but does carry Alford teal in its cell styles. HF has no macro of its
-  own. See `OPEN_ITEMS.md`.
+- The modeling workbook is built from `templates/hf/HF_Analytics_Macro.xlsm`,
+  which `tools/build_hf_macro.js` makes from Alford's macro by swapping Alford's
+  theme colours for HF's in `xl/styles.xml` - the teal rules become plum - and
+  nothing else. Run it again if Alford's macro changes.
 
 ---
 
