@@ -69,6 +69,21 @@ constituency slides is not in HF's template, whose Estate series is already
 
 ---
 
+## An intermittent hang on CI, waiting to be caught
+
+Twice on 21 Dec 2026, on CI and never locally (about fifty runs, slowed and
+with the upload at varied moments), the Hey Fundraiser! pilot's event step did
+not appear after the upload: `hfbrowser.js` on main's docs-only commit
+83f5c96, then `mappingclicks.js` on PR 54. A re-run passed both times. It may
+be the runner, or a race a client could hit. Both tests now wait through
+`test/alford/lib/hangwatch.js`, which on a timeout prints what the page
+showed, the requests still out, the console and page errors, and CI keeps a
+screenshot and the page's HTML as the `hang-dumps` artifact. When it happens
+again, read that before re-running, and delete this entry once the cause is
+known.
+
+---
+
 ## One Power Automate change, waiting on Duke
 
 It blocks nothing today — the code is live and behaves as it did before

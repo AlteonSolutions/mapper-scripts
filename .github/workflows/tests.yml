@@ -63,7 +63,11 @@ jobs:
       - name: Every test accounted for
         run: node test/alford/suite.js --check
 
+      # A browser test whose wait runs out writes what the page was doing
+      # here (test/alford/lib/hangwatch.js), kept below when the run fails.
       - name: Suite
+        env:
+          HANG_DIR: ${{ github.workspace }}/hang-dumps
         run: |
           set -u
           failed=""
@@ -84,3 +88,12 @@ jobs:
           fi
           echo ""
           echo "all green"
+
+      - name: Keep the hang reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hang-dumps
+          path: hang-dumps/
+          if-no-files-found: ignore
+          retention-days: 14

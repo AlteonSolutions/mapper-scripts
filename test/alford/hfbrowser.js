@@ -93,6 +93,7 @@ function placeholderLogo() {
 async function run(port) {
     const browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, acceptDownloads: true });
+    const hang = require('./lib/hangwatch').watch(page, 'hfbrowser HF pilot');
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://localhost:' + port + '/test-upload-local.html?brand=hf&clouddeck=1', { waitUntil: 'load' });
@@ -121,7 +122,7 @@ async function run(port) {
     await page.click('.category-btn-icon >> text=Arts & Culture');
     await page.waitForSelector('#fileInput', { state: 'attached' });
     await page.setInputFiles('#fileInput', UPLOAD);
-    await page.waitForSelector('#categoryInput', { state: 'visible', timeout: 60000 });
+    await hang.wait('#categoryInput', { state: 'visible', timeout: 60000 }, 'the event step after upload');
     for (const e of EVENTS) { await page.fill('#categoryInput', e); await page.click('#addCategoryBtn'); }
     await page.click('#startMappingBtn');
 

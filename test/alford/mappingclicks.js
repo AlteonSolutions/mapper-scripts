@@ -110,6 +110,7 @@ async function doubleClickThrough(page, type, done) {
 async function run(port, browser, r) {
     console.log('\n' + r.name);
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } });
+    const hang = require('./lib/hangwatch').watch(page, 'mappingclicks ' + r.name);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://localhost:' + port + '/test-upload-local.html?' + r.query, { waitUntil: 'load' });
@@ -119,7 +120,7 @@ async function run(port, browser, r) {
     await page.click('.category-btn-icon >> text=Arts & Culture');
     await page.waitForSelector('#fileInput', { state: 'attached' });
     await page.setInputFiles('#fileInput', UPLOAD);
-    await page.waitForSelector('#categoryInput', { state: 'visible', timeout: 60000 });
+    await hang.wait('#categoryInput', { state: 'visible', timeout: 60000 }, 'the event step after upload');
     check('the sector was not known at upload: no spotlight step yet',
           (await page.$$eval('#stepTracker .step-label', e => e.map(x => x.textContent))).indexOf('Spotlight Mapping'), -1);
     await page.fill('#categoryInput', 'Annual Gala');
