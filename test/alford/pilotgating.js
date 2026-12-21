@@ -209,6 +209,14 @@ async function run(c, port) {
     await page.fill('#demo-threshold', '10000');
     await page.fill('#mapper-first-name', 'Mary');
     await page.fill('#mapper-last-name', 'Petersen');
+    // The pilot's bar folds away once the files are ready, so whether it was
+    // shown is noted as it happens rather than looked for afterwards.
+    await page.evaluate(() => {
+        window.__sawProgress = false;
+        new MutationObserver(() => {
+            if (document.getElementById('mapperCloudProgress')) window.__sawProgress = true;
+        }).observe(document.body, { childList: true, subtree: true });
+    });
     await page.click('#customSubmitBtn');
 
     // The pilot hands the files over on the page and posts nothing to the
@@ -261,8 +269,10 @@ async function run(c, port) {
     // has, and nothing of the other.
     check(says(c, 'no progress bar - the status line it always had',
                   'the progress bar, not the status line'),
-        [await page.$('#mapperCloudProgress') !== null, await page.$('#mapperSubmitStatus') !== null],
+        [await page.evaluate(() => window.__sawProgress), await page.$('#mapperSubmitStatus') !== null],
         c.pilot ? [true, false] : [false, true]);
+    if (c.pilot) check('and the bar is gone once the files are ready',
+        await page.$('#mapperCloudProgress'), null);
 
     // No logo is attached here, so every run logs a warning. A production run
     // opens the diagnostics panel for it, as it always has; a cloud run keeps

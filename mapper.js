@@ -792,10 +792,13 @@
         var MIN_DWELL = 500, ROW = 26;
 
         var plan, cur, shown, queue, draining, pct, t0, maps, timer, box, col, fill, track, leftEl, elEl, live;
+        // When the run finished, and who is waiting for the last row to show.
+        var doneAt = null, onFinal = [];
 
         function reset() {
             plan = STAGES.map(function (s) { return { id: s.id, label: s.label, est: s.est }; });
             cur = -1; shown = -1; queue = []; draining = false; pct = 0; t0 = Date.now();
+            doneAt = null; onFinal = [];
             maps = { sentAt: null, donors: null, back: false, est: null };
         }
         reset();
@@ -916,7 +919,12 @@
             draining = true;
             var id = queue.shift(), i = idx(id);
             if (i > shown) { shown = i; paintRows(false); }
-            if (shown >= plan.length - 1) { queue = []; draining = false; tick(); stop(); return; }
+            if (shown >= plan.length - 1) {
+                queue = []; draining = false; tick(); stop();
+                var waiting = onFinal; onFinal = [];
+                waiting.forEach(function (f) { f(); });
+                return;
+            }
             setTimeout(pump, MIN_DWELL);
         }
         function stop() { if (timer) { clearInterval(timer); timer = null; } }
@@ -1045,9 +1053,40 @@
                 }
                 if (cur >= last) return;
                 cur = last;
+                doneAt = Date.now();
                 tick();
                 queue.push(plan[last].id);
                 if (!draining) pump();
+            },
+            // How long the run took, from the submit click to done().
+            elapsed: function () { return ((doneAt || Date.now()) - t0) / 1000; },
+            // Once the last row has had a moment on screen, the reel folds
+            // away: a finished run with a full bar still under it reads as
+            // one still going. Resolves once it has gone, for the files to
+            // take its place.
+            collapse: function () {
+                return new Promise(function (resolve) {
+                    function fold() {
+                        if (!box) return resolve();
+                        var el = box;
+                        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        if (still) { el.parentNode && el.parentNode.removeChild(el); box = null; col = null; return resolve(); }
+                        el.style.overflow = 'hidden';
+                        el.style.maxHeight = el.offsetHeight + 'px';
+                        el.style.transition = 'max-height .45s ease, opacity .3s ease, margin-top .45s ease';
+                        void el.offsetHeight;
+                        el.style.maxHeight = '0px'; el.style.opacity = '0'; el.style.marginTop = '0px';
+                        setTimeout(function () {
+                            el.parentNode && el.parentNode.removeChild(el);
+                            if (box === el) { box = null; col = null; }
+                            resolve();
+                        }, 480);
+                    }
+                    var hold = function () { setTimeout(fold, 1100); };
+                    if (box && shown >= plan.length - 1) hold();
+                    else if (box) onFinal.push(hold);
+                    else resolve();
+                });
             },
             hide: function () {
                 stop();
@@ -4241,25 +4280,41 @@
         var old = document.getElementById('mapperFiles');
         if (old) old.parentNode.removeChild(old);
 
-        var wrap = document.createElement('div');
+        // How long it took, said once, here - the reel's clock goes with the
+        // reel.
+        var took = CloudProgress ? CloudProgress.elapsed() : null;
+        var tookText = took === null ? '' : (took >= 60
+            ? Math.floor(took / 60) + ' min ' + Math.round(took % 60) + ' s'
+            : Math.max(1, Math.round(took)) + ' s');
+
+        var wrap = document.createElement('section');
         wrap.id = 'mapperFiles';
+        wrap.setAttribute('aria-labelledby', 'mapperFilesTitle');
+        // The deck leads: it is what the run was for. The rest follow it.
         var rows = out.files.map(function (f, i) {
-            return '<div class="mf-row">'
-                 + '<div class="mf-meta"><div class="mf-name">' + escapeHtml(f.name) + '</div>'
-                 + '<div class="mf-what">' + escapeHtml(f.what) + ' &middot; ' + sizeOf(f.bytes) + '</div></div>'
-                 + '<button type="button" class="mf-btn" data-file="' + i + '">Download</button>'
-                 + '</div>';
+            var ext = (String(f.name).split('.').pop() || '').toUpperCase();
+            return '<li class="mf-row' + (i === 0 ? ' mf-lead' : '') + '">'
+                 + '<span class="mf-doc" aria-hidden="true"><span>' + escapeHtml(ext) + '</span></span>'
+                 + '<span class="mf-meta"><span class="mf-name">' + escapeHtml(f.name) + '</span>'
+                 + '<span class="mf-what">' + escapeHtml(f.what) + '</span></span>'
+                 + '<span class="mf-size">' + sizeOf(f.bytes) + '</span>'
+                 + '<button type="button" class="mf-btn" data-file="' + i + '" aria-label="Download '
+                 + escapeHtml(f.name) + '">Download</button>'
+                 + '</li>';
         }).join('');
-        wrap.innerHTML = '<div class="mf-head">Your files</div>' + rows
-            + '<div class="mf-all"><button type="button" class="mf-btn mf-btn-all" data-file="all">'
-            + 'Download all ' + out.files.length + ' files (.zip)</button></div>'
-            + '<div class="mf-note">These are built in your browser and are only here until you '
-            + 'leave this page. Save them before you close it.</div>'
+        wrap.innerHTML = '<div class="mf-top"><span class="mf-tick" aria-hidden="true"></span><div>'
+            + '<h3 class="mf-title" id="mapperFilesTitle">Your files are ready</h3>'
+            + (tookText ? '<p class="mf-sub">Built in ' + tookText + '.</p>' : '')
+            + '</div></div>'
+            + '<ul class="mf-list">' + rows + '</ul>'
+            + '<button type="button" class="mf-btn-all" data-file="all">'
+            + 'Download all ' + out.files.length + ' files (.zip)</button>'
+            + '<p class="mf-keep" role="note">These files were built in your browser and are only here '
+            + 'until you leave this page. Download them before you close it.</p>'
             + videoLinks();
-        card.appendChild(wrap);
 
         wrap.addEventListener('click', function (e) {
-            var btn = e.target.closest ? e.target.closest('.mf-btn') : null;
+            var btn = e.target.closest ? e.target.closest('[data-file]') : null;
             if (!btn) return;
             var which = btn.getAttribute('data-file');
             if (which === 'all') return downloadAll(out, clientName, btn);
@@ -4272,7 +4327,14 @@
             st.textContent = deliverableStyles();
             (document.head || document.documentElement).appendChild(st);
         }
-        setTimeout(function () { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+        // The reel folds away first, then the files rise into its place: one
+        // moment that says the run has finished, rather than a full bar left
+        // standing over the downloads.
+        var put = function () {
+            card.appendChild(wrap);
+            setTimeout(function () { window.parent.postMessage({ type: 'scrollToMapperBottom' }, '*'); }, 100);
+        };
+        if (CloudProgress) CloudProgress.collapse().then(put); else put();
     }
 
     // HF's walkthrough videos, under the files. A video with no url is left
@@ -4330,30 +4392,78 @@
         }, 30);
     }
 
+    // The brand colour at a given strength, for tints that stay on brand.
+    function tint(alpha) {
+        var h = String(themeColor).replace('#', '');
+        if (h.length === 3) h = h.replace(/./g, '$&$&');
+        var n = parseInt(h, 16);
+        return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + alpha + ')';
+    }
+
     function deliverableStyles() {
+        var c = themeColor;
         return [
-            '#mapperFiles{margin-top:24px;text-align:left;border-top:1px solid #e6e8eb;padding-top:20px;}',
-            '#mapperFiles .mf-head{font-size:15px;font-weight:700;color:#12181f;margin-bottom:12px;}',
-            '#mapperFiles .mf-row{display:flex;align-items:center;gap:14px;padding:10px 0;',
-            '  border-bottom:1px solid #f0f2f4;}',
-            '#mapperFiles .mf-meta{flex:1;min-width:0;}',
-            '#mapperFiles .mf-name{font-size:14px;font-weight:600;color:#12181f;',
+            '#mapperFiles{margin-top:26px;text-align:left;color:#1f2933;}',
+            '#mapperFiles *{box-sizing:border-box;}',
+            '@keyframes mapperFilesIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}',
+            '#mapperFiles{animation:mapperFilesIn .5s cubic-bezier(.2,.8,.2,1) both;}',
+            // Header: a filled brand check, what happened, how long it took.
+            '#mapperFiles .mf-top{display:flex;align-items:center;gap:14px;margin-bottom:16px;padding-left:6px;}',
+            '#mapperFiles .mf-tick{flex:none;width:38px;height:38px;border-radius:50%;background:' + c + ';',
+            '  position:relative;box-shadow:0 0 0 6px ' + tint(.1) + ';}',
+            '#mapperFiles .mf-tick::after{content:"";position:absolute;left:14px;top:9px;width:8px;height:15px;',
+            '  border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg);}',
+            '#mapperFiles .mf-title{margin:0;font-size:19px;line-height:1.25;font-weight:700;color:#1f2933;letter-spacing:-.01em;}',
+            '#mapperFiles .mf-sub{margin:3px 0 0;font-size:13px;color:#6b7280;}',
+            // One list, hairlines between; only the deck row stands out.
+            '#mapperFiles .mf-list{list-style:none;margin:0;padding:0;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;}',
+            '#mapperFiles .mf-row{display:flex;align-items:center;gap:14px;padding:13px 16px;margin:0;}',
+            '#mapperFiles .mf-row + .mf-row{border-top:1px solid #eef0f2;}',
+            '#mapperFiles .mf-lead{background:' + tint(.06) + ';padding:18px 16px;}',
+            // A small document, its corner turned, naming the file type.
+            '#mapperFiles .mf-doc{flex:none;position:relative;width:32px;height:40px;border-radius:4px;',
+            '  background:' + tint(.12) + ';color:' + c + ';display:flex;align-items:flex-end;justify-content:center;',
+            '  padding-bottom:5px;clip-path:polygon(0 0,70% 0,100% 22%,100% 100%,0 100%);}',
+            '#mapperFiles .mf-doc::before{content:"";position:absolute;right:0;top:0;width:30%;height:22%;',
+            '  background:' + tint(.28) + ';border-bottom-left-radius:3px;}',
+            '#mapperFiles .mf-doc span{font-size:8.5px;font-weight:800;letter-spacing:.02em;}',
+            '#mapperFiles .mf-row .mf-doc{margin:0 3px;}',
+            '#mapperFiles .mf-lead .mf-doc{width:38px;height:48px;margin:0;background:' + c + ';color:#fff;}',
+            '#mapperFiles .mf-lead .mf-doc::before{background:rgba(255,255,255,.35);}',
+            '#mapperFiles .mf-lead .mf-doc span{font-size:9.5px;}',
+            '#mapperFiles .mf-meta{flex:1;min-width:0;display:flex;flex-direction:column;}',
+            '#mapperFiles .mf-name{font-size:14px;font-weight:600;color:#1f2933;',
             '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-            '#mapperFiles .mf-what{font-size:12px;color:#6b7280;margin-top:2px;}',
-            '#mapperFiles .mf-btn{background:' + themeColor + ';color:#fff;border:none;border-radius:8px;',
-            '  padding:9px 20px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;',
-            '  flex-shrink:0;transition:opacity .15s ease;}',
-            '#mapperFiles .mf-btn:hover{opacity:.88;}',
-            '#mapperFiles .mf-btn[disabled]{opacity:.6;cursor:default;}',
-            '#mapperFiles .mf-all{margin-top:18px;text-align:center;}',
-            '#mapperFiles .mf-btn-all{padding:12px 32px;font-size:14px;}',
-            '#mapperFiles .mf-note{margin-top:14px;font-size:12px;color:#6b7280;text-align:center;',
-            '  line-height:1.5;}',
-            '#mapperFiles .mf-videos{margin-top:22px;border-top:1px solid #e6e8eb;padding-top:16px;}',
-            '#mapperFiles .mf-video{padding:6px 0;font-size:14px;}',
-            '#mapperFiles .mf-video a{color:' + themeColor + ';font-weight:600;text-decoration:underline;}',
-            '@media(max-width:520px){#mapperFiles .mf-row{flex-direction:column;align-items:stretch;gap:8px;}',
+            '#mapperFiles .mf-lead .mf-name{font-size:15.5px;}',
+            '#mapperFiles .mf-what{font-size:12.5px;color:#6b7280;margin-top:2px;}',
+            '#mapperFiles .mf-size{flex:none;font-size:12px;color:#9ca3af;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;}',
+            // Single files: quiet outline buttons. The deck's is solid.
+            '#mapperFiles .mf-btn{flex:none;background:#fff;color:' + c + ';border:1.5px solid ' + tint(.45) + ';',
+            '  border-radius:8px;padding:8px 16px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;',
+            '  transition:background .15s ease,border-color .15s ease;}',
+            '#mapperFiles .mf-btn:hover{background:' + tint(.08) + ';border-color:' + c + ';}',
+            '#mapperFiles .mf-lead .mf-btn{background:' + c + ';color:#fff;border-color:' + c + ';}',
+            '#mapperFiles .mf-lead .mf-btn:hover{background:' + c + ';opacity:.9;}',
+            // Everything at once: the one full-width solid button.
+            '#mapperFiles .mf-btn-all{display:block;width:100%;margin-top:14px;background:' + c + ';color:#fff;',
+            '  border:none;border-radius:10px;padding:14px 20px;font-family:inherit;font-size:15px;font-weight:700;',
+            '  cursor:pointer;transition:opacity .15s ease;}',
+            '#mapperFiles .mf-btn-all:hover{opacity:.92;}',
+            '#mapperFiles .mf-btn[disabled],#mapperFiles .mf-btn-all[disabled]{opacity:.6;cursor:default;}',
+            '#mapperFiles button:focus-visible{outline:3px solid ' + tint(.45) + ';outline-offset:2px;}',
+            // The one thing they must not miss: said plainly, beside the files.
+            '#mapperFiles .mf-keep{margin:12px 0 0;padding:11px 14px 11px 40px;position:relative;font-size:13px;',
+            '  line-height:1.5;color:#374151;background:' + tint(.06) + ';border-radius:10px;}',
+            '#mapperFiles .mf-keep::before{content:"!";position:absolute;left:13px;top:11px;width:18px;height:18px;',
+            '  border-radius:50%;background:' + c + ';color:#fff;font-size:12px;font-weight:800;line-height:18px;text-align:center;}',
+            '#mapperFiles .mf-videos{margin-top:22px;padding-top:16px;border-top:1px solid #e5e7eb;}',
+            '#mapperFiles .mf-videos .mf-head{font-size:14px;font-weight:700;color:#1f2933;margin-bottom:6px;}',
+            '#mapperFiles .mf-video{padding:5px 0;font-size:14px;}',
+            '#mapperFiles .mf-video a{color:' + c + ';font-weight:600;text-decoration:underline;text-underline-offset:3px;}',
+            '@media(max-width:520px){#mapperFiles .mf-row{flex-wrap:wrap;}',
+            '  #mapperFiles .mf-size{min-width:0;}',
             '  #mapperFiles .mf-btn{width:100%;}}',
+            '@media(prefers-reduced-motion:reduce){#mapperFiles{animation:none;}}',
         ].join('\n');
     }
 
