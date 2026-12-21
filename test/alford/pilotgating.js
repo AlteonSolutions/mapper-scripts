@@ -56,8 +56,14 @@ const MANAGERS = ['Ada Okonkwo', 'Bo Lindqvist'];
 
 const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
                 '.xlsx': 'application/octet-stream', '.pptx': 'application/octet-stream' };
+// What reached the run monitor: the page is pointed at this server for it
+// (?runmonitor=), on every case, so a production run that so much as loads
+// the reporting script is seen doing it.
+const monitor = { script: 0, events: 0 };
 const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
+    if (url === '/run_monitor.js') monitor.script++;
+    if (url === '/__monitor/ingest') { monitor.events++; req.resume(); res.writeHead(204); return res.end(); }
     const file = path.join(ROOT, url === '/' ? '/test-upload-local.html' : url);
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         res.writeHead(404); return res.end('not here');
@@ -109,7 +115,9 @@ async function run(c, port) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q,
+    monitor.script = 0; monitor.events = 0;
+    await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q
+                    + '&runmonitor=' + encodeURIComponent('http://localhost:' + port + '/__monitor'),
                     { waitUntil: 'load' });
     // A pilot run never submits, so its data file has to be read out of the
     // archive instead. Capture both, and keep the bytes of anything archived.
@@ -293,6 +301,15 @@ async function run(c, port) {
         check('the deck is built on ' + c.folder + "'s own template",
             [names.has(c.deck.has), names.has(c.deck.lacks)], [true, false]);
     }
+
+    // Run monitoring is the pilot's alone. A production run loads no
+    // reporting script and sends nothing, even with a monitor named in its
+    // address - it must submit exactly what it submitted before.
+    await page.waitForTimeout(500);
+    check(says(c, 'the run monitor is not loaded', 'the run monitor is loaded'),
+        [monitor.script > 0, await page.evaluate(() => !!window.MapperRunMonitorQ)], [c.pilot, c.pilot]);
+    check(says(c, 'nothing is sent to the run monitor', 'the run reports to the run monitor'),
+        monitor.events > 0, c.pilot);
 
     if (errors.length) { fail++; console.log('  FAIL page errors: ' + errors.join(' | ')); }
     await browser.close();

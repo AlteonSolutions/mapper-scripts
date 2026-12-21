@@ -1,0 +1,227 @@
+/*
+ * The run monitor: receives events from cloud runs and serves Duke's portal.
+ *
+ *   POST /ingest          open to anyone – browsers on clients' pages call it
+ *   GET  /healthz         open
+ *   GET  /api/...         the portal's data   } behind Entra sign-in
+ *   GET  /, /app.js, ...  the portal itself   }
+ *
+ * Sign-in is Container Apps' built-in authentication (Easy Auth), configured
+ * to send anyone not signed in to the Microsoft login, with /ingest and
+ * /healthz excluded. Behind it, this checks the signed-in name against
+ * ALLOWED_USERS as well, so a misconfigured auth setting fails closed rather
+ * than open. The contract for /ingest is monitor/EVENTS.md.
+ *
+ * Environment:
+ *   PORT              default 8080
+ *   STORE             memory (default) | table
+ *   TABLE_ENDPOINT    https://<account>.table.core.windows.net, for STORE=table
+ *   ALLOWED_ORIGINS   comma list of page origins allowed to send events
+ *   ALLOWED_USERS     comma list of sign-in names allowed into the portal
+ *   AUTH_MODE         easyauth (default) | off – off only with STORE=memory
+ *   TRUST_PROXY       1 behind Container Apps ingress: the client address is
+ *                     the last X-Forwarded-For entry, the one the ingress added
+ *   STALE_MINUTES     default 20
+ */
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { validate, Invalid } = require('./lib/validate');
+const { limits } = require('./lib/limits');
+const { makeStore, Conflict, Duplicate } = require('./lib/store');
+const { newRun, apply, sweepStale } = require('./lib/runs');
+const { dashboard } = require('./lib/dashboard');
+
+const BODY_MAX = 64 * 1024;
+const PUBLIC = path.join(__dirname, 'public');
+const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+                '.css': 'text/css; charset=utf-8' };
+
+function config(env = process.env) {
+    const list = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+    const cfg = {
+        port: Number(env.PORT) || 8080,
+        store: env.STORE || 'memory',
+        tableEndpoint: env.TABLE_ENDPOINT || '',
+        tableConnectionString: env.TABLE_CONNECTION_STRING || '',
+        allowedOrigins: list(env.ALLOWED_ORIGINS),
+        allowedUsers: list(env.ALLOWED_USERS).map(u => u.toLowerCase()),
+        authMode: env.AUTH_MODE || 'easyauth',
+        trustProxy: env.TRUST_PROXY === '1',
+        staleMs: (Number(env.STALE_MINUTES) || 20) * 60e3,
+    };
+    if (cfg.authMode === 'off' && cfg.store !== 'memory') throw new Error('AUTH_MODE=off is for local use with STORE=memory only');
+    if (cfg.authMode !== 'off' && cfg.authMode !== 'easyauth') throw new Error('AUTH_MODE must be easyauth or off');
+    return cfg;
+}
+
+function createApp(cfg, store = makeStore(cfg), opts = {}) {
+    const lim = limits(opts.limits);
+    const now = opts.now || Date.now;
+    const log = opts.log || ((...a) => console.log(...a));
+
+    function send(res, code, body, headers = {}) {
+        const json = body !== undefined && typeof body !== 'string' && !Buffer.isBuffer(body);
+        res.writeHead(code, Object.assign({
+            'Content-Type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+        }, headers));
+        res.end(body === undefined ? '' : json ? JSON.stringify(body) : body);
+    }
+
+    function clientIp(req) {
+        if (cfg.trustProxy) {
+            const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+            if (xff.length) return xff[xff.length - 1];
+        }
+        return req.socket.remoteAddress || '?';
+    }
+
+    function readBody(req) {
+        return new Promise((resolve, reject) => {
+            let size = 0; const chunks = [];
+            req.on('data', c => {
+                if (size > BODY_MAX) return;
+                size += c.length;
+                // Answered at once; the rest is read and thrown away, and the
+                // connection closed after the answer.
+                if (size > BODY_MAX) { reject(Object.assign(new Error('too big'), { code: 413 })); return; }
+                chunks.push(c);
+            });
+            req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+            req.on('error', reject);
+        });
+    }
+
+    async function ingest(req, res) {
+        const origin = req.headers.origin || '';
+        const cors = cfg.allowedOrigins.includes(origin)
+            ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin' } : {};
+        if (req.method === 'OPTIONS') {
+            return send(res, cors['Access-Control-Allow-Origin'] ? 204 : 403, undefined, Object.assign({
+                'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type',
+                'Access-Control-Max-Age': '86400' }, cors));
+        }
+        if (req.method !== 'POST') return send(res, 405, 'POST only', { Allow: 'POST, OPTIONS' });
+        if (!cors['Access-Control-Allow-Origin']) return send(res, 403, 'origin not allowed');
+        const ip = clientIp(req);
+        if (!lim.global.hit('*', now()) || !lim.perIp.hit(ip, now())) return send(res, 429, 'slow down', cors);
+
+        let raw;
+        try { raw = await readBody(req); } catch (e) { return send(res, e.code === 413 ? 413 : 400, 'bad body', Object.assign({ Connection: 'close' }, cors)); }
+        let ev;
+        try { ev = validate(JSON.parse(raw)); } catch (e) {
+            return send(res, 400, e instanceof Invalid ? 'invalid: ' + e.message : 'invalid: not JSON', cors);
+        }
+
+        const receivedAt = now();
+        for (let attempt = 0; attempt < 6; attempt++) {
+            const got = await store.getRun(ev.submissionId);
+            let run = got && got.run;
+            if (!run) {
+                if (attempt === 0 && !lim.newRunsPerIp.hit(ip, receivedAt)) return send(res, 429, 'too many runs', cors);
+                run = newRun(ev, receivedAt);
+            }
+            if (run.eventCount >= lim.eventsPerRun) return send(res, 204, undefined, cors);
+            if (attempt === 0) {
+                try { await store.addEvent(ev.submissionId, ev, receivedAt); }
+                catch (e) { if (e instanceof Duplicate) return send(res, 204, undefined, cors); throw e; }
+            }
+            apply(run, ev, receivedAt);
+            try { await store.putRun(run, got ? got.etag : null); return send(res, 204, undefined, cors); }
+            catch (e) { if (!(e instanceof Conflict)) throw e; }
+        }
+        log('ingest: gave up on a contended run', ev.submissionId);
+        return send(res, 503, 'busy', cors);
+    }
+
+    function signedIn(req) {
+        if (cfg.authMode === 'off') return 'local';
+        const name = String(req.headers['x-ms-client-principal-name'] || '').toLowerCase();
+        return name && cfg.allowedUsers.includes(name) ? name : null;
+    }
+
+    // Runs in a window, with any that have gone quiet marked abandoned on the
+    // way. Done on read so it needs no timer and works scaled to zero.
+    async function runsSince(sinceMs) {
+        const runs = await store.listRuns(sinceMs);
+        const t = now();
+        for (const r of runs) {
+            if (!sweepStale(r, t, cfg.staleMs)) continue;
+            try {
+                const got = await store.getRun(r.submissionId);
+                if (got && sweepStale(got.run, t, cfg.staleMs)) await store.putRun(got.run, got.etag);
+            } catch (e) { if (!(e instanceof Conflict)) throw e; }
+        }
+        return runs;
+    }
+
+    const days = (u, d, max) => Math.max(1, Math.min(max, Number(u.searchParams.get('days')) || d));
+
+    async function api(req, res, u) {
+        const noStore = { 'Cache-Control': 'no-store' };
+        if (u.pathname === '/api/me') return send(res, 200, { user: signedIn(req) }, noStore);
+        if (u.pathname === '/api/live') {
+            const runs = (await runsSince(now() - 2 * 864e5)).filter(r => r.status === 'running')
+                .sort((a, b) => b.startedAt - a.startedAt);
+            return send(res, 200, { now: now(), runs }, noStore);
+        }
+        if (u.pathname === '/api/runs') {
+            const runs = (await runsSince(now() - days(u, 14, 366) * 864e5)).sort((a, b) => b.startedAt - a.startedAt);
+            return send(res, 200, { now: now(), runs }, noStore);
+        }
+        const m = /^\/api\/runs\/(\d{13}-[a-z0-9]{1,12})$/.exec(u.pathname);
+        if (m) {
+            await runsSince(Number(m[1].slice(0, 13)) - 864e5);
+            const got = await store.getRun(m[1]);
+            if (!got) return send(res, 404, { error: 'no such run' }, noStore);
+            return send(res, 200, { now: now(), run: got.run, events: await store.listEvents(m[1]) }, noStore);
+        }
+        if (u.pathname === '/api/dashboard') {
+            const d = days(u, 30, 366);
+            const runs = await runsSince(now() - d * 864e5);
+            return send(res, 200, dashboard(runs, { days: d, now: now(), tz: u.searchParams.get('tz') }), noStore);
+        }
+        return send(res, 404, { error: 'not found' });
+    }
+
+    function portal(req, res, u) {
+        const f = STATIC[u.pathname];
+        if (!f) return send(res, 404, 'not found');
+        send(res, 200, fs.readFileSync(path.join(PUBLIC, f)), {
+            'Content-Type': TYPES[path.extname(f)],
+            'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+                + "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            'Cache-Control': 'no-cache',
+            'Referrer-Policy': 'no-referrer',
+        });
+    }
+
+    return http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://x');
+        Promise.resolve().then(() => {
+            if (u.pathname === '/ingest') return ingest(req, res);
+            if (u.pathname === '/healthz') return send(res, 200, 'ok');
+            if (req.method !== 'GET') return send(res, 405, 'GET only');
+            if (!signedIn(req)) return send(res, 403, 'not allowed');
+            return u.pathname.startsWith('/api/') ? api(req, res, u) : portal(req, res, u);
+        }).catch(e => {
+            log('error', u.pathname, e && e.stack || e);
+            if (!res.headersSent) send(res, 500, 'error');
+        });
+    });
+}
+
+module.exports = { createApp, config };
+
+if (require.main === module) {
+    const cfg = config();
+    const store = makeStore(cfg);
+    store.init().then(() => {
+        createApp(cfg, store).listen(cfg.port, () =>
+            console.log('run monitor on :' + cfg.port + ', store ' + store.kind + ', auth ' + cfg.authMode));
+    }, e => { console.error('store init failed', e); process.exit(1); });
+}

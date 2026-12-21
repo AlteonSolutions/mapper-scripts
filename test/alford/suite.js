@@ -21,6 +21,7 @@ const STANDALONE = [
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
     'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
     'chartworkbook', 'firstyear', 'cloudprogress', 'modelingbrand', 'hftheatre', 'prospectingstyle', 'lastfullyear', 'shorthistory', 'averagegifts',
+    'runmonitor', 'runmonitorserver',
 ];
 
 // Left out, each for a reason. Most want a deck the macro produced or a

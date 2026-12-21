@@ -6,6 +6,8 @@
 // mapper.js warns when the two differ - which only means a stale cached copy
 // if they are stamped together.
 //
+// run_monitor.js because mapper.js loads it on a cloud run.
+//
 // A brand added to the pipeline adds its fill module here. Shared by the
 // stamper and by the check that the stamp is not stale, so those two cannot
 // drift apart and disagree about what counts as served.
@@ -13,4 +15,5 @@ module.exports = ['mapper.js', 'sector-selection.js', 'analytics_compute.js', 'a
                   'alford_ppt_compute.js', 'alford_deck.js',
                   'alford_deck_fill.js', 'hf_deck_fill.js',
                   'alford_workbooks.js', 'alford_modeling.js', 'alford_maps.js',
+                  'run_monitor.js',
                   'templates/'];
