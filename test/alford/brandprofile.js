@@ -75,6 +75,20 @@ pipeline.brands.forEach(function (b) {
             console.log('  FAIL ' + b + ': ' + pair[0] + ' is missing - ' + pair[1]);
         }
     });
+    // The colour its workbooks are styled in (the prospecting headers) has to
+    // be the brand's own, not one typed from memory: the deck design's
+    // accent 1. A brand added without one stops here instead of shipping a
+    // workbook in somebody else's colour, or none.
+    if (!/^[0-9A-F]{6}$/.test(p.colour || '')) {
+        fail++; console.log('  FAIL ' + b + ': no brand colour in its profile (six hex digits) - got ' + JSON.stringify(p.colour));
+    } else if (fs.existsSync(path.join(ROOT, p.deck))) {
+        const z = require(path.join(ROOT, 'node_modules/fflate')).unzipSync(fs.readFileSync(path.join(ROOT, p.deck)),
+            { filter: f => /^ppt\/theme\/theme\d+\.xml$/.test(f.name) });
+        const accents = Object.keys(z).map(k => ((new TextDecoder().decode(z[k])
+            .match(/<a:accent1>\s*<a:srgbClr val="([0-9A-Fa-f]{6})"/) || [])[1] || '').toUpperCase());
+        if (accents.indexOf(p.colour) >= 0) { pass++; console.log('  ok   ' + b + ': styled in ' + p.colour + ', its deck\'s accent 1'); }
+        else { fail++; console.log('  FAIL ' + b + ': colour ' + p.colour + ' is not its deck\'s accent 1 (' + accents.join(', ') + ')'); }
+    }
     // The fill module has to exist AND set the global the pipeline will look
     // for, or the deck is fetched and then filled by nothing.
     const mod = path.join(ROOT, p.fillModule + '.js');

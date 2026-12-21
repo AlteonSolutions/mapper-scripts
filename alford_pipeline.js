@@ -62,7 +62,10 @@
             label: 'Alford',
             deck: 'templates/alford/Alford_Analytics_Deck_2.0.pptx',
             macro: 'templates/alford/Alford_Analytics_Macro.xlsm',
-            fillModule: 'alford_deck_fill'
+            fillModule: 'alford_deck_fill',
+            // The brand colour the workbooks are styled in: the deck theme's
+            // accent 1, which the modeling file's colours come from as well.
+            colour: '006D63'
         },
         // Hey Fundraiser!'s 360° Analytics. Its own deck and fill map, and its
         // own macro file for the modeling workbook: Alford's model with HF's
@@ -72,7 +75,8 @@
             label: 'Hey Fundraiser!',
             deck: 'templates/hf/HF_Analytics_Deck.pptx',
             macro: 'templates/hf/HF_Analytics_Macro.xlsm',
-            fillModule: 'hf_deck_fill'
+            fillModule: 'hf_deck_fill',
+            colour: '56153C'
         }
     };
 
@@ -199,9 +203,8 @@
 
             step('Building the prospecting workbook', { stage: 'prospecting' });
             var prospectingSheets = root.AlfordWorkbooks.prospecting(result);
-            var prospecting = new Uint8Array(XLSX.write(
-                root.AlfordWorkbooks.toWorkbook(prospectingSheets, XLSX),
-                { bookType: 'xlsx', type: 'array' }));
+            var prospecting = root.AlfordWorkbooks.toBytes(prospectingSheets, XLSX, root.fflate,
+                { colour: profile.colour });
 
             // Geocoding is minutes of waiting on someone else's service, and the
             // templates are a few megabytes off a CDN, so the two overlap rather
