@@ -34,6 +34,10 @@ None of this needs revisiting when a brand moves:
   shape names. This is the brand-specific artefact.
 - its entry in `PROFILES` in `alford_pipeline.js`, and the fill module's
   global in `GLOBALS` beside it
+- `templates/alford/Alford_Analytics_Macro.xlsm` – the macro workbook the
+  Interactive Modeling file is built from. It names no brand, but its cell
+  styles are Alford teal, so every brand needs its own copy in its own
+  colours (step 2)
 - `alford_ppt_compute.js` — mostly brand-neutral: it computes the values a
   development analytics deck shows. A brand wanting a figure nobody else shows
   adds it here; it does not get its own copy.
@@ -91,6 +95,15 @@ takes the designed deck and renames what the fill map needs to address,
 asserting what it is about to touch and failing loudly if the designer has
 moved it. Do not rename by hand in PowerPoint — names drift the moment a shape
 is copied or grouped. `shapenames.js` catches that drift later.
+
+The modeling workbook gets the brand's colours the same way (Duke, December
+2026, for every brand): no client opens a modeling file in Alford teal.
+`tools/build_hf_macro.js` is the pattern. It copies Alford's macro to
+`templates/<brand>/`, swaps the teal for the brand's colours in
+`xl/styles.xml` and nothing else, and fails if the colours it expects have
+moved. Take the colours from the brand's deck design rather than inventing
+them, point the brand's `PROFILES` entry `macro` at the new file, check that
+Alford's modeling output is unchanged, and render both sheets to look at them.
 
 **3. Write the fill map.** The per-brand work. Start from
 `alford_deck_fill.js`: for Databasey and HeyFundraiser, whose decks carry
