@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="data.js"></script>
+<style>
+  @font-face { font-family:'Montserrat'; font-weight:400; src:url(fonts/Montserrat-Regular.ttf); }
+  @font-face { font-family:'Montserrat'; font-weight:400; font-style:italic; src:url(fonts/Montserrat-Italic.ttf); }
+  @font-face { font-family:'Montserrat'; font-weight:500; src:url(fonts/Montserrat-Medium.ttf); }
+  @font-face { font-family:'Montserrat'; font-weight:600; src:url(fonts/Montserrat-SemiBold.ttf); }
+  @font-face { font-family:'Montserrat'; font-weight:700; src:url(fonts/Montserrat-Bold.ttf); }
+  @font-face { font-family:'Playfair Display'; font-weight:400 900; src:url('fonts/PlayfairDisplay[wght].ttf'); }
+  @font-face { font-family:'Playfair Display'; font-style:italic; font-weight:400 900; src:url('fonts/PlayfairDisplay-Italic[wght].ttf'); }
+  :root { --plum:#56153C; --plum2:#3a0d28; --mag:#BA2785; --tan:#BBA16F; --ink:#2B2B2B; --pink:#FFC4EA; --cream:#FBF6F1; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { width:1920px; height:1080px; overflow:hidden; background:#000; font-family:'Montserrat',sans-serif; }
+  .scene { position:absolute; inset:0; opacity:0; overflow:hidden; }
+  .abs { position:absolute; }
+  .center { left:0; right:0; text-align:center; }
+  /* A: hook */
+  #A { background:radial-gradient(1200px 800px at 50% 40%, #6d1d4d 0%, var(--plum) 55%, var(--plum2) 100%); }
+  .logo { width:300px; height:300px; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  .logo { overflow:hidden; } .logo img { width:262px; height:262px; border-radius:50%; object-fit:cover; }
+  .big { font-weight:700; color:#fff; font-size:96px; letter-spacing:-1px; line-height:1.08; }
+  .pinkt { color:var(--pink); }
+  /* B: stat */
+  #B { background:var(--cream); }
+  .stat { font-weight:700; font-size:300px; color:var(--mag); letter-spacing:-8px; line-height:1; }
+  .sub { font-weight:600; font-size:52px; color:var(--plum); }
+  .src { font-size:22px; color:#8a7a80; font-style:italic; }
+  /* C: deck */
+  #C { background:linear-gradient(160deg, var(--plum) 0%, var(--plum2) 100%); }
+  .card { width:880px; height:660px; border-radius:18px; overflow:hidden; background:#fff; box-shadow:0 30px 80px rgba(0,0,0,.45); }
+  .card img { width:100%; height:100%; object-fit:cover; display:block; }
+  .kicker { font-weight:700; font-size:30px; letter-spacing:6px; color:var(--tan); text-transform:uppercase; }
+  .title { font-weight:700; font-size:84px; color:#fff; }
+  .cap { font-weight:600; font-size:44px; color:#fff; }
+  #C_world { position:absolute; left:0; top:0; transform-origin:0 0; }
+  .cam { position:absolute; width:1600px; height:1200px; background:#fff; border-radius:10px; overflow:visible;
+         box-shadow:0 50px 140px rgba(0,0,0,.5); }
+  .cam img { width:1600px; height:1200px; display:block; border-radius:10px; }
+  .cam img.flow { position:absolute; left:0; top:0; opacity:0; }
+  /* the highlight: four magenta corners that lock on, like a viewfinder */
+  .ring { position:absolute; --d:0px; }
+  .ring i { position:absolute; width:var(--bs, 58px); height:var(--bs, 58px); border:0 solid var(--mag); border-radius:6px; }
+  .ring i:nth-child(1) { left:calc(-1 * var(--d)); top:calc(-1 * var(--d)); border-width:var(--bw, 11px) 0 0 var(--bw, 11px); border-top-left-radius:14px; }
+  .ring i:nth-child(2) { right:calc(-1 * var(--d)); top:calc(-1 * var(--d)); border-width:var(--bw, 11px) var(--bw, 11px) 0 0; border-top-right-radius:14px; }
+  .ring i:nth-child(3) { left:calc(-1 * var(--d)); bottom:calc(-1 * var(--d)); border-width:0 0 var(--bw, 11px) var(--bw, 11px); border-bottom-left-radius:14px; }
+  .ring i:nth-child(4) { right:calc(-1 * var(--d)); bottom:calc(-1 * var(--d)); border-width:0 var(--bw, 11px) var(--bw, 11px) 0; border-bottom-right-radius:14px; }
+  #C_call { z-index:40; }
+  /* the workbook scenes' highlight: bracket + big number, on cream */
+  .wb-ring { --bs:40px; --bw:8px; z-index:20; }
+  .bigc .n { font-family:'Playfair Display',serif; font-style:italic; font-weight:700; color:var(--plum); line-height:1; white-space:nowrap; }
+  .bigc .l { font-weight:600; font-size:28px; line-height:1.3; color:var(--plum); margin-top:10px; }
+  .bigc .l span { color:var(--mag); }
+  .arrowsvg { position:absolute; left:0; top:0; z-index:25; overflow:visible; }
+  /* H: how it works */
+  #H { background:radial-gradient(1200px 800px at 50% 40%, #6d1d4d 0%, var(--plum) 55%, var(--plum2) 100%); }
+  .hcard { position:absolute; width:400px; text-align:center; }
+  .hcard .pic { width:400px; height:250px; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 26px 70px rgba(0,0,0,.45); }
+  .hcard .pic img { width:100%; height:100%; object-fit:cover; object-position:top left; display:block; }
+  .hcard .cap { font-weight:600; font-size:28px; color:#fff; margin-top:22px; }
+  /* style 3: straight on the table */
+  .s3 { width:500px; color:#fff; }
+  .s3 .n { font-family:'Playfair Display',serif; font-style:italic; font-weight:700; line-height:.95; white-space:nowrap; }
+  .s3 .l1 { font-weight:600; font-size:34px; line-height:1.3; color:var(--pink); margin-top:16px; }
+  .s3 .l2 { font-weight:500; font-size:34px; line-height:1.3; color:#fff; }
+  /* style 4: logo badge */
+  .s4 { width:400px; height:400px; border-radius:50%; background:#fff; box-shadow:0 30px 80px rgba(0,0,0,.45); position:relative; }
+  .s4 svg { position:absolute; left:0; top:0; }
+  .s4 .c { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+           font-family:'Playfair Display',serif; font-weight:700; color:var(--plum); line-height:1; }
+  /* D/E: workbooks */
+  #M, #D, #E { background:var(--cream); }
+  .win { background:#fff; border-radius:16px; box-shadow:0 30px 90px rgba(86,21,60,.25); overflow:hidden; border:1px solid #e6dde2; }
+  .bar { height:46px; background:#f1ecef; display:flex; align-items:center; padding:0 18px; gap:10px; border-bottom:1px solid #e3dade; }
+  .dot { width:14px; height:14px; border-radius:50%; background:#d8cfd4; }
+  .fname { margin-left:16px; font-size:19px; color:#6b5a63; font-weight:600; }
+  table { border-collapse:collapse; width:100%; font-size:23px; color:var(--ink); }
+  th { background:var(--plum); color:#fff; font-weight:600; text-align:left; padding:14px 16px; font-size:20px; }
+  td { padding:11px 16px; border-bottom:1px solid #eee5ea; white-space:nowrap; }
+  .yes { display:inline-block; background:var(--mag); color:#fff; border-radius:20px; padding:2px 14px; font-size:18px; font-weight:600; }
+  .tabs { display:flex; gap:4px; padding:10px 12px; background:#f6f1f4; border-top:1px solid #e3dade; }
+  .tab { font-size:16px; padding:7px 12px; border-radius:6px 6px 0 0; color:#6b5a63; background:#ece4e9; font-weight:600; white-space:nowrap; }
+  .tab.on { background:var(--plum); color:#fff; }
+  .side h2 { font-weight:700; font-size:68px; color:var(--plum); line-height:1.05; }
+  .side p { font-weight:500; font-size:32px; color:#5a4650; line-height:1.4; margin-top:26px; }
+  .chips { margin-top:30px; display:flex; flex-wrap:wrap; gap:12px; }
+  .chip { font-size:22px; font-weight:600; color:var(--plum); border:2px solid var(--tan); border-radius:30px; padding:8px 18px; }
+  .rule td { border-bottom:2px solid var(--plum); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  #E_tbl td, #E_tbl th { padding:12px 12px; font-size:20px; }
+  #E_tbl th { font-size:17px; }
+  .growth { text-align:center; font-weight:700; }
+  .hot { background:var(--pink); color:var(--plum); border-radius:8px; }
+  .tgt { color:var(--plum); font-weight:600; }
+  /* F: end */
+  #F { background:radial-gradient(1200px 800px at 50% 45%, #6d1d4d 0%, var(--plum) 55%, var(--plum2) 100%); }
+  .url { font-weight:600; font-size:40px; color:var(--pink); letter-spacing:1px; }
+  /* wipe */
+  #wipe, #wipe2 { position:absolute; inset:0; z-index:50; }
+  #wipe { background:var(--mag); } #wipe2 { background:var(--tan); z-index:49; }
+</style></head>
+<body>
+
+<div class="scene" id="A">
+  <div class="abs logo" id="A_logo" style="left:810px; top:170px;"><img src="assets/logo.png"></div>
+  <div class="abs center big" id="A_l1" style="top:560px;">Your donor data</div>
+  <div class="abs center big" id="A_l2" style="top:670px;">is telling a <span class="pinkt">story.</span></div>
+</div>
+
+<div class="scene" id="B">
+  <div class="abs center sub" id="B_pre" style="top:150px;">Nationally, donors who give again:</div>
+  <div class="abs center stat" id="B_stat" style="top:250px;">0.0%</div>
+  <div class="abs center sub" id="B_l1" style="top:610px; font-size:60px; color:var(--ink);">More than half never come back.</div>
+  <div class="abs center sub" id="B_l2" style="top:720px; font-size:60px;">Which of <span id="B_y" style="color:var(--mag);display:inline-block;position:relative;transform-origin:50% 70%">yours<svg id="B_ys" width="230" height="40" style="position:absolute;left:50%;margin-left:-115px;bottom:-30px;overflow:visible"><path d="M6 24 C 60 6, 150 36, 224 12" stroke="#BBA16F" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="260" stroke-dashoffset="260"/></svg></span> are slipping away?</div>
+  <div class="abs center src" id="B_src" style="top:960px;">National donor retention, Fundraising Effectiveness Project (AFP Global &amp; Giving Tuesday)</div>
+</div>
+
+<div class="scene" id="C">
+  <div class="abs center kicker" id="C_k" style="top:46px; font-size:30px; z-index:30;">Hey Fundraiser!</div>
+  <div class="abs center title" id="C_t" style="top:86px; font-size:96px; z-index:30;">360° Analytics</div>
+  <div id="C_world"></div>
+  <svg id="C_arrow" class="abs" width="1920" height="1080" style="left:0;top:0;z-index:39"><path id="C_ap" fill="none" stroke-linecap="round"/><path id="C_ah" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="abs" id="C_call"></div>
+  <div class="abs center" id="C_cnt" style="top:70px;z-index:45;opacity:0">
+    <div style="font-weight:700;font-size:26px;letter-spacing:7px;color:var(--tan)">THOSE WERE JUST THE HIGHLIGHTS</div>
+    <div style="font-weight:600;font-size:58px;color:#fff;margin-top:14px"><b class="cn" data-n="28" style="color:var(--pink)">0</b> pages of analysis <span style="color:var(--tan)">·</span> <b class="cn" data-n="21" style="color:var(--pink)">0</b> charts <span style="color:var(--tan)">·</span> <b class="cn" data-n="4" style="color:var(--pink)">0</b> donor maps</div>
+  </div>
+  <div id="C_grid" class="abs" style="left:0;top:0;z-index:44"></div>
+</div>
+
+<div class="scene" id="M">
+  <div class="abs side" id="M_side" style="left:100px; top:300px; width:480px;">
+    <h2>Explore<br>every donor.</h2>
+    <p id="M_p1">The Interactive Donor Map zooms from the whole region to a single neighbourhood.</p>
+    <p id="M_p2" style="color:var(--mag);font-weight:600">Flip a layer to see where the giving comes from.</p>
+  </div>
+  <div class="abs win" id="M_win" style="left:640px; top:170px; width:1200px;">
+    <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Interactive Donor Map.html</div></div>
+    <div style="position:relative;width:1200px;height:688px;overflow:hidden">
+      <img id="M_img" src="mapframes/m000.jpg" style="width:1200px;height:688px;display:block">
+      <svg id="M_cur" width="40" height="52" style="position:absolute;left:0;top:0;opacity:0;overflow:visible"><circle id="M_clk" cx="4" cy="4" r="0" fill="rgba(186,39,133,.35)"/><path d="M2 2 L2 40 L12 30 L19 46 L26 43 L19 27 L33 27 Z" fill="#111" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+</div>
+
+<div class="scene" id="D">
+  <div class="abs side" id="D_side" style="left:110px; top:150px; width:600px;">
+    <h2>Know who<br>to ask next.</h2>
+    <p>The Prospecting workbook sorts your donors into the lists that matter.</p>
+    <div class="chips" id="D_chips" style="display:none"></div>
+    <div class="bigc" id="D_big" style="margin-top:34px"><div class="n" style="font-size:150px">55</div>
+      <svg width="330" height="30" style="display:block;margin-top:6px"><path class="sw" d="M6 20 C 80 4, 180 30, 324 8" stroke="#BBA16F" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="340" stroke-dashoffset="340"/></svg>
+      <div class="l">major gift prospects identified.</div></div>
+  </div>
+  <div class="abs ring wb-ring" id="D_ring"><i></i><i></i><i></i><i></i></div>
+  <svg class="arrowsvg" width="1920" height="1080"><path id="D_ap" fill="none" stroke="#BBA16F" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/><path id="D_ah" fill="none" stroke="#BBA16F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="abs win" id="D_win" style="left:800px; top:130px; width:1020px;">
+    <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Prospecting.xlsx</div></div>
+    <table id="D_tbl"></table>
+    <div class="tabs" id="D_tabs"></div>
+  </div>
+</div>
+
+<div class="scene" id="E">
+  <div class="abs side" id="E_side" style="left:100px; top:170px; width:500px;">
+    <h2>Plan the<br>next five years.</h2>
+    <p>The Interactive Modeling workbook turns your history into growth targets. Change a rate and watch the years respond.</p>
+    <div class="bigc" id="E_big" style="margin-top:30px"><div class="n" style="font-size:104px"></div>
+      <svg width="330" height="30" style="display:block;margin-top:8px"><path class="sw" d="M6 20 C 80 4, 180 30, 324 8" stroke="#BBA16F" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="340" stroke-dashoffset="340"/></svg>
+      <div class="l">FY29 foundations target,<br>at <span id="E_rate">2%</span> growth.</div></div>
+  </div>
+  <div class="abs ring wb-ring" id="E_ring"><i></i><i></i><i></i><i></i></div>
+  <svg class="arrowsvg" width="1920" height="1080"><path id="E_ap" fill="none" stroke="#BBA16F" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/><path id="E_ah" fill="none" stroke="#BBA16F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="abs win" id="E_win" style="left:640px; top:220px; width:1200px;">
+    <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Interactive Modeling.xlsx · Projections by Year</div></div>
+    <table id="E_tbl"></table>
+  </div>
+</div>
+
+<div class="scene" id="H">
+  <div class="abs center big" id="H_t1" style="top:60px; font-size:78px;">One export.</div>
+  <div class="abs center big" id="H_t2" style="top:150px; font-size:78px;"><span class="pinkt">Everything</span> you just saw.</div>
+  <div class="abs" id="H_file" style="left:850px; top:430px; width:220px; height:280px;">
+    <svg width="220" height="280"><path d="M18 10 H150 L210 70 V262 a8 8 0 0 1 -8 8 H18 a8 8 0 0 1 -8 -8 V18 a8 8 0 0 1 8 -8 Z" fill="#fff"/><path d="M150 10 V62 a8 8 0 0 0 8 8 H210" fill="#E8DDE3"/>
+      <rect x="30" y="120" width="160" height="12" rx="3" fill="#E8DDE3"/><rect x="30" y="146" width="160" height="12" rx="3" fill="#E8DDE3"/><rect x="30" y="172" width="120" height="12" rx="3" fill="#E8DDE3"/>
+      <rect x="30" y="212" width="86" height="34" rx="6" fill="#56153C"/><text x="73" y="236" text-anchor="middle" font-family="Montserrat" font-weight="700" font-size="18" fill="#fff">XLSX</text></svg>
+    <div style="font-weight:600;font-size:24px;color:#FFC4EA;text-align:center;margin-top:14px;white-space:nowrap;margin-left:-60px;width:340px">Your donor export</div>
+  </div>
+  <svg class="arrowsvg" width="1920" height="1080" id="H_lines"></svg>
+  <div id="H_cards"></div>
+</div>
+
+<div class="scene" id="F">
+  <div class="abs logo" id="F_logo" style="left:810px; top:170px;"><img src="assets/logo.png"></div>
+  <div class="abs center big" id="F_t" style="top:540px; font-size:110px;">360° Analytics</div>
+  <div class="abs center cap" id="F_s" style="top:690px; font-weight:500; color:#f3dce9;">See where giving is healthy, where it's at risk,<br>and where your next major gift will come from.</div>
+  <div class="abs center url" id="F_u" style="top:900px;">heyfundraiser.com</div>
+</div>
+
+<div id="wipe2"></div><div id="wipe"></div>
+
+<script>
+const D = window.DATA;
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eo = x => 1 - Math.pow(1 - x, 3);                    // ease out cubic
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const back = x => { const c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const money = v => '$' + Math.round(v).toLocaleString('en-US');
+
+// scene windows [start, end]
+const SC = { A: [0, 6.0], B: [6.0, 13.4], C: [13.4, 50.9], M: [50.9, 57.4], D: [57.4, 63.9], E: [63.9, 70.4], H: [70.4, 75.9], F: [75.9, 81.9] };
+// A, B, D, E, F were cut for the first, shorter reel; their choreography is kept
+// and played slower: O is where each scene started then, LEN how long it ran.
+const O = { A: 0, B: 3.2, D: 11.9, E: 14.6, F: 17.3 }, LEN = { A: 3.2, B: 3.5, D: 2.7, E: 2.7, F: 2.3 };
+// PLAY: how long each scene's choreography takes in real seconds (the pace already
+// approved); a scene longer than that holds on its finished frame for reading.
+const PLAY = { A: 4.2, B: 5.2, D: 5.0, E: 5.0, F: 4.4 };
+const loc = (T, id) => O[id] + (T - SC[id][0]) * LEN[id] / PLAY[id];
+const WIPES = [6.0, 13.4, 50.9, 57.4, 63.9, 70.4, 75.9];
+const T_END = 81.9;
+
+// ---- build content ----
+// The slides lie on a table; the camera bounces from one to the next, and on each
+// a ring pops round the figure that matters while a sticker counts it up.
+// ring: slide px (1600x1200); pos: card centre on the table; rot: its tilt.
+// side: which side of the slide the highlight sits on (-1 left, 1 right); the camera
+// lands with the slide pushed the other way, leaving a clear plum column.
+const STYLE = (location.search.match(/style=(\d)/) || [])[1] || '3';
+const SLIDES = [
+  { f: 'h4-04',  pos: [800, 600],   rot: -3, ring: [70, 520, 440, 640],    side: -1, n: 1872739,
+    big: v => money(v), size3: 104, l1: 'raised in FY26.', l2: '',
+    badge: v => '$' + (v / 1e6).toFixed(2) + 'M', size4: 84, top: 'TOTAL RAISED', bot: 'IN FY26' },
+  { f: 'h10-10', pos: [2700, 100],  rot: 4,  ring: [1180, 340, 1480, 960], side: 1, n: 16,
+    big: v => '+' + Math.round(v) + '%', size3: 190, l1: 'more revenue', l2: 'than FY25.',
+    badge: v => '+' + Math.round(v) + '%', size4: 104, top: 'REVENUE GROWTH', bot: 'FY25 TO FY26' },
+  { f: 'h17-17', pos: [4600, 700],  rot: -2, ring: [865, 335, 1060, 460],  side: 1, n: 40,
+    big: v => String(Math.round(v)), size3: 210, l1: 'of every 100 still giving', l2: 'in their third year.',
+    badge: v => String(Math.round(v)), size4: 120, top: 'OF EVERY 100 DONORS', bot: 'STILL GIVING IN YEAR THREE' },
+  { f: 'h21-21', pos: [2600, 2000], rot: 3,  ring: [130, 290, 380, 530],   side: -1, n: 65,
+    big: v => Math.round(v) + '%', size3: 190, l1: 'of individuals came back.', l2: 'The nation? 45.3%.',
+    badge: v => Math.round(v) + '%', size4: 104, top: 'INDIVIDUALS RETAINED', bot: 'VS 45.3% NATIONALLY' },
+  { f: 'h31-31', pos: [4500, 2500], rot: -3, ring: [1000, 470, 1290, 710], side: 1, n: null,
+    big: () => 'Hot<br>spots', size3: 150, l1: 'see exactly where', l2: 'your donors live.',
+    badge: () => 'Hot<br>spots', size4: 66, top: 'WHERE DONORS LIVE', bot: 'FY26 DONOR MAP' }];
+const C_INTRO = 5.2, C_L = 5.3, C_TRAVEL = 1.2, C_DIVE = 2.2;   // the first move, overview to slide 1, is slower and smooth
+// PRE: time on a slide before its call-out comes in. The donor journey plays FY21 -> FY22 -> FY23 first,
+// with the deck's own fade, and only then is the third year called out.
+const PRE = [0, 0, 2.6, 0, 0], FLOW = 2;
+const arrive = i => C_INTRO + i * C_L + PRE.slice(0, i).reduce((a, b) => a + b, 0);
+const G0 = arrive(4) + C_L - 1.9;            // when the table pulls away into the grid of every page
+// all 28 analysis pages, 7 x 4; the five the camera visited get a magenta edge
+const GRID = [...Array(28).keys()].map(i => i + 4), FEAT = [4, 10, 17, 21, 31];
+const tiles = GRID.map((pg, i) => { const d = document.createElement('div'); const c = i % 7, r = Math.floor(i / 7);
+  d.style.cssText = 'position:absolute;left:' + (100 + c * 248) + 'px;top:' + (250 + r * 190) + 'px;width:232px;height:174px;background:#fff;border-radius:6px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4);'
+    + (FEAT.includes(pg) ? 'outline:5px solid #BA2785;' : '');
+  d.innerHTML = '<img src="assets/grid/g-' + String(pg).padStart(2, '0') + '.png" style="width:232px;height:174px;display:block">';
+  $('C_grid').appendChild(d); return d; });
+const cams = SLIDES.map(sl => { const c = document.createElement('div'); c.className = 'cam';
+  c.style.left = (sl.pos[0] - 800) + 'px'; c.style.top = (sl.pos[1] - 600) + 'px';
+  const r = sl.ring, P = 16;
+  c.innerHTML = '<img src="assets/' + sl.f + '.png">' + (sl.f === 'h17-17' ? '<img class="flow" src="assets/h16-16.png"><img class="flow" src="assets/h15-15.png">' : '') + '<div class="ring" style="left:' + (r[0] - P) + 'px;top:' + (r[1] - P) + 'px;width:' + (r[2] - r[0] + 2 * P) + 'px;height:' + (r[3] - r[1] + 2 * P) + 'px"><i></i><i></i><i></i><i></i></div>';
+  $('C_world').appendChild(c); return c; });
+const calls = SLIDES.map((sl, i) => { const d = document.createElement('div'); d.style.position = 'absolute';
+  if (STYLE === '3') {
+    d.className = 's3'; d.innerHTML = '<div class="n" style="font-size:' + sl.size3 + 'px"></div>'
+      + '<svg width="420" height="34" style="display:block;margin-top:10px"><path class="sw" d="M6 22 C 100 4, 220 34, 414 10" stroke="#BBA16F" stroke-width="7" fill="none" stroke-linecap="round"/></svg>'
+      + '<div class="l1">' + sl.l1 + '</div><div class="l2">' + sl.l2 + '</div>';
+  } else {
+    const fs = t => t.length > 18 ? 16 : 19, ls = t => t.length > 18 ? 4 : 6;
+    d.className = 's4'; d.innerHTML = '<svg width="400" height="400"><g class="spin" style="transform-origin:200px 200px">'
+      + '<circle cx="200" cy="200" r="184" stroke="#BA2785" stroke-width="3" fill="none"/><circle cx="200" cy="200" r="124" stroke="#BA2785" stroke-width="2" fill="none" opacity=".45"/>'
+      + '<defs><path id="at' + i + '" d="M 46 200 A 154 154 0 0 1 354 200"/><path id="ab' + i + '" d="M 50 214 A 150 150 0 0 0 350 214"/></defs>'
+      + '<text font-family="Montserrat" font-weight="600" font-size="' + fs(sl.top) + '" letter-spacing="' + ls(sl.top) + '" fill="#56153C"><textPath href="#at' + i + '" startOffset="50%" text-anchor="middle">' + sl.top + '</textPath></text>'
+      + '<text font-family="Montserrat" font-weight="600" font-size="' + fs(sl.bot) + '" letter-spacing="' + ls(sl.bot) + '" fill="#BBA16F"><textPath href="#ab' + i + '" startOffset="50%" text-anchor="middle">' + sl.bot + '</textPath></text>'
+      + '</g></svg><div class="c" style="font-size:' + sl.size4 + 'px"></div>';
+  }
+  $('C_call').appendChild(d); return d; });
+// The table: all 28 analysis pages in deck order, 7 across and 4 down, either lined up
+// (layout=grid) or tossed loosely into the same slots (layout=scatter). Columns are far
+// enough apart that, with the camera on a highlight, no neighbour reaches its text column.
+const LAYOUT = (location.search.match(/layout=(\w+)/) || [])[1] || 'grid';
+const SX = 2600, SY = 1500, FEATP = [4, 10, 17, 21, 31];
+const jit = (pg, k) => { const v = Math.sin(pg * 12.9898 + k * 78.233) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+const slot = pg => { const i = pg - 4, c = i % 7, r = Math.floor(i / 7);
+  return LAYOUT === 'grid' ? { x: c * SX, y: r * SY, rot: 0 }
+    : { x: c * SX + 220 * jit(pg, 1), y: r * SY + 160 * jit(pg, 2), rot: 6 * jit(pg, 3) }; };
+SLIDES.forEach((sl, i) => { const q = slot(FEATP[i]); sl.pos = [q.x, q.y]; sl.rot = LAYOUT === 'grid' ? 0 : q.rot;
+  cams[i].style.left = (q.x - 800) + 'px'; cams[i].style.top = (q.y - 600) + 'px'; });
+const EXTRAS = [];
+[...Array(28).keys()].map(i => i + 4).filter(p => !FEATP.includes(p)).forEach(pg => { const q = slot(pg), c = document.createElement('div');
+  c.className = 'cam'; c.style.left = (q.x - 800) + 'px'; c.style.top = (q.y - 600) + 'px';
+  c.innerHTML = '<img src="assets/big/b-' + String(pg).padStart(2, '0') + '.png">';
+  $('C_world').insertBefore(c, $('C_world').firstChild); EXTRAS.push({ el: c, rot: q.rot, x: q.x, y: q.y, pg }); });
+// The opening overview is the same 7 x 4 grid, tile for tile, as the one the section ends
+// on (232 x 174 tiles, 248 x 190 apart, top-left tile at 100, 250): the cards sit at these
+// tight positions at scale 0.145, then spread out to the wide table as the camera dives.
+const TS = 0.145, tight = pg => { const i = pg - 4; return { x: (i % 7) * 248 / TS, y: Math.floor(i / 7) * 190 / TS }; };
+const OVERVIEW = { x: (960 - 216) / TS, y: (560 - 337) / TS, s: TS };
+const ALL = SLIDES.map((sl, i) => ({ el: cams[i], pg: FEATP[i], w: sl.pos }))
+  .concat(EXTRAS.map(e => ({ el: e.el, pg: e.pg, w: [e.x, e.y] })));
+// focus pose: lean the camera from the card's centre toward its ring, so the sticker has room
+const focus = i => { const sl = SLIDES[i], rc = [(sl.ring[0] + sl.ring[2]) / 2 - 800, (sl.ring[1] + sl.ring[3]) / 2 - 600];
+  return { x: sl.pos[0] + sl.side * 330, y: sl.pos[1] + rc[1] * 0.15, s: 0.7 }; };
+const backOut = (x, c = 1.3) => 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
+
+const LISTS = ['Renewals', 'Major Gift', 'Lapsed Major', 'Mid-Level', 'Planned Giving'];
+$('D_chips').innerHTML = LISTS.map(l => '<span class="chip">' + l + '</span>').join('');
+$('D_tbl').innerHTML = '<tr><th>ID</th><th>Name</th>' + LISTS.map(l => '<th>' + l + '</th>').join('') + '</tr>'
+  + D.P.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td>' + r[2].map(v => '<td>' + (v === 'Yes' ? '<span class="yes">Yes</span>' : '') + '</td>').join('') + '</tr>').join('');
+const tabNames = { 'All Prospects': 'All', 'Major Gift Prospects': 'Major Gift', 'Lapsed Major Donors': 'Lapsed Major',
+  'Mid-Level Giving Prospects': 'Mid-Level', 'Planned Giving Prospects': 'Planned Giving', 'Decreased Giving Donors': 'Decreased',
+  'Consecutive Giving Donors': 'Consecutive', 'Renewals': 'Renewals' };
+$('D_tabs').innerHTML = D.counts.map((c, i) => '<span class="tab' + (i === 0 ? ' on' : '') + '">' + tabNames[c[0]] + ' · ' + c[1] + '</span>').join('');
+const dRows = [...$('D_tbl').querySelectorAll('tr')].slice(1);
+const pills = [...$('D_tbl').querySelectorAll('.yes')];
+const chips = [...$('D_chips').children];
+
+$('E_tbl').innerHTML = '<tr><th>Source</th><th>Growth</th><th>FY24</th><th>FY25</th><th>FY26</th><th>Target FY27</th><th>Target FY28</th><th>Target FY29</th></tr>'
+  + D.M.map((m, i) => '<tr><td>' + m.name + '</td><td class="growth" id="g' + i + '"></td>'
+    + m.act.map(a => '<td class="num">' + money(a) + '</td>').join('')
+    + [0, 1, 2].map(k => '<td class="num tgt" id="t' + i + '_' + k + '"></td>').join('') + '</tr>').join('');
+const eRows = [...$('E_tbl').querySelectorAll('tr')].slice(1);
+
+function vis(id, t) { const [a, b] = SC[id]; $(id).style.opacity = (t >= a - 0.45 && t < b + 0.45) ? 1 : 0; }
+function show(el, o, x = 0, y = 0, s = 1) {
+  el.style.opacity = o; el.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+}
+
+function render(T) {
+  let t = T;
+  // Each scene is revealed by a slanted band sweeping right to left: the new
+  // scene is clipped to the right of the band's trailing edge, the band leads.
+  const ids = ['A', 'B', 'C', 'M', 'D', 'E', 'H', 'F'];
+  ids.forEach((id, i) => { const [a, b] = SC[id]; const el = $(id);
+    el.style.zIndex = i; el.style.opacity = (T >= a - 0.45 && T < b + 0.45) ? 1 : 0; el.style.clipPath = 'none'; });
+  const SK = 160, MAG = 140, TAN = 46;
+  const band = (el, x0, x1) => el.style.clipPath = 'polygon(' + (x0 + SK) + 'px 0,' + (x1 + SK) + 'px 0,' + (x1 - SK) + 'px 1080px,' + (x0 - SK) + 'px 1080px)';
+  $('wipe').style.clipPath = $('wipe2').style.clipPath = 'polygon(0 0,0 0,0 0)';
+  WIPES.forEach((w, i) => {
+    const p = prog(T, w - 0.45, w + 0.45);
+    if (p <= 0) { $(ids[i + 1]).style.opacity = 0; return; }
+    if (p >= 1) { $(ids[i]).style.opacity = 0; return; }
+    const edge = 1920 + SK + MAG + TAN - eio(p) * (1920 + 2 * (SK + MAG + TAN));
+    $(ids[i + 1]).style.clipPath = 'polygon(' + (edge + MAG + TAN + SK) + 'px 0,2400px 0,2400px 1080px,' + (edge + MAG + TAN - SK) + 'px 1080px)';
+    band($('wipe'), edge, edge + MAG);
+    band($('wipe2'), edge + MAG, edge + MAG + TAN);
+  });
+
+  // A
+  { const t = loc(T, 'A'); const p = prog(t, 0.1, 0.9); show($('A_logo'), clamp(p * 2), 0, 0, 0.6 + 0.4 * back(p));
+    const l1 = eo(prog(t, 0.8, 1.5)), l2 = eo(prog(t, 1.25, 1.95));
+    show($('A_l1'), l1, 0, 40 * (1 - l1)); show($('A_l2'), l2, 0, 40 * (1 - l2));
+    const drift = 1 + 0.04 * prog(T, 0, SC.A[1]); $('A').style.transform = 'scale(' + drift + ')'; }
+
+  // B
+  { const t = loc(T, 'B'), s = O.B;
+    show($('B_pre'), eo(prog(t, s + 0.15, s + 0.6)));
+    const c = eo(prog(t, s + 0.3, s + 1.6)); $('B_stat').textContent = (45.3 * c).toFixed(1) + '%';
+    show($('B_stat'), clamp(prog(t, s + 0.3, s + 0.6)), 0, 0, 0.9 + 0.1 * c);
+    const a = eo(prog(t, s + 1.7, s + 2.2)), b = eo(prog(t, s + 2.3, s + 2.8));
+    show($('B_l1'), a, 0, 30 * (1 - a)); show($('B_l2'), b, 0, 30 * (1 - b));
+    // "yours": once the line has settled it jumps forward, wobbles, and a tan swash underlines it
+    { const r = T - SC.B[0], k = prog(r, 3.5, 4.1), w = r > 4.0 ? Math.sin((r - 4.0) * 14) * Math.exp(-(r - 4.0) * 4) : 0;
+      const g = k ? backOut(k, 2.4) : 0; $('B_y').style.margin = '0 ' + (34 * g) + 'px';
+      $('B_y').style.transform = 'scale(' + (1 + 0.32 * g) + ') rotate(' + (-3 * eo(k) + 4 * w) + 'deg)';
+      $('B_ys').querySelector('path').style.strokeDashoffset = 260 * (1 - eio(prog(r, 3.9, 4.5))); }
+    show($('B_src'), clamp(prog(t, s + 0.8, s + 1.3)) * 0.9); }
+
+  // C: the table of slides, the camera bouncing between them
+  { const s = SC.C[0], u = t - s;
+    // title, and the cards dropping onto the table one after another
+    const tin = eo(prog(u, 0.1, 0.6)), tout = eio(prog(u, 2.8, 3.3));
+    show($('C_k'), tin * (1 - tout), 0, -20 * (1 - tin)); show($('C_t'), tin * (1 - tout), 0, -20 * (1 - tin));
+    // camera: overview, then a springy hop to each card in turn, dipping out mid-flight
+    let cam = OVERVIEW, from = OVERVIEW, k = -1;
+    for (let i = 0; i < SLIDES.length; i++) {
+      const a0 = arrive(i) - (i === 0 ? C_DIVE : C_TRAVEL);
+      if (u >= a0) { from = i === 0 ? OVERVIEW : focus(i - 1); cam = focus(i); k = prog(u, a0, arrive(i)); }
+    }
+    const back = prog(u, G0, G0 + 1.7);                  // the pull-back to the whole deck
+    if (back > 0) { from = focus(SLIDES.length - 1); cam = OVERVIEW; k = back; }
+    if (k >= 0) {
+      const smooth = from === OVERVIEW || back > 0, m = smooth ? eio(k) : backOut(k), dist = Math.hypot(cam.x - from.x, cam.y - from.y), dip = i0 => 1 - (smooth ? 0 : dist / (dist + 5000)) * Math.sin(Math.PI * clamp(k));
+      const ls = Math.exp(Math.log(from.s) + (Math.log(cam.s) - Math.log(from.s)) * eio(k)) * dip();
+      cam = { x: from.x + (cam.x - from.x) * m, y: from.y + (cam.y - from.y) * m, s: ls };
+    }
+    const gk = prog(u, G0, G0 + 0.9);
+    $('C_world').style.transform = 'translate(' + (960 - cam.x * cam.s) + 'px,' + (560 - cam.y * cam.s) + 'px) scale(' + cam.s + ')';
+    let active = -1;
+    // every page: tossed in like the closing grid, then spread from tight to wide during the dive
+    const spread = eio(prog(u, C_INTRO - C_DIVE, C_INTRO - 0.3)) * (1 - eio(prog(u, G0 + 0.1, G0 + 1.6)));
+    ALL.forEach(a => { const i = a.pg - 4, ord = (i * 11) % 28, q = prog(u, 0.35 + ord * 0.035, 0.8 + ord * 0.035), tt = tight(a.pg);
+      a.el.style.left = (tt.x + (a.w[0] - tt.x) * spread - 800) + 'px'; a.el.style.top = (tt.y + (a.w[1] - tt.y) * spread - 600) + 'px';
+      a.drop = q; a.el.style.opacity = clamp(q * 3);
+      const edge = FEATP.includes(a.pg) ? eo(prog(u, G0 + 1.4, G0 + 1.9)) : 0;
+      a.el.style.outline = edge ? (5 / TS) + 'px solid rgba(186,39,133,' + edge + ')' : 'none';
+      a.el.style.transform = 'scale(' + (q ? 0.5 + 0.5 * backOut(q, 1.8) : 0) + ') rotate(' + (((i * 37) % 13) - 6) * (1 - eo(q)) + 'deg)'; });
+    cams.forEach((c, i) => {
+      const sl = SLIDES[i], vl = t - s - arrive(i), v = vl - PRE[i];   // since the camera landed; since the call-out began
+      const wob = vl > 0 ? 1 + 0.035 * Math.sin(vl * 16) * Math.exp(-vl * 5) : 1;
+      if (vl > 0) c.style.transform = 'scale(' + wob + ')';
+      if (i === FLOW) {   // FY21, then FY22, then FY23, each fading in as the deck does (PowerPoint "fade", medium)
+        const [f16, f15] = c.querySelectorAll('img.flow'), prep = clamp(prog(u, arrive(FLOW - 1) + 0.6, arrive(FLOW - 1) + 0.7) * 2);
+        f16.style.opacity = prep * (1 - prog(vl, 2.0, 2.35));
+        f15.style.opacity = prep * (1 - prog(vl, 0.9, 1.25)); }
+      const leave = i < SLIDES.length - 1 ? prog(v, C_L - C_TRAVEL - 0.25, C_L - C_TRAVEL) : 0;
+      const rp = prog(v, -0.15, 0.3), ring = c.querySelector('.ring');
+      ring.style.opacity = clamp(rp * 3) * (1 - leave) * (1 - clamp(gk * 2));
+      // corners start well outside the figure and snap in, overshooting a touch; then breathe
+      const breathe = v > 0.5 ? 5 * Math.sin((v - 0.5) * 5) : 0;
+      ring.style.setProperty('--d', ((rp ? 90 * (1 - backOut(rp, 2.2)) : 90) + breathe) + 'px');
+      if (v > -0.1 && leave < 1) active = i;
+    });
+    const ap = $('C_ap'), ah = $('C_ah');
+    ap.setAttribute('d', ''); ah.setAttribute('d', '');
+    calls.forEach((d, i) => {
+      if (i !== active) { d.style.opacity = 0; return; }
+      const sl = SLIDES[i], v = t - s - arrive(i) - PRE[i];
+      const leave = i < SLIDES.length - 1 ? eio(prog(v, C_L - C_TRAVEL - 0.3, C_L - C_TRAVEL - 0.05)) : 0;
+      const rr = cams[i].querySelector('.ring').getBoundingClientRect();
+      const ry = rr.top + rr.height / 2, w = d.offsetWidth, h = d.offsetHeight;
+      const colX = STYLE === "3" ? (sl.side < 0 ? 310 : 1630) : (sl.side < 0 ? 330 : 1590);                       // centre of the plum column
+      const x = colX - w / 2, y = clamp(ry - h / 2, 90, 1000 - h);
+      d.style.left = x + 'px'; d.style.top = y + 'px';
+      const cnt = eo(prog(v, 0.2, 1.4)), val = sl.n === null ? undefined : sl.n * cnt;
+      let ax, ay;                                                  // where the pointer leaves the highlight
+      if (STYLE === '3') {
+        d.querySelector('.n').innerHTML = sl.big(val);
+        const a1 = eo(prog(v, 0.1, 0.55)), a2 = eo(prog(v, 0.45, 0.9)), a3 = eo(prog(v, 0.6, 1.05));
+        const n = d.querySelector('.n'); n.style.opacity = a1; n.style.transform = 'translateY(' + (50 * (1 - a1)) + 'px)';
+        const sw = d.querySelector('.sw'); sw.style.strokeDasharray = 440; sw.style.strokeDashoffset = 440 * (1 - eio(prog(v, 0.35, 0.95)));
+        [d.querySelector('.l1'), d.querySelector('.l2')].forEach((e, k) => { const q = k ? a3 : a2; e.style.opacity = q; e.style.transform = 'translateY(' + (20 * (1 - q)) + 'px)'; });
+        d.style.opacity = 1 - leave; d.style.transform = 'translateX(' + (-sl.side * 0 + sl.side * 40 * leave) + 'px)';
+        ax = sl.side < 0 ? x + w - 40 : x + 20; ay = y + h * 0.42;
+        ap.setAttribute('stroke', '#BBA16F'); ap.setAttribute('stroke-width', 5); ap.setAttribute('stroke-dasharray', '2 12');
+        ah.setAttribute('stroke', '#BBA16F'); ah.setAttribute('stroke-width', 5);
+      } else {
+        d.querySelector('.c').innerHTML = sl.badge(val);
+        const pop = prog(v, 0.05, 0.55);
+        d.style.opacity = clamp(pop * 3) * (1 - leave);
+        d.style.transform = 'scale(' + ((pop ? backOut(pop, 1.8) : 0) * (1 - 0.25 * leave)) + ') rotate(' + (-18 * (1 - eo(pop))) + 'deg)';
+        d.querySelector('.spin').style.transform = 'rotate(' + (-70 * (1 - eo(prog(v, 0.05, 1.2)))) + 'deg)';
+        ax = sl.side < 0 ? x + w : x; ay = y + h / 2;
+        ap.setAttribute('stroke', '#BBA16F'); ap.setAttribute('stroke-width', 4); ap.removeAttribute('stroke-dasharray');
+        ah.setAttribute('stroke', '#BBA16F'); ah.setAttribute('stroke-width', 0);
+      }
+      // pointer from the highlight to the ring, drawn on after the callout lands
+      const ex = sl.side < 0 ? rr.left - 12 : rr.right + 12, ey = ry;
+      const draw = eio(prog(v, 0.7, 1.2)) * (1 - leave);
+      if (draw > 0.01) {
+        const mx = (ax + ex) / 2, my = Math.min(ay, ey) - (STYLE === '3' ? 90 : 0);
+        const P = k => { const u = 1 - k; return [u * u * ax + 2 * u * k * mx + k * k * ex, u * u * ay + 2 * u * k * my + k * k * ey]; };
+        let dd = 'M' + ax + ' ' + ay; for (let k = 1; k <= 30; k++) { const q = P(draw * k / 30); dd += ' L' + q[0] + ' ' + q[1]; }
+        ap.setAttribute('d', dd);
+        const tip = P(draw), pre = P(Math.max(0, draw - 0.04)), ang = Math.atan2(tip[1] - pre[1], tip[0] - pre[0]);
+        if (STYLE === '3' && draw > 0.9) { const L = 22, h1 = [tip[0] - L * Math.cos(ang - 0.6), tip[1] - L * Math.sin(ang - 0.6)], h2 = [tip[0] - L * Math.cos(ang + 0.6), tip[1] - L * Math.sin(ang + 0.6)];
+          ah.setAttribute('d', 'M' + h1 + ' L' + tip + ' L' + h2); }
+        if (STYLE === '4') ah.setAttribute('d', '');
+      }
+    });
+    // the grid of every page, and the counts
+    $('C_call').style.opacity = 1 - clamp(gk * 2.5);
+    if (gk > 0.2) { ap.setAttribute('d', ''); ah.setAttribute('d', ''); }
+    $('C_grid').style.display = 'none';
+    if (0) tiles.forEach((d, i) => { const ord = (i * 11) % 28, q = prog(u, G0 + 0.35 + ord * 0.035, G0 + 0.8 + ord * 0.035);
+      d.style.opacity = clamp(q * 3); d.style.transform = 'scale(' + (q ? 0.5 + 0.5 * backOut(q, 1.8) : 0) + ') rotate(' + (((i * 37) % 13) - 6) * (1 - eo(q)) + 'deg)'; });
+    const ck = eo(prog(u, G0 + 1.3, G0 + 1.8)); show($('C_cnt'), ck, 0, -20 * (1 - ck));
+    document.querySelectorAll('#C_cnt .cn').forEach(e => { e.textContent = Math.round(+e.dataset.n * eo(prog(u, G0 + 1.5, G0 + 2.9))); });
+  }
+
+  // M: the real Interactive Donor Map, recorded frame by frame, with a cursor flipping the layer
+  { const r = T - SC.M[0];
+    const w = eo(prog(r, 0.1, 0.7)); show($('M_win'), w, 0, 120 * (1 - w));
+    const sd = eo(prog(r, 0.2, 0.8)); show($('M_side'), sd, -60 * (1 - sd), 0);
+    const p2 = eo(prog(r, 2.6, 3.1)); show($('M_p2'), p2, 0, 16 * (1 - p2));
+    const f = clamp(Math.round((r - 0.7) * 30), 0, 113), src = 'mapframes/m' + String(f).padStart(3, '0') + '.jpg';
+    if (!$('M_img').src.endsWith(src)) $('M_img').src = src;
+    // cursor: drifts in, lands on "Heat Map (by Giving)" as frame 82 flips it (map px x0.8)
+    const tx = (1286 + 9) * 0.8, ty = (44 + 13) * 0.8, mv = eio(prog(r, 2.5, 3.35));
+    const cx = 760 + (tx - 760) * mv, cy = 520 + (ty - 520) * mv;
+    const cur = $('M_cur'); cur.style.opacity = clamp(prog(r, 2.3, 2.6)) * (1 - clamp(prog(r, 4.4, 4.8)));
+    cur.style.left = (cx - 2) + 'px'; cur.style.top = (cy - 2) + 'px';
+    const ck = prog(r, 3.4, 3.8); $('M_clk').setAttribute('r', ck > 0 && ck < 1 ? 6 + 26 * ck : 0);
+    cur.style.transform = 'scale(' + (ck > 0 && ck < 0.3 ? 0.85 : 1) + ')';
+  }
+
+  // D
+  { const t = loc(T, 'D'), s = O.D;
+    const w = eo(prog(t, s + 0.1, s + 0.7)); show($('D_win'), w, 0, 120 * (1 - w));
+    const sd = eo(prog(t, s + 0.2, s + 0.8)); show($('D_side'), sd, -60 * (1 - sd), 0);
+    dRows.forEach((r, i) => { const p = eo(prog(t, s + 0.5 + i * 0.09, s + 0.8 + i * 0.09)); r.style.opacity = p; r.style.transform = 'translateX(' + (30 * (1 - p)) + 'px)'; });
+    pills.forEach((pl, i) => { const p = prog(t, s + 0.9 + i * 0.07, s + 1.2 + i * 0.07); pl.style.transform = 'scale(' + (p ? back(p) : 0) + ')'; });
+    chips.forEach((c, i) => { const p = eo(prog(t, s + 0.8 + i * 0.12, s + 1.1 + i * 0.12)); c.style.opacity = p; c.style.transform = 'translateY(' + (16 * (1 - p)) + 'px)'; });
+    // the Major Gift column, bracketed, and the count of major gift prospects
+    { const r = T - SC.D[0], th = $('D_tbl').rows[0].cells[3], last = $('D_tbl').rows[$('D_tbl').rows.length - 1].cells[3];
+      const a = th.getBoundingClientRect(), b = last.getBoundingClientRect();
+      $('D_ring').style.opacity = 0;
+      const big = $('D_big'), n = big.querySelector('.n'), q = eo(prog(r, 3.0, 3.5));
+      big.style.opacity = q; big.style.transform = 'translateY(' + (40 * (1 - q)) + 'px)';
+      n.textContent = Math.round(55 * eo(prog(r, 3.0, 4.0)));
+      big.querySelector('.sw').style.strokeDashoffset = 340 * (1 - eio(prog(r, 3.3, 3.9)));
+      const nr = n.getBoundingClientRect();
+      // no arrow here: the workbook's own Major Gift tab lights up as the count lands
+      const tab = $('D_tabs').children[2], hk = eo(prog(r, 3.4, 3.8));
+      tab.style.background = hk ? 'rgba(186,39,133,' + hk + ')' : ''; tab.style.color = hk > 0.5 ? '#fff' : '';
+      tab.style.transform = 'scale(' + (1 + 0.25 * (hk ? Math.sin(Math.PI * hk) : 0)) + ')'; } }
+
+  // E: Foundations' growth rate turned up from 2% to 5%, targets follow (last actual x (1+g)^k)
+  { const t = loc(T, 'E'), s = O.E;
+    const w = eo(prog(t, s + 0.1, s + 0.7)); show($('E_win'), w, 0, 120 * (1 - w));
+    const sd = eo(prog(t, s + 0.2, s + 0.8)); show($('E_side'), sd, -60 * (1 - sd), 0);
+    eRows.forEach((r, i) => { const p = eo(prog(t, s + 0.4 + i * 0.08, s + 0.7 + i * 0.08)); r.style.opacity = p; });
+    const turn = eio(prog(t, s + 1.3, s + 2.2));
+    D.M.forEach((m, i) => {
+      const g = i === 1 ? m.g + (0.05 - m.g) * turn : m.g;
+      const cell = $('g' + i); cell.textContent = (g * 100).toFixed(0) + '%';
+      cell.className = 'growth' + (i === 1 && t > s + 1.1 ? ' hot' : '');
+      [0, 1, 2].forEach(k => { $('t' + i + '_' + k).textContent = money(m.act[2] * Math.pow(1 + g, k + 1)); });
+    });
+    // the FY29 foundations target, bracketed; the big number follows the cell as the rate turns
+    { const r = T - SC.E[0], cell = $('t1_2'), f = D.M[1], g = f.g + (0.05 - f.g) * turn;
+      bracket($('E_ring'), cell.getBoundingClientRect(), prog(r, 1.9, 2.3), 8);
+      const big = $('E_big'), q = eo(prog(r, 2.0, 2.5));
+      big.style.opacity = q; big.style.transform = 'translateY(' + (40 * (1 - q)) + 'px)';
+      big.querySelector('.n').textContent = money(f.act[2] * Math.pow(1 + g, 3));
+      $('E_rate').textContent = Math.round(g * 100) + '%';
+      big.querySelector('.sw').style.strokeDashoffset = 340 * (1 - eio(prog(r, 2.3, 2.9)));
+      const nr = big.querySelector('.n').getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      arrow($('E_ap'), $('E_ah'), nr.right + 16, nr.top + 50, cr.left + cr.width / 2, cr.bottom + 16, eio(prog(r, 2.4, 3.0)), -140); } }
+
+  // H: one export becomes everything
+  { const r = T - SC.H[0];
+    const t1 = eo(prog(r, 0.15, 0.6)), t2 = eo(prog(r, 2.1, 2.6));
+    show($('H_t1'), t1, 0, -20 * (1 - t1)); show($('H_t2'), t2, 0, 20 * (1 - t2));
+    const fp = prog(r, 0.2, 0.75), burst = eio(prog(r, 1.2, 1.9));
+    // the file lands, then lifts and shrinks as the deliverables burst out of it
+    show($('H_file'), clamp(fp * 3), 0, -205 * burst, (fp ? backOut(fp, 1.8) : 0) * (1 - 0.5 * burst));
+    const fx = 960, fy = 590 - 205 * burst;
+    const paths = [...$('H_lines').children];
+    hcards.forEach((c, i) => { const tx = 270 + i * 460, ty = 770, q = prog(r, 1.25 + i * 0.08, 1.9 + i * 0.08), e = q ? backOut(q, 1.5) : 0;
+      const x = fx + (tx - fx) * e, y = fy + (ty - fy) * e;
+      c.style.left = (x - 200) + 'px'; c.style.top = (y - 125) + 'px'; c.style.opacity = clamp(q * 4);
+      c.style.transform = 'scale(' + (0.3 + 0.7 * eo(q)) + ') rotate(' + ((i - 1.5) * 6 * (1 - eo(q))) + 'deg)';
+      const L = eio(prog(r, 1.9 + i * 0.08, 2.4 + i * 0.08)), sx = fx, sy = fy + 95, ex = tx, ey = ty - 145;
+      paths[i].setAttribute('d', L > 0.01 ? 'M' + sx + ' ' + sy + ' Q ' + ((sx + ex) / 2) + ' ' + (sy - 10) + ' ' + (sx + (ex - sx) * L) + ' ' + (sy + (ey - sy) * L) : ''); }); }
+
+  // F
+  { const t = loc(T, 'F'), s = O.F;
+    const p = prog(t, s + 0.1, s + 0.8); show($('F_logo'), clamp(p * 2), 0, 0, 0.6 + 0.4 * back(p));
+    const a = eo(prog(t, s + 0.5, s + 1.0)), b = eo(prog(t, s + 0.75, s + 1.25)), c = eo(prog(t, s + 1.0, s + 1.5));
+    show($('F_t'), a, 0, 30 * (1 - a)); show($('F_s'), b, 0, 30 * (1 - b)); show($('F_u'), c, 0, 20 * (1 - c)); }
+}
+// a dotted arrow from (ax, ay) that bows up and lands on (ex, ey), drawn to fraction k
+function arrow(ap, ah, ax, ay, ex, ey, k, lift = 90) {
+  ap.setAttribute('d', ''); ah.setAttribute('d', ''); if (k <= 0.01) return;
+  const mx = (ax + ex) / 2, my = Math.min(ay, ey) - lift;
+  const P = q => { const u = 1 - q; return [u * u * ax + 2 * u * q * mx + q * q * ex, u * u * ay + 2 * u * q * my + q * q * ey]; };
+  let d = 'M' + ax + ' ' + ay; for (let j = 1; j <= 30; j++) { const q = P(k * j / 30); d += ' L' + q[0] + ' ' + q[1]; }
+  ap.setAttribute('d', d);
+  if (k > 0.9) { const tip = P(k), pre = P(k - 0.04), a = Math.atan2(tip[1] - pre[1], tip[0] - pre[0]), L = 22;
+    ah.setAttribute('d', 'M' + [tip[0] - L * Math.cos(a - 0.6), tip[1] - L * Math.sin(a - 0.6)] + ' L' + tip + ' L' + [tip[0] - L * Math.cos(a + 0.6), tip[1] - L * Math.sin(a + 0.6)]); }
+}
+// bracket an element's box (screen px), corners snapping in from d0 out
+function bracket(ring, rect, k, pad = 14) {
+  ring.style.left = (rect.left - pad) + 'px'; ring.style.top = (rect.top - pad) + 'px';
+  ring.style.width = (rect.width + 2 * pad) + 'px'; ring.style.height = (rect.height + 2 * pad) + 'px';
+  ring.style.opacity = clamp(k * 3); ring.style.setProperty('--d', (k ? 60 * (1 - backOut(k, 2.2)) : 60) + 'px');
+}
+const HC = [['assets/big/b-10.png', '360° Analytics deck'], ['assets/thumb_D.png', 'Prospecting workbook'],
+            ['assets/thumb_E.png', 'Interactive Modeling'], ['assets/thumb_M.png', 'Interactive Donor Map']];
+const hcards = HC.map(([src, cap], i) => { const d = document.createElement('div'); d.className = 'hcard';
+  d.innerHTML = '<div class="pic"><img src="' + src + '"></div><div class="cap">' + cap + '</div>'; $('H_cards').appendChild(d); return d; });
+$('H_lines').innerHTML = HC.map(() => '<path fill="none" stroke="#BBA16F" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round"/>').join('');
+window.pending = () => $('M_img').decode().catch(() => {});
+window.render = render; window.T_END = T_END; window.SC = SC;
+render(0);
+</script>
+</body></html>
