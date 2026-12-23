@@ -63,6 +63,14 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
+- **Sample average gifts in every deck.** Found in HF, Alford still needs it,
+  and it is wrong for every client, not only a short one. Slide 25's panel
+  says "$500 Recovered, $250 Retained, $88 New" under the client's own
+  fiscal year; they are the template's figures. In `alford_deck_fill.js` take
+  the panel off (group 'Group 3', and the slide 25 chart can take its width)
+  until the compute has the averages - `averageGiftPanel` in
+  `hf_deck_fill.js` is the pattern. Remove it, not hide it, or "$500" stays in the
+  file. `hfdeck.js` checks nothing of it is left ("no average gift panel").
 - **Text on a short history.** Found in HF, Alford still needs it, in
   `alford_deck_fill.js`. '5 Year Donors' prints " Donors" with no number when
   there are none, which is every client with under five years, already
@@ -70,8 +78,14 @@ what is wrong, and how the fix was checked (the test that now covers it).
   otherwise. The other three show only at two years: a bare "+" under each
   retention dial with no rate the year before (HF leaves it blank), "Over the
   next 1 years" on the journey, and a Recovered line at zero on New, Retained
-  and Recovered, when recovering takes three years (HF drops it). `hfdeck.js`
-  checks each, and `firstyear.js` runs it at two years and at four.
+  and Recovered, when recovering takes three years (HF drops it). All four seen
+  on an Alford deck built from FY24. `hfdeck.js` checks each on HF, and
+  `firstyear.js` runs it at two years and at four.
+- **Journey timeline runs past the last year.** Alford only, seen while
+  building the above. On slide 17 onwards the timeline keeps its six-year
+  spacing for a shorter history, so the line carries on past the client's
+  last year - at four years as well as two. HF spreads the years so the line
+  ends on the last one (`hf_deck_fill.js`, the timeline in `journeyOps`).
 - **Donor labels unreadable on revenue columns.** Found in HF, Alford still
   needs it. The revenue-and-donors chart (HF slide 10, Alford slide 11,
   `TotalRevenueandDonorChart`) puts each donor count just above its point,
@@ -116,18 +130,20 @@ Retention by Gift Level too. To see it, in `alfordfill.js` change
 Alford's `FIRSTS`. When it passes, the shared-layer thread lowers
 `CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
 
-## Average gifts on New, Retained and Recovered are the template's
+## Average gifts by kind of donor are not worked out
 
-Alford slide 25 and HF slide 23. The panel beside the chart reads "$500
-Recovered, $250 Retained, $88 New" in every deck either brand has built: they
-are the designer's sample figures. The fill maps write only the panel's
-heading, with the client's own fiscal year, and the compute works out no such
-figures, so nothing reports it. The shapes are `SWS13_NewDonorsAverageGift`,
-`SWS13_RetainedDonorsAverageGift` and `SWS13_RecoveredDonorsAverageGift`.
+On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23),
+the template draws a panel reading "$500 Recovered, $250 Retained, $88 New".
+Those are the designer's sample figures. The compute has no such values, and
+the fill maps wrote only the panel's heading, with the client's own fiscal
+year, so every deck built carried the samples as if they were the client's.
 
-The shared-layer thread adds the three averages to `alford_ppt_compute.js`;
-then each brand's fill writes them, with the test that derives them a second
-way. Recovered is blank where nobody recovered, and at two years nobody can.
+HF now takes the panel off (`averageGiftPanel` in `hf_deck_fill.js`) and
+widens the chart into its place. **Alford still sends the samples**: see "Found in
+one brand, needs the other". To bring the panel back, the shared-layer thread
+adds the three averages to `alford_ppt_compute.js`; each brand's fill then
+writes them, with a test that derives them a second way. Recovered is blank
+where nobody recovered, and at two years nobody can.
 
 ## One Power Automate change, waiting on Duke
 
