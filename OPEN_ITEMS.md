@@ -63,6 +63,15 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
+- **Text on a short history.** Found in HF, Alford still needs it, in
+  `alford_deck_fill.js`. '5 Year Donors' prints " Donors" with no number when
+  there are none, which is every client with under five years, already
+  accepted today; HF takes the row off under five years and prints "0 Donors"
+  otherwise. The other three show only at two years: a bare "+" under each
+  retention dial with no rate the year before (HF leaves it blank), "Over the
+  next 1 years" on the journey, and a Recovered line at zero on New, Retained
+  and Recovered, when recovering takes three years (HF drops it). `hfdeck.js`
+  checks each, and `firstyear.js` runs it at two years and at four.
 - **Donor labels unreadable on revenue columns.** Found in HF, Alford still
   needs it. The revenue-and-donors chart (HF slide 10, Alford slide 11,
   `TotalRevenueandDonorChart`) puts each donor count just above its point,
@@ -84,31 +93,41 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Both decks, at two years of history
+## Alford's deck, at two years of history
 
 Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
 in `mapper.js`; the six-year minimum is production's alone, and
-`shorthistory.js` checks both). Retention needs only two, but at two both
-decks draw an empty third year. A few charts compare the last three years
-with each year as a series, and the fill trims years off a chart's
-categories (`leadYears`) but never drops a year's series:
+`shorthistory.js` checks both). Retention needs only two. HF's deck is clean
+at two; Alford's still draws an empty third year on the charts that compare
+the last three years with each year as a series, because the fill trims years
+off a chart's categories (`leadYears`) but never drops a year's series:
 
-- Transactions per Month (Alford slide 13, HF 11): a flat line at zero.
-- Distribution by Gift Level, all three (Alford 14-16, HF 12-14), and
-  Retention by Gift Level (Alford 20, HF 18): the year in the legend with
-  nothing drawn.
-- HF's Board Giving (slide 20): a "$0" column for the year, its categories
-  not trimmed.
+- Transactions per Month (slide 13): a flat line at zero.
+- Distribution by Gift Level, all three (14-16), and Retention by Gift Level
+  (20): the year in the legend with nothing drawn.
 
-Both decks are clean at three years. Each brand's thread fixes its own fill
-module (`alford_deck_fill.js`, `hf_deck_fill.js`): a year series before the
-client's first year is dropped in place, as an empty constituent type is, so
-the other years keep their template colours. To see it, build a client from
-FY24 (fiscal years from July, ending FY25) - in `alfordfill.js` change
-`build('four years', 2022)` to 2024, and in `firstyear.js` set `FIRST` to
-2024 - and run `firstyear.js`. When both brands pass there, `firstyear.js`
-builds a two-year client as well as its four-year one, and the shared-layer
-thread lowers `CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
+Alford is clean there at three years. Its thread fixes `alford_deck_fill.js`:
+`beforeFirst` in `hf_deck_fill.js` is the pattern - the year's series is
+dropped in place, so the other years keep their template colours, and
+`giftLevelLegend` takes the year off the drawn legend. A retention rate needs
+the year before as well, so the client's own first year is dropped from
+Retention by Gift Level too. To see it, in `alfordfill.js` change
+`build('four years', 2022)` to 2024 and in `firstyear.js` add 2024 to
+Alford's `FIRSTS`. When it passes, the shared-layer thread lowers
+`CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
+
+## Average gifts on New, Retained and Recovered are the template's
+
+Alford slide 25 and HF slide 23. The panel beside the chart reads "$500
+Recovered, $250 Retained, $88 New" in every deck either brand has built: they
+are the designer's sample figures. The fill maps write only the panel's
+heading, with the client's own fiscal year, and the compute works out no such
+figures, so nothing reports it. The shapes are `SWS13_NewDonorsAverageGift`,
+`SWS13_RetainedDonorsAverageGift` and `SWS13_RecoveredDonorsAverageGift`.
+
+The shared-layer thread adds the three averages to `alford_ppt_compute.js`;
+then each brand's fill writes them, with the test that derives them a second
+way. Recovered is blank where nobody recovered, and at two years nobody can.
 
 ## One Power Automate change, waiting on Duke
 
