@@ -201,6 +201,20 @@
         return Math.max(0, Math.min(len - 1, start - (end - len + 1)));
     }
 
+    // The same rule where each year is a series rather than a bar: the last
+    // three years side by side. True when the client's data starts later than
+    // the year, so there is nothing to draw for it and nothing to name. The
+    // series is dropped in place, so the years left keep their template
+    // colours. As HF's.
+    function beforeFirst(v, year) {
+        var start = num(v.StartYear);
+        return start !== null && num(year) !== null && num(year) < start;
+    }
+    // Under five years nobody can have given five years running, so the row
+    // comes off (fiveYearRow) rather than reading " Donors"; at five or more,
+    // none is "0 Donors". As HF's.
+    function hasFiveYears(v) { return num(v.EndYear) - num(v.StartYear) >= 4; }
+
     // ---- constituency revenue, shared by slides 7 to 10 ---------------------
     // One year's revenue across a set of constituent types, and the change
     // against the year before it. Slides 7, 8 and 9 each total the types they
@@ -266,7 +280,9 @@
         op(S.takeaways, 'Retention Rate', function (v) { return pct(v.LYRetentionRate, 0); });
         op(S.takeaways, 'Top 1% Donor Revenue', function (v) { return cur(v.LYTop1PercentDonorRevenue) + ' in Revenue'; });
         op(S.takeaways, 'Small Gift Percentage', function (v) { return pct(v.LYSmallGiftPercentage, 0); });
-        op(S.takeaways, '5 Year Donors', function (v) { return n0(v.Donors5Years) + ' Donors'; });
+        op(S.takeaways, '5 Year Donors', function (v) {
+            return hasFiveYears(v) ? (n0(v.Donors5Years) || '0') + ' Donors' : null;
+        });
         op(S.takeaways, 'Net Donor Gain', function (v) { return n0(v.DonorsIncreased); }, 'AAA');
         op(S.takeaways, 'Donor Increase Giving', function (v) { return cur(v.IncreasedGiving); });
         op(S.takeaways, 'Net Donor Loss', function (v) { return n0(v.DonorsDecreased); }, 'AAA');
@@ -342,7 +358,10 @@
         // FY23-FY25.)
         [S.giftLevelAll, S.giftLevelMajor, S.giftLevelBelow].forEach(function (slide) {
             [1, 2, 3].forEach(function (k) {
-                op(slide, 'Year' + k, function (v) { return fy(v['DistributionByLevelYear' + k]); });
+                op(slide, 'Year' + k, function (v) {
+                    var y = v['DistributionByLevelYear' + k];
+                    return beforeFirst(v, y) ? null : fy(y);     // giftLevelLegend takes the row off
+                });
             });
         });
 
@@ -364,6 +383,9 @@
             op(S.retention, changeShape, function (v) {
                 if (v[key + 'Retention'] === '') return null;
                 var s = pct(v[key + 'RetentionChange'], 0);
+                // No rate the year before to have changed from: blank, not a
+                // sign with no figure after it.
+                if (s === '') return '';
                 return s.charAt(0) === '-' ? s : '+' + s;
             });
         });
@@ -439,7 +461,10 @@
         chart(S.transactions, 'TransactionsPerMonth', {
             categories: c.slide5.categories,
             series: c.slide5.series.map(function (s, i) {
-                return { name: String(c.slide5.years[i]), values: s };
+                if (beforeFirst(v, c.slide5.years[i])) return null;
+                // named FY24-style, as every other year in the deck; the
+                // legend shows them
+                return { name: fy(c.slide5.years[i]), values: s };
             })
         });
         // A constituent type that gave nothing in any of the five years is left
@@ -484,7 +509,7 @@
         var all = c.slide8.levels, cut = c.slide8.thresholdIndex;
         [[S.giftLevelAll, all], [S.giftLevelMajor, all.slice(cut)], [S.giftLevelBelow, all.slice(0, cut)]].forEach(function (p) {
             if (!p[1].length) return;
-            chart(p[0], 'Distribution by Gift Level', giftLevelBlock(p[1], c.slide8.years));
+            chart(p[0], 'Distribution by Gift Level', giftLevelBlock(p[1], c.slide8.years, v));
         });
 
         // One series. 1.0's chart carried two over the same numbers - a filled
@@ -535,7 +560,12 @@
             rows.forEach(function (r) { aoa.push([r.label].concat(r.values)); });
             chart(S.retentionByLevel, 'RetentionByAmount', {
                 categories: rows.map(function (r) { return r.label; }),
+                // A rate needs the year before as well, so the client's own
+                // first year has none to draw and is left out along with any
+                // before it - the historical retention line starts a year in
+                // for the same reason.
                 series: years.map(function (label, i) {
+                    if (beforeFirst(v, num(v.EndYear) - years.length + i)) return null;
                     return { name: label, values: rows.map(function (r) { return r.values[i]; }) };
                 }),
                 aoa: aoa
@@ -554,10 +584,13 @@
         // The donor journey has no charts in 2.0 - the doughnuts became a grid
         // of a hundred figures, which journeyOps recolours shape by shape.
 
+        // Recovering takes three years - give, lapse, come back - so a client
+        // with two has no recovered line, rather than one at zero. As HF's.
+        var canRecover = num(v.EndYear) - num(v.StartYear) >= 2;
         chart(S.analysisOfDonors, 'AnalysisofDonors', {
             categories: c.slide16.categories,
             series: [{ values: c.slide16.newDonors }, { values: c.slide16.retained },
-                     { values: c.slide16.recovered }, { values: c.slide16.total }]
+                     canRecover ? { values: c.slide16.recovered } : null, { values: c.slide16.total }]
         });
 
         // Board giving's three cards each carry a sparkline behind the figure:
@@ -642,7 +675,7 @@
     //   row 4k+1  year 1: count in B, bar label in C
     //   row 4k+2  level name in A, year 2 in D and E
     //   row 4k+3  year 3 in F and G
-    function giftLevelBlock(levels, years) {
+    function giftLevelBlock(levels, years, v) {
         var n = levels.length, rows = 4 * n + 1;
         var blank = function () { var a = new Array(rows); for (var i = 0; i < rows; i++) a[i] = ''; return a; };
         var cats = blank(), col = [blank(), blank(), blank()], lbl = [blank(), blank(), blank()];
@@ -658,6 +691,8 @@
 
         var series = [];
         for (var y = 0; y < 3; y++) {
+            // the year's bars and its labels, dropped as a pair
+            if (beforeFirst(v, years[y])) { series.push(null, null); continue; }
             series.push({ name: String(years[y]), values: col[y] });
             // the label series is a flat zero wherever there is text to show
             series.push({
@@ -843,6 +878,11 @@
         var S = still(t);
 
         if (t === 0) {
+            // Nobody can come back from a lapse inside a single year.
+            if (n === 1) {
+                return 'Each figure stands for 1 of every 100 of your ' + n0(j.cohort)
+                     + ' donors in ' + j.years[0] + '. Over the next year, watch who stays and who gives more.';
+            }
             return 'Each figure stands for 1 of every 100 of your ' + n0(j.cohort)
                  + ' donors in ' + j.years[0] + '. Over the next ' + words(n)
                  + ' years, watch who stays, who gives more and who comes back.';
@@ -946,6 +986,13 @@
             if (!part) continue;
 
             write(part, '!!Title', 'Donor Behavior ' + j.years[0] + ' through ' + j.years[n]);
+            // The timeline line runs from the first year's dot to the sixth's.
+            // A shorter journey spreads the years it has along the whole of
+            // it, rather than stopping part way with the line running on into
+            // years the client does not have. Measured before anything moves.
+            // As HF's.
+            var last = S.journey.length - 1;
+            var from = deck.shapeBox(part, '!!YearDot0'), to = deck.shapeBox(part, '!!YearDot' + last);
             for (var i = 0; i < S.journey.length; i++) {
                 if (i <= n) write(part, '!!YearLbl' + i, j.years[i]);
                 // A client with four years gets a four-stop timeline rather
@@ -953,6 +1000,22 @@
                 else {
                     if (deck.removeShape(part, '!!YearLbl' + i)) log.trimmed++;
                     if (deck.removeShape(part, '!!YearDot' + i)) log.trimmed++;
+                }
+            }
+            if (n > 0 && n < last && from && to) {
+                var c0 = from.x + from.cx / 2, step = (to.x + to.cx / 2 - c0) / n;
+                for (var k = 1; k <= n; k++) {
+                    ['!!YearDot', '!!YearLbl'].forEach(function (nm) {
+                        var b = deck.shapeBox(part, nm + k);
+                        if (b && deck.moveShape(part, nm + k, Math.round(c0 + k * step - b.cx / 2), null)) log.spaced = (log.spaced || 0) + 1;
+                        else log.missing.push(nm + k);
+                    });
+                }
+                // the ring round this slide's year goes with its dot
+                var mk = deck.shapeBox(part, '!!YearMarker');
+                if (t > 0) {
+                    if (mk && deck.moveShape(part, '!!YearMarker', Math.round(c0 + t * step - mk.cx / 2), null)) log.spaced = (log.spaced || 0) + 1;
+                    else log.missing.push('!!YearMarker');
                 }
             }
             if (deck.setRuns(part, '!!Commentary', emphasise(journeySentence(j, t)))) log.text++;
@@ -1507,6 +1570,35 @@
         return labels.length;
     }
 
+    // The drawn legend beside each gift-level chart: a group per year, newest
+    // on top. A year before the client's first goes, swatch and label; it is
+    // the oldest, so the bottom row, and nothing above it moves.
+    var LEGEND_ROWS = {};    // Year1 (oldest) to Year3, by slide
+    LEGEND_ROWS[S.giftLevelAll]   = ['Group 13', 'Group 12', 'Group 9'];
+    LEGEND_ROWS[S.giftLevelMajor] = ['Group 21', 'Group 20', 'Group 19'];
+    LEGEND_ROWS[S.giftLevelBelow] = ['Group 21', 'Group 20', 'Group 19'];
+    function giftLevelLegend(deck, parts, values) {
+        var log = { removed: 0, missing: [] };
+        Object.keys(LEGEND_ROWS).forEach(function (slide) {
+            var part = parts[slide - 1], rows = LEGEND_ROWS[slide];
+            if (!part || pending(Number(slide))) return;
+            rows.forEach(function (nm, i) {
+                if (!beforeFirst(values, values['DistributionByLevelYear' + (i + 1)])) return;
+                if (deck.removeShape(part, nm)) log.removed++;
+                else log.missing.push(slide + ':' + nm);
+            });
+        });
+        return log;
+    }
+
+    // '5 Year Donors' and its icon, the last row of the takeaways column, for
+    // a client with under five years (see hasFiveYears).
+    function fiveYearRow(deck, parts, values) {
+        var part = parts[S.takeaways - 1];
+        if (!part || pending(S.takeaways) || hasFiveYears(values)) return [];
+        return deck.removeShape(part, 'Group 99') ? [] : [S.takeaways + ':Group 99'];
+    }
+
     // ---- putting it together ------------------------------------------------
     // deck     an alford_deck Deck over the template
     // values   alford_ppt_compute output
@@ -1619,6 +1711,12 @@
         cb.missing.forEach(function (m) { log.missing.push(m); });
 
         averageGiftPanel(deck, parts).forEach(function (m) { log.missing.push(m); });
+
+        var gl = giftLevelLegend(deck, parts, values);
+        if (gl.removed) log.legendRowsRemoved = gl.removed;
+        gl.missing.forEach(function (m) { log.missing.push(m); });
+
+        fiveYearRow(deck, parts, values).forEach(function (m) { log.missing.push(m); });
 
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);

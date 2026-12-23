@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, Alford's panel, labels and folds, on `claude/alford-panel-labels-folds`.
+Last touched: 23 Dec 2026, Alford's short-history fixes, on `claude/alford-short-history`.
 
 ---
 
@@ -63,31 +63,11 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-- **Text on a short history.** Found in HF, Alford still needs it, in
-  `alford_deck_fill.js`. '5 Year Donors' prints " Donors" with no number when
-  there are none, which is every client with under five years, already
-  accepted today; HF takes the row off under five years and prints "0 Donors"
-  otherwise. The other three show only at two years: a bare "+" under each
-  retention dial with no rate the year before (HF leaves it blank), "Over the
-  next 1 years" on the journey, and a Recovered line at zero on New, Retained
-  and Recovered, when recovering takes three years (HF drops it). All four seen
-  on an Alford deck built from FY24. `hfdeck.js` checks each on HF, and
-  `firstyear.js` runs it at two years and at four.
-- **Journey timeline runs past the last year.** Alford only, seen while
-  building the above. On slide 17 onwards the timeline keeps its six-year
-  spacing for a shorter history, so the line carries on past the client's
-  last year - at four years as well as two. HF spreads the years so the line
-  ends on the last one (`hf_deck_fill.js`, the timeline in `journeyOps`).
-- **Transactions per Month says 2023, not FY23.** Alford only; HF's says FY23.
-  Slide 13's legend names its years as calendar years where the other charts
-  say FY, and a client whose year starts in July reads "2023" as January to
-  December. In `alford_deck_fill.js`, the 'TransactionsPerMonth' chart's
-  series names; HF's same chart in `hf_deck_fill.js` is the pattern. Seen on
-  `alfordfill.js`'s full deck, 23 Dec 2026, as were the next two.
 - **"ATTENTION" cannot be read on the findings slide.** Alford's template,
   slide 34 (30 in a deck without the optional slides): white on pale yellow,
   on findings 1 and 3. "BEHIND" and "ON TRACK" are fine. The build script
-  should set those two labels dark.
+  should set those two labels dark. Seen on `alfordfill.js`'s full deck,
+  23 Dec 2026, as was the next.
 - **"03" breaks over two lines in its circle.** Alford's template, slide 35:
   "0" above "3" in the third takeaway's circle, while 01 and 02 fit. Seen in
   LibreOffice; look in PowerPoint before fixing. All three
@@ -96,28 +76,17 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Alford's deck, at two years of history
+## Both decks are clean at two years; the minimum can come down
 
 Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
 in `mapper.js`; the six-year minimum is production's alone, and
-`shorthistory.js` checks both). Retention needs only two. HF's deck is clean
-at two; Alford's still draws an empty third year on the charts that compare
-the last three years with each year as a series, because the fill trims years
-off a chart's categories (`leadYears`) but never drops a year's series:
-
-- Transactions per Month (slide 13): a flat line at zero.
-- Distribution by Gift Level, all three (14-16), and Retention by Gift Level
-  (20): the year in the legend with nothing drawn.
-
-Alford is clean there at three years. Its thread fixes `alford_deck_fill.js`:
-`beforeFirst` in `hf_deck_fill.js` is the pattern - the year's series is
-dropped in place, so the other years keep their template colours, and
-`giftLevelLegend` takes the year off the drawn legend. A retention rate needs
-the year before as well, so the client's own first year is dropped from
-Retention by Gift Level too. To see it, in `alfordfill.js` change
-`build('four years', 2022)` to 2024 and in `firstyear.js` add 2024 to
-Alford's `FIRSTS`. When it passes, the shared-layer thread lowers
-`CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
+`shorthistory.js` checks both). Retention needs only two. Both brands' decks
+are now clean at two: HF's since 21 Dec, Alford's since 23 Dec (no empty
+year on Transactions per Month, the gift-level charts and legends or
+Retention by Gift Level, no Recovered line at zero, no bare "+" under the
+dials, no "next 1 years"). `alfordfill.js` builds Alford at two years and
+`firstyear.js` scans both brands there. Lowering `CLOUD_MIN_FULL_FY` to 2,
+and `shorthistory.js` with it, is the shared-layer thread's.
 
 ## Average gifts by kind of donor are not worked out
 
