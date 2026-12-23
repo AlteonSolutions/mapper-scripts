@@ -86,6 +86,13 @@ brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
 
 ---
 
+## Benchmarking, a design waiting on Duke
+
+`BENCHMARKING.md` (23 Dec 2026): storing each cloud run's top-level figures,
+unattributed, so a deck can say where a client stands among organisations
+like it. It ends with six decisions for Duke. It builds on the run monitor,
+which is not yet merged or deployed.
+
 ## One Power Automate change, waiting on Duke
 
 It blocks nothing today — the code is live and behaves as it did before
