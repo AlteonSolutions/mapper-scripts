@@ -149,27 +149,31 @@ part of the site.
   the monitor onto main and into Azure.
 - **Brand threads, later:** a benchmark slide or callout in each deck.
 
-## Decisions for Duke
+## Decisions for Duke – decided 23 Dec 2026
 
-1. **Consent:** do current agreements cover it, or does the intake form need a
-   line? Does that decide backfill too?
-2. **Pseudonymous key**, so reruns replace and organisations can be followed
-   year to year, or fully anonymous rows that cannot be?
-3. **Storage:** Table Storage, browsed and exported from the portal; or Azure
-   SQL serverless, for writing queries directly.
-4. **Intake fields:** state (or derive it from donors), budget band, subsector,
-   data system: which are worth asking a client for?
-5. **Minimum group size:** 10, or more?
-6. **Order:** the run monitor has to be deployed first. Merge and deploy it,
-   then build this on it?
+1. **Consent:** current client agreements cover it. Every cloud run is
+   recorded, with no consent line on the intake form, and the SharePoint
+   archive may be backfilled by a one-off script Duke runs.
+2. **Pseudonymous key:** an HMAC of brand and client name, so reruns replace
+   and organisations can be followed year to year. Normalise the name before
+   hashing, and keep a copy of the secret outside the Container App (see the
+   review below).
+3. **Storage:** Table Storage, browsed, filtered and exported from the
+   portal. No Azure SQL.
+4. **Intake fields:** none. The form does not change; state is derived from
+   where most of the client's donors live. No budget band, subsector or data
+   system.
+5. **Minimum group size:** 10.
+6. **Order:** deploy the run monitor and set `RUN_MONITOR_URL` first, then
+   build benchmarks on it.
 
 ---
 
 ## Review from the portal thread (23 Dec 2026)
 
 Read against the run monitor as it is built (`monitor/`). For Duke, and for
-the shared-layer thread. None of this is built; it waits on the six decisions
-above.
+the shared-layer thread. None of this is built. Duke has since decided the six
+questions above.
 
 ### Who builds what – this section and Duke's brief disagree
 
