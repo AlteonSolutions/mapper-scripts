@@ -27,11 +27,14 @@
  *
  * and three HF found in its own deck that Alford's had too (23 Dec 2026):
  *
- *   - slide 25's average gift panel is gone - its "$500 / $250 / $88" were
- *     the designer's samples - and the chart takes the width
+ *   - slide 25's average gift panel carries the client's own figures, per
+ *     donor (Duke, 23 Dec 2026) - its "$500 / $250 / $88" were the
+ *     designer's samples - with a dash for a group nobody is in
  *   - on the revenue chart, a donor label that falls on a dark teal column
  *     is white and wholly on it
  *   - every colour tab's fold is darker than its tab (Duke, 21 Dec 2026)
+ *   - the ATTENTION pills on the findings slide can be read, and the
+ *     takeaway numbers cannot break over two lines
  *
  * and HF's short-history fixes (23 Dec 2026): no '5 Year Donors' row under
  * five years; no year before the client's first on Transactions per Month,
@@ -252,15 +255,25 @@ function checkDeck(label, b) {
         return !!mk && Math.abs(mk.x + mk.cx / 2 - dots[t + 1][t + 1]) < 2;
     }), jp.slice(1).map(() => true));
 
-    // New, Retained and Recovered: the average gift panel beside it held the
-    // designer's sample figures, so it comes off and the chart takes its
-    // width, inside the slide with the margin it has on the left.
+    // New, Retained and Recovered: the average gift panel is the client's own,
+    // per donor in the last full year; a group nobody is in reads a dash. The
+    // chart keeps its width.
     const an = partsWith(d, 'AnalysisofDonors')[0];
     if (an) {
-        const x = d.xml(an);
-        check('no average gift panel', [/SWS13_/.test(x), /Average Gift/.test(x), /\$(500|250|88)</.test(x)], [false, false, false]);
-        const c = d.shapeBox(an, 'AnalysisofDonors');
-        check('the chart takes its width, the same margin either side', c.x + c.cx, 9144000 - c.x);
+        // averagegifts.js derives these again from the gift rows
+        const fig = x => (x === '' || x === null || x === undefined ? null : Number(x));
+        const avg = { New: fig(v.LYAverageGiftNew), Retained: fig(v.LYAverageGiftRetained), Recovered: fig(v.LYAverageGiftRecovered) };
+        check('average gift panel: its heading names the last full year', T(d, an, 'SWS13_AverageGiftsHeader'),
+            'FY' + String(v.LastFY).slice(-2) + ' Average Gift');
+        check('average gift panel: the compute\'s figures, per donor',
+            ['New', 'Retained', 'Recovered'].map(k => T(d, an, 'SWS13_' + k + 'DonorsAverageGift')),
+            ['New', 'Retained', 'Recovered'].map(k => avg[k] === null ? '\u2013' : cur(avg[k])));
+        if (label === 'Two years') check('average gift panel: nobody recovered yet at two years', avg.Recovered, null);
+        else check('average gift panel: every figure filled', Object.values(avg).every(x => x > 0), true);
+        check('average gift panel: none of the designer\'s samples', /\$(500|250|88)</.test(d.xml(an)), false);
+        const tplChart = new Deck(new Uint8Array(fs.readFileSync(path.join(ROOT, PROFILE.deck))));
+        check('the chart keeps its template width', d.shapeBox(an, 'AnalysisofDonors').cx,
+            tplChart.shapeBox(tplChart.slideParts()[Fill.slides.analysisOfDonors - 1], 'AnalysisofDonors').cx);
     } else check('analysis of donors slide present', false, true);
 
     // Revenue and donors: where the donor line runs into a column, its label
