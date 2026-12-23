@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-21 21:05 UTC';
-    var MAPPER_VERSION = 'STANDALONE s479';
+    var MAPPER_BUILD   = '2026-12-23 06:05 UTC';
+    var MAPPER_VERSION = 'STANDALONE s486';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -1907,7 +1907,15 @@
             }
         });
 
-        waitForElement('#fileInput', function(el) { el.addEventListener('change', handleFileUpload); });
+        // Listened to at once when the input is already on the page, which it
+        // always is once the shell is drawn. waitForElement's first look is a
+        // tenth of a second away, and a file chosen inside that gap was never
+        // read: the run sat at the upload with nothing said. No client can
+        // choose a file that fast through the picker, but a test can, and on a
+        // slow CI runner it did (OPEN_ITEMS.md, the hang on CI).
+        var fileInputNow = document.getElementById('fileInput');
+        if (fileInputNow) fileInputNow.addEventListener('change', handleFileUpload);
+        else waitForElement('#fileInput', function(el) { el.addEventListener('change', handleFileUpload); });
 
         // Create Download Template button AFTER the upload box, before the note
         waitForElement('#uploadNote', function(noteEl) {
@@ -2140,6 +2148,12 @@
                     return;
                 }
                 if (!isEmailDomainAllowed(email)) { showAllDoneError(emailGateMessage()); return; }
+                // A cloud deck needs enough fiscal years that have ended: see
+                // CLOUD_MIN_FULL_FY.
+                if (CLOUD_DECK) {
+                    var shortBy = historyShortfall(fyMonth);
+                    if (shortBy) { showAllDoneError(shortBy); return; }
+                }
                 if (!PA_TRIGGER_URL) { showAllDoneError('Submission endpoint not configured. Please contact support.'); return; }
                 showAllDoneError('');
 
@@ -2579,8 +2593,59 @@
         return false;
     }
 
+    // The earliest and latest gift dates of the file that was read, for the
+    // cloud run's check at submit - the fiscal year start month that check
+    // needs is entered after the upload.
+    var uploadGiftSpan = null;
+
+    // The fewest full fiscal years a cloud deck is built from. Retention needs
+    // two; the decks hold to "start at the client's first year" down to three,
+    // and at two still draw an empty third year in their three-year
+    // comparisons (OPEN_ITEMS.md). Lower it once both decks build clean at two.
+    var CLOUD_MIN_FULL_FY = 3;
+
+    // How many full fiscal years a file's gifts cover, from its first gift to
+    // the last fiscal year that has ended, which is where a cloud run's
+    // figures stop. A date's fiscal year never runs backwards, so the
+    // earliest and latest gifts are all it takes.
+    function fullFiscalYears(span, fyMonth, today) {
+        var months = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
+                      'august', 'september', 'october', 'november', 'december'];
+        var fyStart = months.indexOf(String(fyMonth).trim().toLowerCase()) + 1 || Number(fyMonth) || 1;
+        function fyOf(d) { var m = d.getUTCMonth() + 1, y = d.getUTCFullYear();
+                           return fyStart === 1 ? y : (m >= fyStart ? y + 1 : y); }
+        var t = today || new Date();
+        var lastFull = fyOf(t) - 1;
+        if (!span) return { count: 0, first: null, last: lastFull };
+        var first = fyOf(new Date(span.min));
+        var last = Math.min(fyOf(new Date(span.max)), lastFull);
+        return { count: Math.max(0, last - first + 1), first: first, last: last };
+    }
+
+    function fyLabel(y) { return 'FY' + String(y).slice(-2); }
+
+    // What a cloud run says when the file read has too little history for
+    // CLOUD_MIN_FULL_FY, or '' when it has enough. The same words at upload,
+    // when the fiscal year start month is already chosen, and at submit,
+    // which also catches a month chosen or changed after the upload.
+    function historyShortfall(fyMonth) {
+        var full = fullFiscalYears(uploadGiftSpan, fyMonth, new Date());
+        if (full.count >= CLOUD_MIN_FULL_FY) return '';
+        var words = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+        var need = words[CLOUD_MIN_FULL_FY] || String(CLOUD_MIN_FULL_FY);
+        var found = full.count === 0
+            ? 'This file has no gifts from a fiscal year that has ended.'
+            : 'This file has ' + (words[full.count] || full.count) + ' full fiscal year'
+              + (full.count === 1 ? '' : 's') + ' of gifts, '
+              + (full.count === 1 ? fyLabel(full.last) : fyLabel(full.first) + ' to ' + fyLabel(full.last)) + '.';
+        return found + ' The analytics need at least ' + need + ' full fiscal years'
+            + (full.count === 0 ? '' : ', ' + fyLabel(full.last - CLOUD_MIN_FULL_FY + 1) + ' to ' + fyLabel(full.last))
+            + '. Please upload a file with more history.';
+    }
+
     function validateWorkbook(wb, giftJson, constJson) {
         var errors = [];
+        uploadGiftSpan = null;
         var giftHeaders = (XLSX.utils.sheet_to_json(wb.Sheets['Gift Data'], { header: 1 })[0]) || [];
         ['Constituent ID', 'Gift Date', 'Gift Amount'].forEach(function(col) {
             if (giftHeaders.indexOf(col) === -1) errors.push('Gift Data sheet is missing required column: "' + col + '"');
@@ -2614,7 +2679,11 @@
             if (validConstCID === 0)  errors.push('Constituent Data — Constituent ID column appears to be entirely blank');
             if (validConstType === 0) errors.push('Constituent Data — Constituent Type column appears to be entirely blank');
         }
-        // 6-year minimum data range check (all non-SW brands)
+        // 6-year minimum data range check (all non-SW brands). A cloud run
+        // does not ask for six: its charts start at the client's first year.
+        // Its own minimum, CLOUD_MIN_FULL_FY, counts full fiscal years, which
+        // needs the fiscal year start month - entered after the upload - so
+        // it is checked at submit.
         if (!isSW && giftJson.length > 0) {
             var minTs = Infinity, maxTs = -Infinity;
             for (var k = 0; k < giftJson.length; k++) {
@@ -2623,11 +2692,22 @@
                 else if (typeof dv === 'string' && dv.trim() !== '') { var pd = new Date(dv); if (!isNaN(pd.getTime())) d = pd; }
                 else if (dv instanceof Date && !isNaN(dv.getTime())) d = dv;
                 if (d) { var t = d.getTime(); if (t < minTs) minTs = t; if (t > maxTs) maxTs = t; }
+                // The cloud run's span leaves out dates before 1901, which are
+                // placeholders rather than gifts: the compute sets them aside too.
+                if (d && d.getUTCFullYear() > 1900) {
+                    if (!uploadGiftSpan) uploadGiftSpan = { min: t, max: t };
+                    else { if (t < uploadGiftSpan.min) uploadGiftSpan.min = t; if (t > uploadGiftSpan.max) uploadGiftSpan.max = t; }
+                }
             }
-            if (minTs !== Infinity && (new Date(maxTs).getFullYear() - new Date(minTs).getFullYear()) < 5) {
+            if (!CLOUD_DECK && minTs !== Infinity && (new Date(maxTs).getFullYear() - new Date(minTs).getFullYear()) < 5) {
                 errors.push('Gift Data must contain at least 6 years of history — found data from '
                     + new Date(minTs).getFullYear() + ' to ' + new Date(maxTs).getFullYear());
             }
+            // A cloud run counts full fiscal years here too when the month is
+            // already chosen, so a file that is too short is turned away
+            // before the mapping steps rather than at submit.
+            var monthNow = CLOUD_DECK && (document.getElementById('mapper-fy-start-month') || {}).value;
+            if (monthNow) { var shortBy = historyShortfall(monthNow); if (shortBy) errors.push(shortBy); }
         }
         return errors;
     }

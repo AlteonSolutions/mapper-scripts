@@ -84,20 +84,31 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## An intermittent hang on CI, waiting to be caught
+## Both decks, at two years of history
 
-Twice on 21 Dec 2026, on CI and never locally (about fifty runs, slowed and
-with the upload at varied moments), the Hey Fundraiser! pilot's event step did
-not appear after the upload: `hfbrowser.js` on main's docs-only commit
-83f5c96, then `mappingclicks.js` on PR 54. A re-run passed both times. It may
-be the runner, or a race a client could hit. Both tests now wait through
-`test/alford/lib/hangwatch.js`, which on a timeout prints what the page
-showed, the requests still out, the console and page errors, and CI keeps a
-screenshot and the page's HTML as the `hang-dumps` artifact. When it happens
-again, read that before re-running, and delete this entry once the cause is
-known.
+Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
+in `mapper.js`; the six-year minimum is production's alone, and
+`shorthistory.js` checks both). Retention needs only two, but at two both
+decks draw an empty third year. A few charts compare the last three years
+with each year as a series, and the fill trims years off a chart's
+categories (`leadYears`) but never drops a year's series:
 
----
+- Transactions per Month (Alford slide 13, HF 11): a flat line at zero.
+- Distribution by Gift Level, all three (Alford 14-16, HF 12-14), and
+  Retention by Gift Level (Alford 20, HF 18): the year in the legend with
+  nothing drawn.
+- HF's Board Giving (slide 20): a "$0" column for the year, its categories
+  not trimmed.
+
+Both decks are clean at three years. Each brand's thread fixes its own fill
+module (`alford_deck_fill.js`, `hf_deck_fill.js`): a year series before the
+client's first year is dropped in place, as an empty constituent type is, so
+the other years keep their template colours. To see it, build a client from
+FY24 (fiscal years from July, ending FY25) - in `alfordfill.js` change
+`build('four years', 2022)` to 2024, and in `firstyear.js` set `FIRST` to
+2024 - and run `firstyear.js`. When both brands pass there, `firstyear.js`
+builds a two-year client as well as its four-year one, and the shared-layer
+thread lowers `CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
 
 ## One Power Automate change, waiting on Duke
 
