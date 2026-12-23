@@ -352,6 +352,39 @@ function checkDeck(label, b) {
             });
         });
     });
+    // The closing slides: the ATTENTION pills' text can be read on their
+    // yellow - 4.5:1, the usual floor for small text - and the takeaway
+    // numbers cannot wrap.
+    const kf = partsWith(d, 'S_F1_Pill_BG')[0];
+    const ratio = (a, b) => {
+        const lum = h => { const c = [0, 2, 4].map(i => { const x = parseInt(h.slice(i, i + 2), 16) / 255;
+            return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+        const x = lum(a), y = lum(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const runHex = sp => {
+        const r = /<a:rPr\b[^>]*>([\s\S]*?)<\/a:rPr>/.exec(sp);
+        const f = r && /<a:solidFill>([\s\S]*?)<\/a:solidFill>/.exec(r[1]);
+        if (!f) return 'FFFFFF';                     // the shape style's lt1
+        const s = /<a:srgbClr val="(\w{6})"/.exec(f[1]);
+        if (s) return s[1];
+        const tx = /<a:schemeClr val="tx1"><a:lumMod val="\d+"\/><a:lumOff val="(\d+)"\/>/.exec(f[1]);
+        if (tx) { const c = Math.round(255 * Number(tx[1]) / 100000).toString(16).padStart(2, '0'); return c + c + c; }
+        return theme[(/<a:schemeClr val="(\w+)"/.exec(f[1]) || [])[1]] || null;
+    };
+    // Held to the ATTENTION pills, findings 1 and 3. BEHIND and ON TRACK are
+    // white on coral and green, near 2.5:1: readable as designed, and below
+    // the floor - left to Duke, see OPEN_ITEMS.md.
+    check('findings: the ATTENTION pills\' text reads on their yellow', [1, 3].map(k => {
+        const sp = kf && d.findShapes(kf, 'S_F' + k + '_Pill_BG')[0];
+        const bg = sp && fillHex(sp.xml), fg = sp && runHex(sp.xml);
+        return sp && bg && fg ? ratio(bg, fg) >= 4.5 || T(d, kf, 'S_F' + k + '_Pill_BG') + ' ' + fg + ' on ' + bg : 'missing';
+    }), [true, true]);
+    const kt = partsWith(d, 'S_KT1_Bg')[0];
+    check('takeaways: the numbers in their circles never wrap', ['S_KT1_Bg', 'S_KT2_Bg', 'S_KT3_Bg']
+        .map(n => !!kt && /<a:bodyPr[^>]*\bwrap="none"/.test((d.findShapes(kt, n)[0] || {}).xml || '')), [true, true, true]);
+
     check('colour tabs with a fold found', tabs, TABS_WITH_FOLDS);
     check('every fold darker than its tab', bad, []);
     return b;
