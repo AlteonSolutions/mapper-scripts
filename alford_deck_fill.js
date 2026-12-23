@@ -420,7 +420,8 @@
         chart(S.revenueByFY, 'TotalRevenueandDonorChart', {
             categories: c.slide4.categories,
             series: [{ values: c.slide4.rest }, { values: c.slide4.large }, { values: c.slide4.donors }],
-            fitLabels: true
+            fitLabels: true,
+            lineLabelContrast: true
         });
         // A constituent type with no average and no median is dropped rather than
         // plotted as a zero, as the macro did by filtering the category and hiding
@@ -1326,6 +1327,186 @@
         return out;
     }
 
+    // The average gift panel beside New, Retained and Recovered (slide 25,
+    // 'Group 3'). Its three figures - "$500 Recovered, $250 Retained, $88
+    // New" - are the designer's samples and the compute has none to replace
+    // them with, so the panel comes off, every client, and the chart takes
+    // the width it leaves (Duke, December 2026). Off the slide rather than
+    // hidden: a hidden shape still carries "$500" in the client's file. The
+    // template keeps it, for when the figures exist - see OPEN_ITEMS.md.
+    //
+    // The panel bleeds off the slide's right edge, so the chart stops at the
+    // margin it has on the left, not at the panel's edge.
+    var AVERAGE_GIFT_PANEL = 'Group 3';
+    function averageGiftPanel(deck, parts) {
+        var part = parts[S.analysisOfDonors - 1];
+        if (!part || pending(S.analysisOfDonors)) return [];
+        var panel = deck.shapeBox(part, AVERAGE_GIFT_PANEL), ch = deck.shapeBox(part, 'AnalysisofDonors');
+        var size = /<p:sldSz cx="(\d+)"/.exec(deck.xml('ppt/presentation.xml') || '');
+        if (!panel || !ch || !size) return [S.analysisOfDonors + ':' + AVERAGE_GIFT_PANEL];
+        deck.removeShape(part, AVERAGE_GIFT_PANEL);
+        var xml = deck.xml(part), sh = deck.findShapes(part, 'AnalysisofDonors')[0];
+        deck.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(/<a:ext cx="\d+"/, '<a:ext cx="' + (Number(size[1]) - 2 * ch.x) + '"')
+            + xml.slice(sh.end));
+        return [];
+    }
+
+    // ---- a line's labels over columns ---------------------------------------
+    // Where a line runs across columns - donors over revenue on slide 11 - its
+    // labels sit just above each point, and a point inside a column puts its
+    // label on the column: dark grey on dark teal, which cannot be read. Each label
+    // is placed here against the column behind it and given whichever colour
+    // reads better there, white or the series' own dark grey. A label that
+    // would straddle a column's top is moved below its point, into the column,
+    // so no label is ever half on the column and half off it.
+    //
+    // To know where anything lands the axes have to be known, so both are
+    // fixed here, the way the engine fixes a bar chart's axis before lifting
+    // its labels: zero to a round number just above the data.
+    var LABEL_LINE = 1.368;           // a label's height, in multiples of its font size
+    var LABEL_GAP = 3;                // points between a point and a label above or below it
+    var WHITE = 'FFFFFF';
+    function niceMax(dataMax) {
+        if (!(dataMax > 0)) return 1;
+        var head = dataMax * 1.05;
+        var step = Math.pow(10, Math.floor(Math.log(head / 10) / Math.LN10));
+        [1, 2, 5, 10].some(function (m) {
+            if (step * m >= head / 10) { step = step * m; return true; }
+            return false;
+        });
+        return Math.ceil(head / step) * step;
+    }
+    function luminance(hex) {
+        var c = [0, 2, 4].map(function (i) {
+            var v = parseInt(hex.slice(i, i + 2), 16) / 255;
+            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    function contrast(a, b) {
+        var x = luminance(a), y = luminance(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+    function contrastLineLabels(deck, cp, frame) {
+        var xml = deck.xml(cp);
+        if (xml === null || !frame) return 0;
+        var bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+        var line = /<c:lineChart>[\s\S]*?<\/c:lineChart>/.exec(xml);
+        var lay = /<c:plotArea><c:layout>[\s\S]*?<\/c:layout>/.exec(xml);
+        var hFrac = lay && /<c:layoutTarget val="inner"\/>/.test(lay[0]) && /<c:h val="([^"]+)"\/>/.exec(lay[0]);
+        var wFrac = lay && /<c:w val="([^"]+)"\/>/.exec(lay[0]);
+        if (!bar || !line || !hFrac || !wFrac || !/<c:grouping val="stacked"\/>/.test(bar[0])) return 0;
+
+        var theme = {};
+        (deck.xml('ppt/theme/theme1.xml') || '').replace(/<a:(accent\d|dk\d|lt\d)><a:(?:srgbClr val|sysClr val="\w+" lastClr)="([0-9A-Fa-f]{6})"/g,
+            function (m, k, v) { theme[k] = v.toUpperCase(); return m; });
+        theme.tx1 = theme.dk1; theme.bg1 = theme.lt1;
+        var values = function (ser) {
+            var block = /<c:val>[\s\S]*?<\/c:val>/.exec(ser);
+            var count = block && /<c:ptCount val="(\d+)"\/>/.exec(block[0]);
+            var out = new Array(count ? Number(count[1]) : 0), m, pt = /<c:pt idx="(\d+)"[^>]*><c:v>([^<]*)<\/c:v>/g;
+            while (block && (m = pt.exec(block[0]))) out[Number(m[1])] = num(m[2]);
+            return out;
+        };
+        var colourOf = function (ser) {
+            var f = /<c:spPr><a:solidFill>(<a:(srgbClr|schemeClr) val="(\w+)"\/>)/.exec(ser);
+            if (!f) return null;
+            return f[2] === 'srgbClr' ? f[3].toUpperCase() : (theme[f[3]] || null);
+        };
+        var cols = (bar[0].match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(function (s) {
+            return { v: values(s), colour: colourOf(s) };
+        });
+        var lineSer = (line[0].match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []);
+        if (lineSer.length !== 1 || cols.some(function (c) { return !c.colour; })) return 0;
+        var pts = values(lineSer[0]);
+        var dl = /<c:dLbls>[\s\S]*?<\/c:dLbls>/.exec(lineSer[0]);
+        if (!dl || !/<c:showVal val="1"\/>/.test(dl[0]) || !/<c:dLblPos val="t"\/>/.test(dl[0])) return 0;
+        var txPr = /<c:txPr>[\s\S]*?<\/c:txPr>/.exec(dl[0]);
+        var dark = txPr && /<a:defRPr[^>]*>\s*<a:solidFill>([\s\S]*?)<\/a:solidFill>/.exec(txPr[0]);
+        var size = txPr && /<a:defRPr[^>]*\bsz="(\d+)"/.exec(txPr[0]);
+        if (!txPr || !dark) return 0;
+        // the series' own label colour, as it renders: tx1 at 75% / 25%
+        var darkHex = (function () {
+            var s = /<a:srgbClr val="(\w{6})"/.exec(dark[1]);
+            if (s) return s[1];
+            var base = theme[(/<a:schemeClr val="(\w+)"/.exec(dark[1]) || [])[1]] || '000000';
+            var mod = Number((/lumMod val="(\d+)"/.exec(dark[1]) || [0, 100000])[1]) / 100000;
+            var off = Number((/lumOff val="(\d+)"/.exec(dark[1]) || [0, 0])[1]) / 100000;
+            return [0, 2, 4].map(function (i) {
+                var v = Math.round(Math.min(255, parseInt(base.slice(i, i + 2), 16) * mod + 255 * off));
+                return (v < 16 ? '0' : '') + v.toString(16);
+            }).join('').toUpperCase();
+        })();
+
+        var n = pts.length, totals = [];
+        for (var c = 0; c < n; c++) {
+            totals.push(cols.reduce(function (a, col) { return a + Math.max(0, num(col.v[c]) || 0); }, 0));
+        }
+        var colMax = niceMax(Math.max.apply(Math, totals));
+        var lineMax = niceMax(Math.max.apply(Math, pts.map(function (v) { return num(v) || 0; })));
+
+        // The axes the two charts plot against, by id, then fixed. CT_Scaling
+        // runs orientation, max, min - a max after the min is a broken file.
+        var axIds = function (block) { return (block.match(/<c:axId val="(\d+)"\/>/g) || []).map(function (a) { return /\d+/.exec(a)[0]; }); };
+        var pin = function (id, max) {
+            xml = xml.replace(/<c:valAx>[\s\S]*?<\/c:valAx>/g, function (ax) {
+                if (ax.indexOf('<c:axId val="' + id + '"/>') !== 0 && ax.indexOf('<c:valAx><c:axId val="' + id + '"/>') !== 0) return ax;
+                return ax.replace(/<c:scaling>[\s\S]*?<\/c:scaling>/, function () {
+                    return '<c:scaling><c:orientation val="minMax"/><c:max val="' + max + '"/><c:min val="0"/></c:scaling>';
+                });
+            });
+        };
+        var barAx = axIds(bar[0]), lineAx = axIds(line[0]);
+        if (barAx.length !== 2 || lineAx.length !== 2) return 0;
+        pin(barAx[1], colMax);
+        pin(lineAx[1], lineMax);
+
+        var plotH = frame.cy / 12700 * Number(hFrac[1]);
+        var plotW = frame.cx / 12700 * Number(wFrac[1]);
+        var gap = num((/<c:gapWidth val="(\d+)"\/>/.exec(bar[0]) || [])[1]);
+        var colW = plotW / n / (1 + (gap === null ? 150 : gap) / 100);
+        var fontPt = size ? Number(size[1]) / 100 : 9;
+        var lblH = fontPt * LABEL_LINE;
+        var fmt = (/<c:formatCode>([^<]*)<\/c:formatCode>/.exec(lineSer[0]) || [])[1] || '';
+
+        var labels = [];
+        for (var i = 0; i < n; i++) {
+            var v = num(pts[i]);
+            if (v === null) continue;
+            var y = v / lineMax * plotH;                       // points above the axis
+            var top = totals[i] / colMax * plotH;
+            var text = /#,##/.test(fmt) ? Math.round(v).toLocaleString('en-US') : String(v);
+            if (text.length * fontPt * 0.62 > colW) continue;   // wider than its column: leave it be
+            var above = [y + LABEL_GAP, y + LABEL_GAP + lblH];
+            var below = [y - LABEL_GAP - lblH, y - LABEL_GAP];
+            var pos = 't', span = above;
+            if (above[0] >= top) continue;                     // clear of the column: as designed
+            if (above[1] > top) {                              // would straddle the column's top
+                if (below[0] < 0) continue;
+                pos = 'b'; span = below;
+            }
+            // the segment behind the middle of the label
+            var mid = (span[0] + span[1]) / 2, at = 0, behind = null;
+            for (var k = 0; k < cols.length; k++) {
+                at += Math.max(0, num(cols[k].v[i]) || 0) / colMax * plotH;
+                if (mid <= at) { behind = cols[k].colour; break; }
+            }
+            if (!behind) continue;
+            var colour = contrast(WHITE, behind) > contrast(darkHex, behind) ? WHITE : null;
+            if (!colour && pos === 't') continue;
+            labels.push('<c:dLbl><c:idx val="' + i + '"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+                + (colour ? txPr[0].replace(dark[0], dark[0].replace(dark[1], '<a:srgbClr val="' + colour + '"/>')) : txPr[0])
+                + '<c:dLblPos val="' + pos + '"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>'
+                + '<c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl>');
+        }
+        var ser = lineSer[0].replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, '');
+        var fresh = ser.replace('<c:dLbls>', function () { return '<c:dLbls>' + labels.join(''); });
+        xml = xml.replace(lineSer[0], function () { return fresh; });
+        deck.setXml(cp, xml);
+        return labels.length;
+    }
+
     // ---- putting it together ------------------------------------------------
     // deck     an alford_deck Deck over the template
     // values   alford_ppt_compute output
@@ -1406,6 +1587,10 @@
                 var gone = deck.hideZeroLabels(cp);
                 if (gone) log.zeroLabels = (log.zeroLabels || 0) + gone;
             }
+            if (o.data.lineLabelContrast) {
+                var moved = contrastLineLabels(deck, cp, deck.shapeBox(part, o.shape));
+                if (moved) log.lineLabels = (log.lineLabels || 0) + moved;
+            }
             if (o.data.pieLabels) {
                 deck.setPieLabelOffsets(cp, deck.shapeBox(part, o.shape),
                                         o.data.series[0].values, o.data.pieLabels);
@@ -1432,6 +1617,8 @@
         if (cb.moved) log.constituencyBoxesMoved = cb.moved;
         if (cb.removed) log.constituencyBoxesRemoved = cb.removed;
         cb.missing.forEach(function (m) { log.missing.push(m); });
+
+        averageGiftPanel(deck, parts).forEach(function (m) { log.missing.push(m); });
 
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
