@@ -1907,7 +1907,15 @@
             }
         });
 
-        waitForElement('#fileInput', function(el) { el.addEventListener('change', handleFileUpload); });
+        // Listened to at once when the input is already on the page, which it
+        // always is once the shell is drawn. waitForElement's first look is a
+        // tenth of a second away, and a file chosen inside that gap was never
+        // read: the run sat at the upload with nothing said. No client can
+        // choose a file that fast through the picker, but a test can, and on a
+        // slow CI runner it did (OPEN_ITEMS.md, the hang on CI).
+        var fileInputNow = document.getElementById('fileInput');
+        if (fileInputNow) fileInputNow.addEventListener('change', handleFileUpload);
+        else waitForElement('#fileInput', function(el) { el.addEventListener('change', handleFileUpload); });
 
         // Create Download Template button AFTER the upload box, before the note
         waitForElement('#uploadNote', function(noteEl) {
