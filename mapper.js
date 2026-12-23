@@ -2151,20 +2151,8 @@
                 // A cloud deck needs enough fiscal years that have ended: see
                 // CLOUD_MIN_FULL_FY.
                 if (CLOUD_DECK) {
-                    var full = fullFiscalYears(uploadGiftSpan, fyMonth, new Date());
-                    if (full.count < CLOUD_MIN_FULL_FY) {
-                        var words = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
-                        var need = words[CLOUD_MIN_FULL_FY] || String(CLOUD_MIN_FULL_FY);
-                        var found = full.count === 0
-                            ? 'This file has no gifts from a fiscal year that has ended.'
-                            : 'This file has ' + (words[full.count] || full.count) + ' full fiscal year'
-                              + (full.count === 1 ? '' : 's') + ' of gifts, '
-                              + (full.count === 1 ? fyLabel(full.last) : fyLabel(full.first) + ' to ' + fyLabel(full.last)) + '.';
-                        showAllDoneError(found + ' The analytics need at least ' + need + ' full fiscal years'
-                            + (full.count === 0 ? '' : ', ' + fyLabel(full.last - CLOUD_MIN_FULL_FY + 1) + ' to ' + fyLabel(full.last))
-                            + '. Please upload a file with more history.');
-                        return;
-                    }
+                    var shortBy = historyShortfall(fyMonth);
+                    if (shortBy) { showAllDoneError(shortBy); return; }
                 }
                 if (!PA_TRIGGER_URL) { showAllDoneError('Submission endpoint not configured. Please contact support.'); return; }
                 showAllDoneError('');
@@ -2636,6 +2624,25 @@
 
     function fyLabel(y) { return 'FY' + String(y).slice(-2); }
 
+    // What a cloud run says when the file read has too little history for
+    // CLOUD_MIN_FULL_FY, or '' when it has enough. The same words at upload,
+    // when the fiscal year start month is already chosen, and at submit,
+    // which also catches a month chosen or changed after the upload.
+    function historyShortfall(fyMonth) {
+        var full = fullFiscalYears(uploadGiftSpan, fyMonth, new Date());
+        if (full.count >= CLOUD_MIN_FULL_FY) return '';
+        var words = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+        var need = words[CLOUD_MIN_FULL_FY] || String(CLOUD_MIN_FULL_FY);
+        var found = full.count === 0
+            ? 'This file has no gifts from a fiscal year that has ended.'
+            : 'This file has ' + (words[full.count] || full.count) + ' full fiscal year'
+              + (full.count === 1 ? '' : 's') + ' of gifts, '
+              + (full.count === 1 ? fyLabel(full.last) : fyLabel(full.first) + ' to ' + fyLabel(full.last)) + '.';
+        return found + ' The analytics need at least ' + need + ' full fiscal years'
+            + (full.count === 0 ? '' : ', ' + fyLabel(full.last - CLOUD_MIN_FULL_FY + 1) + ' to ' + fyLabel(full.last))
+            + '. Please upload a file with more history.';
+    }
+
     function validateWorkbook(wb, giftJson, constJson) {
         var errors = [];
         uploadGiftSpan = null;
@@ -2696,6 +2703,11 @@
                 errors.push('Gift Data must contain at least 6 years of history — found data from '
                     + new Date(minTs).getFullYear() + ' to ' + new Date(maxTs).getFullYear());
             }
+            // A cloud run counts full fiscal years here too when the month is
+            // already chosen, so a file that is too short is turned away
+            // before the mapping steps rather than at submit.
+            var monthNow = CLOUD_DECK && (document.getElementById('mapper-fy-start-month') || {}).value;
+            if (monthNow) { var shortBy = historyShortfall(monthNow); if (shortBy) errors.push(shortBy); }
         }
         return errors;
     }

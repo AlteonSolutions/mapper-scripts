@@ -12,8 +12,11 @@
  * three-year comparisons at two. When that is fixed and the setting drops to
  * two, the cases below move down a year with it.
  *
- * The fiscal year start month is entered after the upload, so a cloud run
- * counts its full fiscal years at submit, and says what it found.
+ * The fiscal year start month sits above the upload, and most people choose
+ * it first: then a cloud run counts full fiscal years at upload and turns a
+ * short file away before the mapping steps. Nothing makes them choose it
+ * first, so the count is made again at submit, which also catches a month
+ * changed after the upload.
  *
  * The files are written relative to today, so the fiscal years they cover
  * stay the same distance from the present whenever this runs.
@@ -83,7 +86,7 @@ function check(name, got, want) {
 
 // Loads a brand, picks a sector, uploads; resolves to 'rejected' when the
 // upload box refused the file, or 'ready' at the all-done card.
-async function load(browser, base, q, file) {
+async function load(browser, base, q, file, month) {
     const page = await browser.newPage();
     page.__errors = [];
     page.on('pageerror', e => page.__errors.push(e.message));
@@ -106,6 +109,14 @@ async function load(browser, base, q, file) {
         await sector.click();
         await page.waitForSelector('#fileInput', { state: 'attached', timeout: 20000 });
         await page.waitForTimeout(1000);
+    }
+    // Most people choose the fiscal year start month first: it sits above
+    // the upload. Then a cloud run can count full fiscal years at upload.
+    // Picked in the mapper's own month list, as a person does; the test
+    // page's panel only reaches the mapper's fields at the end of a run.
+    if (month) {
+        await page.click('#mapper-fy-display');
+        await page.click('#mapper-fy-options .mp-opt[data-v="' + month + '"]');
     }
     await page.setInputFiles('#fileInput', file);
     await page.waitForFunction(() => {
@@ -172,6 +183,28 @@ const shownError = page => page.evaluate(() => {
             check('nothing is sent or archived', await r.page.evaluate(() => window.__posted), 0);
             check('no files are built', await r.page.isVisible('#mapperFiles'), false);
             check('the button can be pressed again', await r.page.isEnabled('#customSubmitBtn'), true);
+            await r.page.close();
+
+            const twoYears = 'This file has two full fiscal years of gifts, ' + fy(LAST - 1) + ' to ' + fy(LAST)
+                + '. The analytics need at least three full fiscal years, ' + fy(LAST - 2) + ' to ' + fy(LAST)
+                + '. Please upload a file with more history.';
+            console.log('\n' + b.who + ' on the pilot, the month chosen first, two full fiscal years');
+            r = await load(browser, base, b.q + '&clouddeck=1', TWO, 'July');
+            check('turned away at upload, before the mapping steps', r.state, 'rejected');
+            check('...in the same words as at submit',
+                (await r.page.textContent('#uploadBox')).indexOf(twoYears) >= 0, true);
+            check('no page errors', r.page.__errors, []);
+            await r.page.close();
+
+            console.log('\n' + b.who + ' on the pilot, the month chosen first, three full fiscal years');
+            r = await load(browser, base, b.q + '&clouddeck=1', THREE, 'July');
+            check('the upload is taken', r.state, 'ready');
+            await r.page.close();
+
+            console.log('\n' + b.who + ' in production, the month chosen first, three years of gifts');
+            r = await load(browser, base, b.q, THREE, 'July');
+            check('refused for want of six years, and nothing more',
+                (await r.page.$$eval('#uploadBox li', e => e.map(x => x.textContent))).map(t => /at least 6 years/.test(t)), [true]);
             await r.page.close();
         }
     } finally {
