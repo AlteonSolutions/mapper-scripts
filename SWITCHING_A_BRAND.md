@@ -123,7 +123,12 @@ Every chart and table starts at the client's first year (Duke, December
 blank years with "$0" in front. Take `leadYears`, `constituencyBoxes` and
 `dropTableColumns` from either fill map, and add a short-history build for
 the brand to `BUILDS` in `test/alford/firstyear.js`, which fails until it is
-there.
+there. Cloud runs take a client with only two full fiscal years
+(`CLOUD_MIN_FULL_FY` in `mapper.js`), so build it at two years as well as
+four: list 2024 in the brand's `FIRSTS`, which `firstyear.js` also insists
+on. Two years is where a deck shows what it does not handle: a year series
+before the client's first (`beforeFirst` in `hf_deck_fill.js`), a retention
+rate with no year before it, a Recovered line nobody can be on yet.
 
 **4. Add any brand-only figures** to `alford_ppt_compute.js`. Shared file,
 guarded the way `BTT*` is: a value nobody's deck asks for costs nothing.

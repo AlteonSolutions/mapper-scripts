@@ -2598,11 +2598,12 @@
     // needs is entered after the upload.
     var uploadGiftSpan = null;
 
-    // The fewest full fiscal years a cloud deck is built from. Retention needs
-    // two; the decks hold to "start at the client's first year" down to three,
-    // and at two still draw an empty third year in their three-year
-    // comparisons (OPEN_ITEMS.md). Lower it once both decks build clean at two.
-    var CLOUD_MIN_FULL_FY = 3;
+    // The fewest full fiscal years a cloud deck is built from: two, because
+    // retention compares one year's donors with the year before's. Both decks
+    // hold to "start at the client's first year" at two, and firstyear.js
+    // builds both brands there; a brand added to the cloud deck does too
+    // before this applies to it.
+    var CLOUD_MIN_FULL_FY = 2;
 
     // How many full fiscal years a file's gifts cover, from its first gift to
     // the last fiscal year that has ended, which is where a cloud run's
