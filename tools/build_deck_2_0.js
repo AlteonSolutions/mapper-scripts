@@ -142,7 +142,7 @@ function renameOnly(slide, name, newName) {
 
 // Steps that hold on the designed deck and on the built template alike. See
 // the head of the file; each is defined with the rest of its kind below.
-const PATCH_STEPS = [estateFormats, foldColours];
+const PATCH_STEPS = [estateFormats, foldColours, closingSlides];
 if (PATCH) {
     console.log('patch - only the steps that hold on a built template');
     PATCH_STEPS.forEach(step => step());
@@ -562,6 +562,62 @@ function foldColours() {
         });
         did(changed ? `slide ${slide}: ${tabName} (${tabHex}) folds ${was} -> ${to}`
                     : `slide ${slide}: ${tabName} folds already ${to}`);
+    });
+}
+
+// The two closing slides, static but for these. On Key Findings (35) the
+// ATTENTION pill is pale yellow (accent5) and its text takes the shape
+// style's white, which cannot be read; BEHIND and ON TRACK are dark enough
+// to carry it. Its text goes the dark grey the deck's other yellow tabs use
+// (FYBox, Historical Overall Retention: tx1 at 75%). On Key Findings &
+// Takeaways (36) each number sits in a circle whose text box is the square
+// inside it, less the default insets: about 42pt for "03" in 32pt bold, which
+// broke it over two lines in LibreOffice and leaves PowerPoint no margin. The
+// three numbers never wrap and lose their side insets, alike so they stay
+// alike; centred either way. A PATCH step: it holds on the built template too.
+console.log('\nslides 35 and 36 - readable ATTENTION pills, unbroken numbers');
+closingSlides();
+function closingSlides() {
+    const DARK = '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="75000"/><a:lumOff val="25000"/></a:schemeClr></a:solidFill>';
+    const one = (slide, name) => {
+        const all = deck.findShapes(part(slide), name);
+        if (all.length !== 1) { fail(`slide ${slide}: expected one "${name}", found ${all.length}`); return null; }
+        return all[0];
+    };
+    const put = (slide, sh, body) => {
+        const xml = deck.xml(part(slide));
+        deck.setXml(part(slide), xml.slice(0, sh.start) + body + xml.slice(sh.end));
+    };
+    ['S_F1_Pill_BG', 'S_F3_Pill_BG'].forEach(name => {
+        const sh = one(35, name);
+        if (!sh) return;
+        if (textOf(sh) !== 'ATTENTION') return fail(`slide 35: ${name} reads ${JSON.stringify(textOf(sh))}, not ATTENTION`);
+        if (!/<\/a:prstGeom><a:solidFill><a:schemeClr val="accent5"\/><\/a:solidFill>/.test(sh.xml)) {
+            return fail(`slide 35: ${name} is no longer the pale yellow pill`);
+        }
+        const runs = sh.xml.match(/<a:(rPr|endParaRPr)\b[^>]*?(\/>|>[\s\S]*?<\/a:\1>)/g) || [];
+        if (!runs.length) return fail(`slide 35: ${name} has no run properties`);
+        if (runs.every(r => r.indexOf(DARK) >= 0)) return did(`slide 35: ${name} already dark`);
+        if (runs.some(r => /<a:solidFill>/.test(r))) return fail(`slide 35: ${name} has a text colour of its own already`);
+        // the fill goes after <a:ln> and before the fonts, where CT_TextCharacterProperties has it
+        const body = sh.xml.replace(/<a:(rPr|endParaRPr)\b([^>]*?)(\/>|>([\s\S]*?)<\/a:\1>)/g, (m, tag, attrs, close, inner) => {
+            if (close === '/>') return '<a:' + tag + attrs + '>' + DARK + '</a:' + tag + '>';
+            const ln = /^<a:ln\b[\s\S]*?(<\/a:ln>|\/>)/.exec(inner);
+            const at = ln ? ln[0].length : 0;
+            return '<a:' + tag + attrs + '>' + inner.slice(0, at) + DARK + inner.slice(at) + '</a:' + tag + '>';
+        });
+        put(35, sh, body);
+        did(`slide 35: ${name} text white -> dark grey`);
+    });
+    const PLAIN = '<a:bodyPr rtlCol="0" anchor="ctr"/>', FIXED = '<a:bodyPr wrap="none" lIns="0" rIns="0" rtlCol="0" anchor="ctr"/>';
+    [['S_KT1_Bg', '01'], ['S_KT2_Bg', '02'], ['S_KT3_Bg', '03']].forEach(([name, num]) => {
+        const sh = one(36, name);
+        if (!sh) return;
+        if (textOf(sh) !== num) return fail(`slide 36: ${name} reads ${JSON.stringify(textOf(sh))}, not ${num}`);
+        if (sh.xml.indexOf(FIXED) >= 0) return did(`slide 36: ${name} already unbroken`);
+        if (sh.xml.indexOf(PLAIN) < 0) return fail(`slide 36: ${name}'s text box is not the designed one`);
+        put(36, sh, sh.xml.replace(PLAIN, FIXED));
+        did(`slide 36: ${name} "${num}" no wrap, no side insets`);
     });
 }
 
