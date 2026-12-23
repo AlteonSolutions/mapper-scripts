@@ -24,7 +24,7 @@ const { spawnSync } = require('child_process');
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'deckchecks-'));
 const BUILDS = [
     { brand: 'Hey Fundraiser!', script: 'hfdeck.js', decks: 2 },
-    { brand: 'Alford', script: 'alfordfill.js', decks: 3 },
+    { brand: 'Alford', script: 'alfordfill.js', decks: 4 },
 ];
 const CHECKS = ['packagecheck.js', 'charthygiene.js'];
 
