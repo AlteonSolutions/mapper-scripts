@@ -136,16 +136,20 @@ async function run(browser, port, monitorUrl, o) {
         await page.waitForTimeout(500);
         await page.goto('about:blank');
     } else {
-        await page.waitForFunction(() => {
-            const n = document.querySelector('#mapperCloudProgress .cp-row.now .cp-nm');
-            const d = document.getElementById('mapperDiagStatus');
-            return (n && /Ready to download|Submitted/.test(n.textContent)) || (d && /^Stopped/.test(d.textContent));
-        }, null, { timeout: 90000 }).catch(() => {});
+        // The end of a run, read from the diagnostics report MapperDiag keeps
+        // in sessionStorage when a run finishes or stops. The reel folds away
+        // and a cloud run does not open the panel for a warning, so neither
+        // says it on screen.
+        await page.waitForFunction(() => /\n\s*[\d.]+ m?s\s+(Finished|Submitted successfully)|\nERROR /
+            .test(sessionStorage.getItem('mapperDiagReport') || ''), null, { timeout: 120000 }).catch(() => {});
         await page.waitForTimeout(300);
+        // The panel follows once the progress bar has folded away.
+        if (/\n\s*[\d.]+ m?s\s+Finished/.test(await page.evaluate(() => sessionStorage.getItem('mapperDiagReport') || '')))
+            await page.waitForSelector('#mapperFiles .mf-row', { timeout: 20000 }).catch(() => {});
         ended = await page.evaluate(() => ({
             files: document.querySelectorAll('#mapperFiles .mf-row').length,
-            warnings: [...document.querySelectorAll('#mapperDiagList div')].filter(d => d.textContent.indexOf('! ') === 0)
-                .map(d => d.textContent.slice(2).split(' \u2014 ')[0]),
+            warnings: (sessionStorage.getItem('mapperDiagReport') || '').split('\n')
+                .filter(l => l.indexOf('WARN') === 0).map(l => l.replace(/^WARN\s+\S+ m?s\s+/, '').split(' - ')[0]),
             monitorLoaded: !!(window.MapperRunMonitorQ && window.MapperRunMonitorQ.__runMonitor),
         }));
     }
