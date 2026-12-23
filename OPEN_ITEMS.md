@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, Alford's closing slides and average gift panel, on `claude/alford-findings-labels`.
+Last touched: 23 Dec 2026, HF's average gift panel, on `claude/hf-average-gifts`.
 
 ---
 
@@ -21,8 +21,9 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
 - **"Donor Lifetime Value" was relabelled "Median Donor Lifetime Value"** on
   the takeaways slide, because the figure is a median. A design decision made
   in code; confirm with HF's designer.
-- **Donor Spotlight shows up to ten years** where the design shows five. That
-  is the shared compute's behaviour (it matches the macro). HF now labels them
+- **Donor Spotlight shows up to ten years** where the design shows five, and
+  stays that way: Duke's decision, 23 Dec. It is the shared compute's
+  behaviour, and matches the macro. HF now labels them
   FY17-style like its other charts (plain years for a January client);
   Alford's does too since 20 Dec (FY17-style, as all of Alford's deck).
 - **Mary's three changes (20 Dec), done:** a short-history client's charts and
@@ -67,8 +68,8 @@ what is wrong, and how the fix was checked (the test that now covers it).
   reads dark grey on its yellow (23 Dec). BEHIND (white on coral, F47A51)
   and ON TRACK (white on green, 2FB886) look readable but sit near 2.5:1,
   under the 4.5:1 usual for small text. Darkening their fills or their text
-  is a design call; nothing is changed until Duke says. HF's findings slide
-  has not been looked at.
+  is a design call; nothing is changed until Duke says. HF's deck has no
+  findings slide, so this is Alford's alone.
 
 ---
 
@@ -89,55 +90,6 @@ brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
   recording HF's how-to video, 23 Dec 2026.
 
 ---
-
-## Average gift panel: Alford shows it, HF does not yet
-
-On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
-the template's panel reads "$500 Recovered, $250 Retained, $88 New", the
-designer's samples. HF takes it off today (`averageGiftPanel` in
-`hf_deck_fill.js`, 'Google Shape;1919;p24') and widens the AnalysisofDonors
-chart into its place; Alford's writes the client's figures into it since 23
-Dec. Duke wants it back for every brand (23 Dec 2026), with these rules:
-
-- **Per donor, not per gift:** the slide is about donors.
-- **Recovered is a donor who missed one year or more** and gave again: the
-  compute's rule, and the chart's beside the panel.
-
-The compute has the three figures for the last full fiscal year since s500:
-`LYAverageGiftNew`, `LYAverageGiftRetained` and `LYAverageGiftRecovered` in
-`alford_ppt_compute.js`, blank for a group nobody is in (at two years, nobody
-is Recovered). `averagegifts.js` works them out a second way from the gift
-rows; on the synthetic client they are about $1,650 New, $3,626 Retained and
-$2,874 Recovered. What is left is each brand's, in its own files:
-
-**Both brands**
-
-1. Stop removing the panel; the chart goes back to its template width.
-2. Write the three figures into the panel as whole dollars, in the deck's
-   money format, by shape name. The heading carries the last full fiscal
-   year ("FY25 Average Gift"). A blank figure shows a dash, never "$0".
-3. Turn the fill test's "the panel is gone" check around: the panel is there
-   with the compute's figures on the full deck, and a dash for Recovered on
-   the two-year deck.
-4. Render the full and two-year decks and look at the slide: the figures fit
-   their boxes, nothing overlaps, the chart is back to its width.
-5. Run the whole suite and `suite.js --check`; delete your brand's bullet
-   below when done, and this entry when both are gone.
-
-**HF** (`hf_deck_fill.js`, checked in `hfdeck.js`): the steps above, and
-
-- the slide's footnote, "Recovered donors are lapsed for 2+ years and come
-  back to give. New Donors are first-time donors.", describes a rule nothing
-  uses. Its first sentence should say they lapsed for a year or more, for
-  example "Recovered donors gave nothing for a year or more and came back to
-  give." It is template text, so it goes through `tools/build_hf_deck.js`,
-  asserting the old text before it replaces it, not by hand;
-- the commentary beside it ("Retained donors have the highest average gift;
-  Recovered have the second highest; New donors have the lowest") is a sign
-  of health to look for, not a claim about the client: check it still reads
-  that way beside real figures;
-- `hfdeck.js` checks the panel against its own derivation, the footnote's
-  new text, and the dash on a two-year build.
 
 ## One Power Automate change, waiting on Duke
 

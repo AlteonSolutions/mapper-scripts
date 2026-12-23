@@ -738,6 +738,22 @@ console.log('\npolish - retention by gift level labels');
     did('slide 22: data labels 12pt -> 10pt on all three years');
 })();
 
+// The footnote's rule was one nothing uses: the chart and the panel beside it
+// count a donor as Recovered after a single year away (Duke, 23 Dec 2026).
+console.log('\nslide 23 - what Recovered means');
+(function () {
+    const NAME = 'Google Shape;1089;p18';
+    const WAS = 'Recovered donors are lapsed for 2+ years and come back to give.';
+    const NOW = 'Recovered donors lapsed for a year or more and came back to give.';
+    const all = deck.findShapes(part(23), NAME);
+    if (all.length !== 1) return fail(`slide 23: expected one "${NAME}", found ${all.length}`);
+    const sh = all[0];
+    if (sh.xml.split(WAS).length !== 2) return fail(`slide 23: ${NAME} does not say ${JSON.stringify(WAS)} once, in one run`);
+    const xml = deck.xml(part(23));
+    deck.setXml(part(23), xml.slice(0, sh.start) + sh.xml.replace(WAS, NOW) + xml.slice(sh.end));
+    did(`slide 23: ${JSON.stringify(NOW)}`);
+})();
+
 // ------------------------------------------------------------- slide 27
 // A third event spotlight, cloned from the second, as 2.0's build does: the
 // flow fills as many as the client designated and deletes the rest, so the

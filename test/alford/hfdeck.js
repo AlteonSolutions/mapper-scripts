@@ -653,12 +653,27 @@ console.log('\nslide 23 - new, retained and recovered');
     // give, lapse, come back: three years at the least
     if (years[0] > LY - 2) delete want.Recovered;
     check(fy2(LY) + ' by kind', got, want);
-    // Its figures were the template's own, the same in every client's deck.
-    // Nothing of it may be left in the file, hidden or not.
+    // The panel beside it: what a donor in each group gave that year, per donor
+    // and not per gift, from the same groups counted out of the raw rows above.
+    const gave = new Map(ly);
+    const avg = ids => ids.length ? money(ids.reduce((a, id) => a + gave.get(id), 0) / ids.length) : '\u2013';
+    const groups = {
+        New: now.filter(id => !was.has(id) && !before.has(id)),
+        Retained: now.filter(id => was.has(id)),
+        Recovered: now.filter(id => !was.has(id) && before.has(id)) };
+    const kinds = Object.keys(groups);
+    check('average gift panel heading', text(D, 'SWS13_AverageGiftsHeader'), fy2(LY) + ' Average Gift');
+    check('average gift per donor, a dash for nobody',
+        Object.fromEntries(kinds.map(k => [k, text(D, 'SWS13_' + k + 'DonorsAverageGift')])),
+        Object.fromEntries(kinds.map(k => [k, avg(groups[k])])));
+    if (years[0] > LY - 2) check('nobody recovered yet at two years', groups.Recovered.length, 0);
+    const T = new Deck(new Uint8Array(fs.readFileSync(path.join(ROOT, PROFILE.deck))));
+    check('the chart keeps its template width', D.shapeBox(p, 'AnalysisofDonors').cx,
+        T.shapeBox(partWith(T, 'AnalysisofDonors'), 'AnalysisofDonors').cx);
+    // Recovered is a year away or more, in the footnote as in the figures.
     const x = D.xml(p);
-    check('no average gift panel', [/SWS13_/.test(x), /Average Gift/.test(x), /\$(500|250|88)</.test(x)], [false, false, false]);
-    const c = D.shapeBox(p, 'AnalysisofDonors');
-    check('the chart takes its width, inside the slide', c.cx > 8000000 && c.x + c.cx < 9144000, true);
+    check('the footnote says what Recovered means',
+        [/2\+ years/.test(x), x.includes('Recovered donors lapsed for a year or more and came back to give.')], [false, true]);
 })();
 
 console.log('\nslide 24 - board giving');
