@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, HF's average gift panel, on `claude/hf-average-gifts`.
+Last touched: 23 Dec 2026, the findings pills note dropped, on `claude/drop-pills-note`.
 
 ---
 
@@ -64,12 +64,7 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-- **The other findings pills, for Duke.** Alford's slide 35. ATTENTION now
-  reads dark grey on its yellow (23 Dec). BEHIND (white on coral, F47A51)
-  and ON TRACK (white on green, 2FB886) look readable but sit near 2.5:1,
-  under the 4.5:1 usual for small text. Darkening their fills or their text
-  is a design call; nothing is changed until Duke says. HF's deck has no
-  findings slide, so this is Alford's alone.
+Nothing listed today.
 
 ---
 

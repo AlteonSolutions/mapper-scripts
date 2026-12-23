@@ -387,8 +387,8 @@ function checkDeck(label, b) {
         return theme[(/<a:schemeClr val="(\w+)"/.exec(f[1]) || [])[1]] || null;
     };
     // Held to the ATTENTION pills, findings 1 and 3. BEHIND and ON TRACK are
-    // white on coral and green, near 2.5:1: readable as designed, and below
-    // the floor - left to Duke, see OPEN_ITEMS.md.
+    // white on coral and green, near 2.5:1: readable as designed, and Duke
+    // kept them as they are (23 Dec 2026).
     check('findings: the ATTENTION pills\' text reads on their yellow', [1, 3].map(k => {
         const sp = kf && d.findShapes(kf, 'S_F' + k + '_Pill_BG')[0];
         const bg = sp && fillHex(sp.xml), fg = sp && runHex(sp.xml);
