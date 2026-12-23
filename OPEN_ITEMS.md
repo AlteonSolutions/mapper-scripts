@@ -78,6 +78,21 @@ what is wrong, and how the fix was checked (the test that now covers it).
   spacing for a shorter history, so the line carries on past the client's
   last year - at four years as well as two. HF spreads the years so the line
   ends on the last one (`hf_deck_fill.js`, the timeline in `journeyOps`).
+- **Transactions per Month says 2023, not FY23.** Alford only; HF's says FY23.
+  Slide 13's legend names its years as calendar years where the other charts
+  say FY, and a client whose year starts in July reads "2023" as January to
+  December. In `alford_deck_fill.js`, the 'TransactionsPerMonth' chart's
+  series names; HF's same chart in `hf_deck_fill.js` is the pattern. Seen on
+  `alfordfill.js`'s full deck, 23 Dec 2026, as were the next two.
+- **"ATTENTION" cannot be read on the findings slide.** Alford's template,
+  slide 34 (30 in a deck without the optional slides): white on pale yellow,
+  on findings 1 and 3. "BEHIND" and "ON TRACK" are fine. The build script
+  should set those two labels dark.
+- **"03" breaks over two lines in its circle.** Alford's template, slide 35:
+  "0" above "3" in the third takeaway's circle, while 01 and 02 fit. Seen in
+  LibreOffice; look in PowerPoint before fixing. All three
+  circles have the same settings, "03" is only the widest; if it breaks there
+  too, the build script should take the side margins off all three.
 
 ---
 
