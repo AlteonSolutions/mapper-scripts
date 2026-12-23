@@ -6,9 +6,11 @@
  * Production asks for six years of gifts at upload and refuses anything
  * shorter. That came over from the Power Automate days, when the macro's deck
  * always drew a fixed window. A cloud deck starts at the client's first year
- * and draws fewer bars for a short history, so six is not its rule: what it
- * cannot do without is two fiscal years that have ended, because retention
- * compares one year's donors with the year before's.
+ * and draws fewer bars for a short history, so six is not its rule. It asks
+ * for three fiscal years that have ended (CLOUD_MIN_FULL_FY in mapper.js):
+ * retention needs two, and the decks still draw an empty third year in their
+ * three-year comparisons at two. When that is fixed and the setting drops to
+ * two, the cases below move down a year with it.
  *
  * The fiscal year start month is entered after the upload, so a cloud run
  * counts its full fiscal years at submit, and says what it found.
@@ -57,8 +59,8 @@ function upload(name, fullYears) {
     XLSX.writeFile(wb, f);
     return f;
 }
-const ONE = upload('one year.xlsx', 1);
 const TWO = upload('two years.xlsx', 2);
+const THREE = upload('three years.xlsx', 3);
 
 const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
                 '.xlsx': 'application/octet-stream', '.pptx': 'application/octet-stream' };
@@ -141,15 +143,15 @@ const shownError = page => page.evaluate(() => {
     try {
         for (const b of [{ q: 'brand=alford', who: 'Alford', email: 'mary@alford.com' },
                          { q: 'brand=hf', who: 'Hey Fundraiser!', email: 'mary@heyfundraiser.com' }]) {
-            console.log('\n' + b.who + ' in production, two years of gifts');
-            let r = await load(browser, base, b.q, TWO);
+            console.log('\n' + b.who + ' in production, three years of gifts');
+            let r = await load(browser, base, b.q, THREE);
             check('refused at upload, as it always was', r.state, 'rejected');
             check('...for want of six years',
                 /at least 6 years of history/.test(await r.page.textContent('#uploadBox')), true);
             await r.page.close();
 
-            console.log('\n' + b.who + ' on the pilot, two full fiscal years (' + fy(LAST - 1) + ', ' + fy(LAST) + ')');
-            r = await load(browser, base, b.q + '&clouddeck=1', TWO);
+            console.log('\n' + b.who + ' on the pilot, three full fiscal years (' + fy(LAST - 2) + ' to ' + fy(LAST) + ')');
+            r = await load(browser, base, b.q + '&clouddeck=1', THREE);
             check('the upload is taken', r.state, 'ready');
             await submit(r.page, b.email);
             await r.page.waitForSelector('#mapperFiles', { state: 'visible', timeout: 300000 });
@@ -158,14 +160,15 @@ const shownError = page => page.evaluate(() => {
             check('no page errors', r.page.__errors, []);
             await r.page.close();
 
-            console.log('\n' + b.who + ' on the pilot, one full fiscal year (' + fy(LAST) + ')');
-            r = await load(browser, base, b.q + '&clouddeck=1', ONE);
+            console.log('\n' + b.who + ' on the pilot, two full fiscal years (' + fy(LAST - 1) + ', ' + fy(LAST) + ')');
+            r = await load(browser, base, b.q + '&clouddeck=1', TWO);
             check('the upload is taken - the count waits for the fiscal year', r.state, 'ready');
             await submit(r.page, b.email);
             await r.page.waitForTimeout(1500);
             check('the run is stopped, saying what it found and what it needs', await shownError(r.page),
-                'This file has one full fiscal year of gifts, ' + fy(LAST) + '. The analytics need at least two, '
-                + fy(LAST - 1) + ' and ' + fy(LAST) + ', to measure donor retention. Please upload a file with more history.');
+                'This file has two full fiscal years of gifts, ' + fy(LAST - 1) + ' to ' + fy(LAST)
+                + '. The analytics need at least three full fiscal years, ' + fy(LAST - 2) + ' to ' + fy(LAST)
+                + '. Please upload a file with more history.');
             check('nothing is sent or archived', await r.page.evaluate(() => window.__posted), 0);
             check('no files are built', await r.page.isVisible('#mapperFiles'), false);
             check('the button can be pressed again', await r.page.isEnabled('#customSubmitBtn'), true);

@@ -84,18 +84,31 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Both decks, under four years of history
+## Both decks, at two years of history
 
-Cloud runs now take a client with two full fiscal years (the six-year
-minimum is production's alone, `shorthistory.js`). Both decks start at the
-client's first year down to four years, but not below: built from the
-synthetic upload cut to FY23 onwards, Alford draws FY22 on slides 7-11 and
-24-27; cut to FY24, both brands draw years before FY24 (Alford slides 7-16
-and 21-27, HF slides 11-14, 18 and 20), some of them as 2023 rather than
-FY23. Each fill module's `leadYears` and its callers (`alford_deck_fill.js`,
-`hf_deck_fill.js`) are each brand thread's. To see it, set `FIRST` in
-`test/alford/firstyear.js` to 2023 or 2024 and run it; once both pass at
-2024, `firstyear.js` should build that case as well as FY22, so CI holds it.
+Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
+in `mapper.js`; the six-year minimum is production's alone, and
+`shorthistory.js` checks both). Retention needs only two, but at two both
+decks draw an empty third year. A few charts compare the last three years
+with each year as a series, and the fill trims years off a chart's
+categories (`leadYears`) but never drops a year's series:
+
+- Transactions per Month (Alford slide 13, HF 11): a flat line at zero.
+- Distribution by Gift Level, all three (Alford 14-16, HF 12-14), and
+  Retention by Gift Level (Alford 20, HF 18): the year in the legend with
+  nothing drawn.
+- HF's Board Giving (slide 20): a "$0" column for the year, its categories
+  not trimmed.
+
+Both decks are clean at three years. Each brand's thread fixes its own fill
+module (`alford_deck_fill.js`, `hf_deck_fill.js`): a year series before the
+client's first year is dropped in place, as an empty constituent type is, so
+the other years keep their template colours. To see it, build a client from
+FY24 (fiscal years from July, ending FY25) - in `alfordfill.js` change
+`build('four years', 2022)` to 2024, and in `firstyear.js` set `FIRST` to
+2024 - and run `firstyear.js`. When both brands pass there, `firstyear.js`
+builds a two-year client as well as its four-year one, and the shared-layer
+thread lowers `CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
 
 ## An intermittent hang on CI, waiting to be caught
 
