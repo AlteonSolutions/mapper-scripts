@@ -653,6 +653,12 @@ console.log('\nslide 23 - new, retained and recovered');
     // give, lapse, come back: three years at the least
     if (years[0] > LY - 2) delete want.Recovered;
     check(fy2(LY) + ' by kind', got, want);
+    // Its figures were the template's own, the same in every client's deck.
+    // Nothing of it may be left in the file, hidden or not.
+    const x = D.xml(p);
+    check('no average gift panel', [/SWS13_/.test(x), /Average Gift/.test(x), /\$(500|250|88)</.test(x)], [false, false, false]);
+    const c = D.shapeBox(p, 'AnalysisofDonors');
+    check('the chart takes its width, inside the slide', c.cx > 8000000 && c.x + c.cx < 9144000, true);
 })();
 
 console.log('\nslide 24 - board giving');

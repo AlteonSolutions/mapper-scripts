@@ -314,7 +314,6 @@
 
         // Retention, overall and by constituent type
         op(S.retention, 'FYBox', function (v) { return fy(v.LastFY); });
-        op(S.analysisOfDonors, 'SWS13_AverageGiftsHeader', function (v) { return fy(v.LastFY) + ' Average Gift'; });
         [['Individual', 'Individuals', 'IndividualsChange'],
          ['FamilyFoundation', 'FamilyFoundations', 'FamilyFoundationChange'],
          ['Foundation', 'Foundations', 'FoundationsChange'],
@@ -986,6 +985,26 @@
         return log;
     }
 
+    // The average gift panel beside New, Retained and Recovered. Its three
+    // figures are the designer's samples and the compute has none to replace
+    // them with, so the panel comes off, every client, and the chart takes the
+    // width it leaves (Duke, December 2026). Off the slide rather than hidden:
+    // a hidden shape still carries "$500" in the client's file. The template
+    // keeps it, for when the figures exist - see OPEN_ITEMS.md.
+    var AVERAGE_GIFT_PANEL = 'Google Shape;1919;p24';
+    function averageGiftPanel(deck, parts) {
+        var part = parts[S.analysisOfDonors - 1];
+        if (!part || pending(S.analysisOfDonors)) return [];
+        var panel = deck.shapeBox(part, AVERAGE_GIFT_PANEL), ch = deck.shapeBox(part, 'AnalysisofDonors');
+        if (!panel || !ch) return [S.analysisOfDonors + ':' + AVERAGE_GIFT_PANEL];
+        deck.removeShape(part, AVERAGE_GIFT_PANEL);
+        var xml = deck.xml(part), sh = deck.findShapes(part, 'AnalysisofDonors')[0];
+        deck.setXml(part, xml.slice(0, sh.start)
+            + sh.xml.replace(/<a:ext cx="\d+"/, '<a:ext cx="' + (panel.x + panel.cx - ch.x) + '"')
+            + xml.slice(sh.end));
+        return [];
+    }
+
     // The drawn legend beside each gift-level chart: a group per year, oldest
     // on top. A year before the client's first goes, swatch and label, and the
     // years after it step up into the places above.
@@ -1290,6 +1309,8 @@
         if (gl.removed) log.legendRowsRemoved = gl.removed;
         gl.missing.forEach(function (m) { log.missing.push(m); });
 
+        averageGiftPanel(deck, parts).forEach(function (m) { log.missing.push(m); });
+
         tableOps(values).forEach(function (o) {
             var part = partFor(o.slide);
             if (!part || pending(o.slide)) return;
@@ -1337,8 +1358,8 @@
     }
 
     // Every name the routines above write to outside textOps, chartOps and
-    // tableOps - the journey, the board, More Takeaways, the gift-level legends
-    // and the pictures -
+    // tableOps - the journey, the board, More Takeaways, the gift-level legends,
+    // the average gift panel and the pictures -
     // so test/alford/shapenames.js can check the template for all of them
     // without a client.
     function requiredShapes() {
@@ -1382,6 +1403,7 @@
         Object.keys(LEGEND_ROWS).forEach(function (slide) {
             LEGEND_ROWS[slide].forEach(function (nm) { need(Number(slide), nm, 'geometry'); });
         });
+        need(S.analysisOfDonors, AVERAGE_GIFT_PANEL, 'geometry');
         need(S.title, 'ClientLogo', 'image');
         need(S.title, 'ClientLogoLabel', 'hidden');
         [[S.maps.all, 'AllDonors'], [S.maps.major, 'MajorDonors'],
