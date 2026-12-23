@@ -24,6 +24,14 @@
  *     dollars; Estate's came out as bare numbers ("409664") until the
  *     template's format was corrected
  *
+ * and three HF found in its own deck that Alford's had too (23 Dec 2026):
+ *
+ *   - slide 25's average gift panel is gone - its "$500 / $250 / $88" were
+ *     the designer's samples - and the chart takes the width
+ *   - on the revenue chart, a donor label that falls on a dark teal column
+ *     is white and wholly on it
+ *   - every colour tab's fold is darker than its tab (Duke, 21 Dec 2026)
+ *
  * The journey's "the most of any year" tie is a sentence, checked in
  * journey.js. The decks are left in --out (a temp folder by default) for
  * rendering.
@@ -176,8 +184,115 @@ function checkDeck(label, b) {
             (tc.match(/<a:t>[^<]*<\/a:t>/g) || []).map(x => x.slice(5, -6)).join('').trim())) : [];
     check('table header starts at the client\'s first year', trs.length ? trs[0].slice(1) : null, years);
     check('table totals', trs.length ? trs[trs.length - 1].slice(1) : null, years.map((_, i) => cur(total(order, lead + i))));
+
+    // New, Retained and Recovered: the average gift panel beside it held the
+    // designer's sample figures, so it comes off and the chart takes its
+    // width, inside the slide with the margin it has on the left.
+    const an = partsWith(d, 'AnalysisofDonors')[0];
+    if (an) {
+        const x = d.xml(an);
+        check('no average gift panel', [/SWS13_/.test(x), /Average Gift/.test(x), /\$(500|250|88)</.test(x)], [false, false, false]);
+        const c = d.shapeBox(an, 'AnalysisofDonors');
+        check('the chart takes its width, the same margin either side', c.x + c.cx, 9144000 - c.x);
+    } else check('analysis of donors slide present', false, true);
+
+    // Revenue and donors: where the donor line runs into a column, its label
+    // must be readable there. Judged with margins of its own rather than the
+    // fill's figures: a label plainly inside the dark teal column is white, and
+    // one above its column keeps the design's grey. The band in between - a
+    // label near the column's top - is not judged here.
+    const rp = partsWith(d, 'TotalRevenueandDonorChart')[0];
+    const rxml = rp && d.xml(d.chartPartFor(rp, 'TotalRevenueandDonorChart'));
+    if (rxml) {
+        const sers = rxml.match(/<c:ser>[\s\S]*?<\/c:ser>/g) || [];
+        const vals = ser => {
+            const blk = (/<c:val>[\s\S]*?<\/c:val>/.exec(ser) || [''])[0], out = [];
+            (blk.match(/<c:pt idx="\d+">\s*<c:v>[^<]*<\/c:v>/g) || []).forEach(pt => {
+                const m = /idx="(\d+)">\s*<c:v>([^<]*)</.exec(pt); out[Number(m[1])] = Number(m[2]);
+            });
+            return out;
+        };
+        const [rest, large, donors] = sers.map(vals);
+        const maxOf = id => {
+            const ax = (rxml.match(/<c:valAx>[\s\S]*?<\/c:valAx>/g) || []).find(a => a.indexOf('<c:axId val="' + id + '"/>') >= 0);
+            const m = ax && /<c:max val="([^"]+)"\/>/.exec(ax);
+            return m ? Number(m[1]) : null;
+        };
+        const ids = tag => ((new RegExp('<c:' + tag + '>[\\s\\S]*?<\\/c:' + tag + '>').exec(rxml) || [''])[0]
+            .match(/<c:axId val="(\d+)"\/>/g) || []).map(a => /\d+/.exec(a)[0]);
+        const colMax = maxOf(ids('barChart')[1]), lineMax = maxOf(ids('lineChart')[1]);
+        const totals = donors.map((_, i) => (rest[i] || 0) + (large[i] || 0));
+        check('revenue chart: both axes fixed, and above the data',
+            [colMax >= Math.max(...totals), lineMax >= Math.max(...donors)], [true, true]);
+        const h = Number((/<c:plotArea><c:layout>[\s\S]*?<c:h val="([^"]+)"/.exec(rxml) || [])[1]);
+        const plotH = d.shapeBox(rp, 'TotalRevenueandDonorChart').cy / 12700 * h;
+        const own = {};
+        (sers[2].match(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g) || []).forEach(l => {
+            own[Number(/<c:idx val="(\d+)"/.exec(l)[1])] = {
+                white: /<a:srgbClr val="FFFFFF"\/>/.test(l), pos: (/<c:dLblPos val="(\w+)"/.exec(l) || [])[1] };
+        });
+        // A point inside its column: its label is white, and either sits
+        // below the point or fits wholly under the column's top (an 8pt label
+        // stands about 11pt tall, 3pt off its point). A point above its column:
+        // the design's own label, untouched.
+        const inside = [], clear = [];
+        donors.forEach((n, i) => {
+            const y = n / lineMax * plotH, top = totals[i] / colMax * plotH;
+            if (y < top - 2) inside.push({ i, fits: y + 3 + 11 < top });
+            else if (y > top + 2) clear.push(i);
+        });
+        check('revenue chart: donor labels inside a column are white, wholly on it',
+            inside.map(({ i, fits }) => !!(own[i] && own[i].white && (own[i].pos === 'b' || fits))), inside.map(() => true));
+        check('revenue chart: labels above their column keep the design\'s colour', clear.map(i => i in own), clear.map(() => false));
+        if (label === 'Full history') check('revenue chart: some labels do fall on a column', inside.length > 0, true);
+    } else check('revenue chart present', false, true);
+
+    // The colour tabs: a fold behind a tab, in the same group, is a darker
+    // shade of it (Duke, 21 Dec 2026) - never the same colour or lighter. A
+    // fill of grpFill is the group's; tx1 with mods is one of the greys.
+    const theme = {};
+    (d.xml('ppt/theme/theme1.xml') || '').replace(/<a:(accent\d)><a:srgbClr val="([0-9A-F]{6})"\/>/g, (m, k, h) => { theme[k] = h; return m; });
+    const fillHex = (sp, group) => {
+        const f = /<\/a:prstGeom>(<a:solidFill>[\s\S]*?<\/a:solidFill>|<a:grpFill\/>)/.exec(sp);
+        if (!f) return null;
+        if (f[1] === '<a:grpFill/>') {
+            const g = /^<p:grpSp>[\s\S]*?<p:grpSpPr>[\s\S]*?<\/a:xfrm>(<a:solidFill>[\s\S]*?<\/a:solidFill>)?/.exec(group);
+            return g && g[1] ? fillHex('</a:prstGeom>' + g[1]) : null;
+        }
+        const s = /<a:srgbClr val="(\w{6})"\/>/.exec(f[1]);
+        if (s) return s[1];
+        const a = /<a:schemeClr val="(accent\d)"\/>/.exec(f[1]);
+        if (a) return theme[a[1]];
+        const tx = /<a:schemeClr val="tx1"><a:lumMod val="\d+"\/><a:lumOff val="(\d+)"\/>/.exec(f[1]);
+        if (tx) { const c = Math.round(255 * Number(tx[1]) / 100000).toString(16).padStart(2, '0'); return c + c + c; }
+        return null;
+    };
+    const light = h => { const c = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (Math.max(...c) + Math.min(...c)) / 510; };
+    const bad = [];
+    let tabs = 0;
+    d.slideParts().forEach((p, n) => {
+        // innermost groups: a group's own shapes, without any group nested in it
+        (d.xml(p).match(/<p:grpSp>(?:(?!<p:grpSp>)[\s\S])*?<\/p:grpSp>/g) || []).forEach(g => {
+            const sps = g.match(/<p:sp>[\s\S]*?<\/p:sp>/g) || [];
+            const tab = sps.filter(sp => /prst="round2SameRect"/.test(sp));
+            const folds = sps.filter(sp => /prst="(trapezoid|rtTriangle)"/.test(sp));
+            if (tab.length !== 1 || !folds.length) return;
+            tabs++;
+            const t = fillHex(tab[0], g);
+            folds.forEach(f => {
+                const c = fillHex(f, g);
+                if (!t || !c || !(light(c) < light(t))) bad.push('slide ' + (n + 1) + ': ' + c + ' on ' + t);
+            });
+        });
+    });
+    check('colour tabs with a fold found', tabs, TABS_WITH_FOLDS);
+    check('every fold darker than its tab', bad, []);
     return b;
 }
+// Six icon tabs on slide 3 (one a hidden leftover under "July - June"), and
+// on slide 23 the FY tab, the five change tabs and Historical Overall
+// Retention: fewer means the check has stopped seeing some of them.
+const TABS_WITH_FOLDS = 13;
 
 const full = checkDeck('Full history', build('full', 0));
 const short = checkDeck('Four years', build('four years', 2022));
