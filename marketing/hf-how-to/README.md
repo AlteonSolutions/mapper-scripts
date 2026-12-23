@@ -40,7 +40,8 @@ The script is near the top, in order: `STEPS`, then one entry per scene.
 - The spreadsheet scenes are a recreation of the template (`template.js`).
 - The first upload is a file with its Gift Date heading missing (`assets/first-try/`), and
   the fixed one follows within five seconds, before "Still working…" can appear.
-- The recorder hides the panel's yellow "only on this page" note and its video links.
+- The recorder hides the panel's "Videos from Mary" links, which are placeholders until
+  she sends the real ones.
 
 ## Narration
 

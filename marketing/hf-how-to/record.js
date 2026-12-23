@@ -11,7 +11,7 @@ const EVENT = { 'Spring Gala Tickets': ['Spring Gala', 'Gift'], 'Spring Gala Spo
 const SPOT = { 'Subscription Series': 'Season Ticket Holders', 'Box Office': 'Tickets' };
 (async () => {
   const { b, p, log } = await open({ viewport: { width: 900, height: 700 }, dsf: 2 });
-  await p.addStyleTag({ content: '#mapperFiles .mf-videos, #mapperFiles .mf-keep { display:none !important }' });
+  await p.addStyleTag({ content: '#mapperFiles .mf-videos { display:none !important }' });
   const ev = []; const frames = []; const now = () => Date.now() / 1000;
   const mark = (name, extra = {}) => { ev.push(Object.assign({ t: now(), name }, extra)); };
   const box = async sel => p.evaluate(s => { const e = typeof s === 'string' ? document.querySelector(s) : null; if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }, sel);
