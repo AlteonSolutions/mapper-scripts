@@ -268,7 +268,7 @@ xlb({ step: 1, sheet: 'Instructions', head: 'Read the<br>Instructions tab',
 xlb({ step: 1, sheet: 'Gift Data', head: 'Gift Data:<br>one row per gift', fill: [1.6, 6],
   cols: [[1, 0, 'Required'], [1, 1, 'Required'], [1, 2, 'Required'], [2, 3, 'Recommended', 'tan'], [2, 4, 'Recommended', 'tan']],
   cues: [[0.5, 'g1', '<p>Paste in <b>every gift</b> from your database: one gift per row, starting at row 2.</p>'],
-         [6, 'g2', '<p><b>Constituent ID, Gift Date and Gift Amount</b> are required.</p><p class="tip">Ideally, include <b>at least 6 years</b> of gifts.</p>'],
+         [6, 'g2', '<p><b>Constituent ID, Gift Date and Gift Amount</b> are required.</p><p class="tip">Ideally, include <b>6 to 10 years</b> of gifts.</p>'],
          [0, 'g3', '<p><b>Gift Appeal</b> and <b>Gift Type</b> are recommended.</p><p class="tip">Use the wording from your database. You\'ll sort it out when you <b>map your data</b>.</p>']] });
 xlb({ step: 1, sheet: 'Constituent Data', head: 'Constituent Data:<br>one row per donor', fill: [1.6, 6], pan: [5, 760],
   cols: [[1, 0, 'Required'], [1, 2, 'Required'], [2, 1, 'Recommended', 'tan'], [2, 3, 'Recommended', 'tan'], [3, 4, 'Optional', 'plum'], [4, 5, '"Yes"', 'plum'],
@@ -403,7 +403,7 @@ $('r_list').innerHTML = [
   ['1', 'Keep the tab names as they are: <b>Gift Data</b> and <b>Constituent Data</b>.'],
   ['2', 'Fill in every required column: <b>IDs, dates, amounts and constituent types</b>.'],
   ['3', 'Dates are real dates, and amounts are numbers.'],
-  ['4', 'Ideally, there are <b>at least 6 years</b> of gifts.']].map(r => '<div class="rule"><div class="k">' + r[0] + '</div><div class="x">' + r[1] + '</div></div>').join('');
+  ['4', 'Ideally, there are <b>6 to 10 years</b> of gifts.']].map(r => '<div class="rule"><div class="k">' + r[0] + '</div><div class="x">' + r[1] + '</div></div>').join('');
 $('o_files').innerHTML = [['PPTX', 'The deck', 'Your 360° Analytics'], ['XLSX', 'Prospecting', 'Who to ask next'], ['XLSX', 'Interactive Modeling', 'Your giving targets'], ['HTML', 'Donor Map', 'Where your donors are']]
   .map(f => '<div class="of" style="width:340px;text-align:center"><div style="width:120px;height:146px;margin:0 auto;border-radius:12px;background:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16px;font-weight:700;font-size:24px;color:var(--plum);box-shadow:0 18px 40px rgba(0,0,0,.3)">' + f[0] + '</div>'
     + '<div style="margin-top:28px;font-weight:700;font-size:30px;text-transform:uppercase;color:#fff">' + f[1] + '</div><div style="margin-top:8px;font-size:25px;color:#f3dce9;font-weight:500">' + f[2] + '</div></div>').join('');

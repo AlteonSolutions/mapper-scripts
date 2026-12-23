@@ -10,7 +10,7 @@
 | `s2` | Step two. Fill it in. |
 | `s2a` | The template has three tabs. The first one is your instructions. Your data goes in the other two: Gift Data, and Constituent Data. |
 | `g1` | On the Gift Data tab, paste in every gift from your database. One row per gift. |
-| `g2` | Constituent ID, Gift Date, and Gift Amount are required. Ideally, include at least six years of giving, so your analysis has enough history to work with. |
+| `g2` | Constituent ID, Gift Date, and Gift Amount are required. Ideally, include six to ten years of giving, so your analysis has enough history to work with. |
 | `g3` | Gift Appeal and Gift Type are recommended. Keep the wording from your database. You'll sort it out when you map your data. |
 | `c1` | On the Constituent Data tab, add every donor, one row each. The IDs need to match the ones on your Gift Data tab. |
 | `c2` | Constituent ID and Constituent Type are required. That's Individual, Corporation, Foundation, and so on. |
@@ -19,7 +19,7 @@
 | `c4b` | For your board members, enter Yes. You can leave everyone else blank. |
 | `c5a` | Addresses power your donor maps, so include them if you have them. |
 | `c5b` | And if someone has passed away, enter Yes under Deceased. |
-| `r1` | Before you upload, do a quick check. Keep the tab names as they are. Make sure every required column is filled in. Dates should be real dates, and amounts should be numbers. And ideally, you have at least six years of gifts. |
+| `r1` | Before you upload, do a quick check. Keep the tab names as they are. Make sure every required column is filled in. Dates should be real dates, and amounts should be numbers. And ideally, you have six to ten years of gifts. |
 | `s3` | Step three. Tell us about your organization. |
 | `s3a` | Choose the organization type that fits you best. This decides a few of the questions you'll see later. |
 | `d1` | Then fill in your details. Start with your name and email. |

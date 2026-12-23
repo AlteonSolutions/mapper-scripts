@@ -48,3 +48,18 @@ every line by clip. To change one, generate it with the same voice and model, sa
 as `vo/<clip>.flac`, and put its length in seconds in `vo.js`. `VOFF` in `vo.js` holds
 the moments inside a clip where something appears on screen (the four checks, the four
 kinds of mapping, the spotlight list, the four files).
+
+### While the script is still changing
+
+ElevenLabs charges for every generation, so until the video is final a changed
+sentence gets a free offline voice instead:
+
+```bash
+python3 draft.py g2 4.30 "Ideally, include six to ten years of giving, so your analysis has enough history to work with."
+```
+
+That keeps Jo up to 4.30s into the clip and speaks the new sentence after it, in the
+time the old one took. Drafts go in `vo/draft/` and play in place of the clip in `vo/`;
+`render.sh` prints "NOT FINAL" and lists them. **The clip in `vo/` still says the old
+words.** When the video is final, generate each line listed there once as Jo from
+`NARRATION.md`, save it in `vo/`, update its length in `vo.js`, and delete the draft.
