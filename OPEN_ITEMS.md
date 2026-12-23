@@ -76,6 +76,24 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
+## Shared code, for the platform thread
+
+Faults in the mapper, the compute, the deck engine or the pipeline, which every
+brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
+
+- **"Still working..." after a file is turned away.** Five seconds after an
+  upload is rejected, the note "Still working - a large file can take a minute
+  or two to read and prepare" appears under the red list of what to fix, and
+  stays until another file is chosen, so a client may wait instead of fixing
+  the file. In `mapper.js`, `startFileUpload` starts the five-second clock
+  (`startSlowWatch`); a good read and a removed file both call
+  `clearSlowWatch`, but `showUploadValidationError` does not. Calling it there
+  should be the fix. No test covers it: upload a file with Gift Date renamed,
+  wait six seconds, and check `#mapperSlowNote` is not showing. Found while
+  recording HF's how-to video, 23 Dec 2026.
+
+---
+
 ## Average gift panel: the figures exist, the decks do not show them yet
 
 On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
