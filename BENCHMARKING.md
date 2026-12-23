@@ -162,3 +162,136 @@ part of the site.
 5. **Minimum group size:** 10, or more?
 6. **Order:** the run monitor has to be deployed first. Merge and deploy it,
    then build this on it?
+
+---
+
+## Review from the portal thread (23 Dec 2026)
+
+Read against the run monitor as it is built (`monitor/`). For Duke, and for
+the shared-layer thread. None of this is built; it waits on the six decisions
+above.
+
+### Who builds what – this section and Duke's brief disagree
+
+*Who builds what* above gives the receiver endpoint, the benchmarks table and
+the nightly job to the shared layer. Duke's brief for the portal thread gives
+everything under `monitor/` to the portal thread: the `/ingest/benchmark`
+endpoint, the table, the Benchmarks area, the nightly job and the deploy
+changes. The shared layer owns the record `mapper.js` sends (pilot only,
+behind `CLOUD_DECK`) and its tests; brand threads own any slide. The record's
+shape is agreed in a new section of `monitor/EVENTS.md`, as the run events
+were. This section should be corrected to match when it is next touched.
+
+### 1. Anyone can write to it, and it is kept for good – the biggest gap
+
+`/ingest` is open because browsers on clients' pages call it, and nothing in a
+browser can prove a record is real. For run events that is acceptable: they
+are telemetry, and a fake run is noise in a dashboard. A benchmark record is
+different: it is kept for good, and it decides what a client is told about
+itself ("top 25% for retention"). Anyone who reads `run_monitor.js` could post
+records that move a peer group's percentiles, and nothing would show it.
+
+What I would do, in this order:
+
+- **Only a run the receiver saw finish counts.** The record carries the run's
+  `submissionId`. The receiver accepts it only if that run exists, came from
+  the same address, finished `ok` or `ok_with_warnings` within the last few
+  minutes, and has not already sent a record. It then **drops the id**: it is
+  used to check the record and never stored. That costs a forger a full fake
+  run per record, from one address, under the rate limits already there.
+- **Plausibility bounds** in the validation (a retention rate between 0 and 1,
+  donors no more than gifts, years no later than the last full fiscal year),
+  as `monitor/server/lib/validate.js` already does for run events.
+- **Optionally, a quarantine.** At hundreds of records a year, new records
+  could land as *pending* and count only after Duke ticks them in the portal.
+  Cheap to build; Duke's call whether it is worth the clicks.
+
+### 2. "Never joinable" is not quite true as designed
+
+Storing no run id in a benchmark row is right, but it is not enough:
+
+- **Table Storage stamps every row with the time it was written** (its
+  `Timestamp` system property, which cannot be turned off). A benchmark row
+  written seconds after a run's `finished` event can be matched to that run,
+  and the run row holds the client's name. Azure SQL has no automatic
+  timestamp, but the same matching works through the app's logs.
+- **The organisation key can be recomputed.** The HMAC secret and the runs
+  table (with names) sit in the same app, so the app, or anyone with its
+  access, can rebuild any client's key. The doc says so (pseudonymous, not
+  anonymous); it is worth Duke seeing the two points together.
+
+What I would do: the receiver writes a checked record to a **staging** table,
+and the nightly job moves every staged record into the benchmarks table at
+once, so every row carries the job's time, not the run's. The run monitor
+also gets a **retention period** for runs (90 days, say), purged by the same
+nightly job. The doc mentions clearing the runs table "after a while"; nothing
+does that yet. Once a run is gone, nothing links its record back to it.
+
+### 3. The organisation key will not catch reruns as often as hoped
+
+The key is an HMAC of brand and the client name **as typed on the form**.
+"Riverside Arts", "Riverside Arts Center" and "riverside arts, inc." are three
+keys, so a rerun often adds a second organisation rather than replacing the
+first. Normalising before hashing (lower case, punctuation and spacing
+collapsed, "inc", "the", "foundation for" and the like dropped) catches some.
+The rest are better caught in the portal, where Duke can merge two keys he
+recognises. Percentiles are not badly hurt by a few duplicates; a peer group
+near the minimum size can be.
+
+Losing or rotating the HMAC secret orphans every existing key for good, so it
+needs keeping somewhere other than the Container App alone: Key Vault, or a
+copy Duke keeps.
+
+### 4. Table Storage or Azure SQL serverless, for "see it and query it"
+
+| | Table Storage (as the run monitor) | Azure SQL serverless |
+| --- | --- | --- |
+| See the rows | the portal's Benchmarks area; also the Azure portal's Storage browser or Azure Storage Explorer, signed in with Entra once Duke has the *Storage Table Data Reader* role | the portal's area; the Azure portal's query editor; Excel (*Get Data → Azure SQL Database*, Microsoft sign-in) |
+| Ask a question | filters on single columns only: no group by, no averages, no joins. Anything else is the portal's export into Excel | real SQL: "median retention of arts orgs raising $1–5M, by year" is one query |
+| Cost | pennies a month | free within the [free offer](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer): 100,000 vCore-seconds of compute, 32 GB data and 32 GB backup a month per database, up to 10 databases per subscription; set to pause rather than bill when the allowance runs out. This workload, written once a night and queried now and then, should stay well inside it. [Serverless rates](https://azure.microsoft.com/en-us/pricing/details/azure-sql-database/single/) apply past it. Check the calculator before relying on this. |
+| Wake-up | none | a paused database takes up to a minute to answer. Writes come only from the nightly job (staging stays in Table Storage), so no client's run ever waits on it |
+| Added to `deploy.sh` | about four lines: generate the HMAC secret into the Container App's secrets and pass it in as an environment variable. The tables are created by the app, and its identity already has the role | about 25 lines and one new tool: create a SQL server with Entra-only sign-in and Duke as admin, the database (serverless, free offer, pause when exhausted), a firewall rule for Azure services (and Duke's own address for Excel), then `sqlcmd` (go-sqlcmd, signed in as Duke) to create the app's managed identity as a database user and the schema |
+| Added to the code | a second store beside `monitor/server/lib/store.js`, same pattern | a SQL store (the `mssql` package with a managed-identity token), a schema, and a way to change the schema later |
+
+**My recommendation:** keep the staging table and the runs in Table Storage
+either way, and **choose by whether Duke will write queries himself.** If the
+portal's filters and the Excel export answer his questions, Table Storage
+alone is less to run. If he wants to ask new questions without asking for a
+screen, the nightly job writing into an SQL database on the free offer is the
+better tool, at almost no running cost, for about a day's extra work and a
+heavier deploy.
+
+### 5. The nightly job and benchmarks.json
+
+- **The job cannot live inside the app.** The app scales to zero, so a timer
+  in it never fires. It should be a Container Apps **Job** on a schedule,
+  running the same image with another command and the same managed identity:
+  about eight lines in `deploy.sh`. It also needs pull access to the registry
+  `az containerapp up` made.
+- **benchmarks.json has to be public.** A deck reads it from the client's
+  browser, and the storage account has public blob access switched off on
+  purpose. The simplest home is the same app, at `/benchmarks.json`, excluded
+  from sign-in like `/ingest`, and holding only groups of at least the minimum
+  size. No new resource is needed.
+- **Every year row stops at the client's last full fiscal year** (Duke's rule
+  for every figure). The receiver should refuse a year past it, worked out
+  from the record's fiscal year end and its recorded month, rather than trust
+  the sender.
+
+### 6. Smaller things
+
+- **Sign-in exclusions.** `deploy.sh` excludes `/ingest` and `/healthz`
+  from sign-in. Add `/ingest/benchmark` and `/benchmarks.json` explicitly;
+  don't count on a prefix match.
+- **Rate limits.** The benchmark endpoint needs its own limits (one record per
+  run, a few per address per hour) rather than sharing the run events'
+  budget.
+- **Test runs** should be dropped by the receiver from what it can check (the
+  synthetic fixture's client name, the CI origin) as well as from a flag the
+  sender sets, since anyone can leave a flag out.
+- **Export to Excel.** CSV is trivial. Real `.xlsx` from the portal means
+  adding SheetJS to the server, pinned to the same tarball as the root
+  `package.json`.
+- **Volume.** At hundreds of rows a year, browsing in the portal and
+  computing percentiles over the whole table each night is fine on either
+  store for years. Nothing needs indexing beyond the organisation key.
