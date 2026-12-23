@@ -56,9 +56,11 @@ function shortUpload(first) {
 
 // How each brand builds a deck for a client starting in a given year, and the
 // first years it is built at.
-const FIRSTS = { alford: [2022], hf: [2022, 2024] };
+const FIRSTS = { alford: [2022, 2024], hf: [2022, 2024] };
 const BUILDS = {
-    alford: dir => ({ args: [path.join(__dirname, 'alfordfill.js'), '--out', dir], deck: 'Alford four years.pptx' }),
+    // alfordfill.js cuts the client itself, to these first years
+    alford: (dir, first) => ({ args: [path.join(__dirname, 'alfordfill.js'), '--out', dir],
+                               deck: { 2022: 'Alford four years.pptx', 2024: 'Alford two years.pptx' }[first] }),
     hf: (dir, first) => ({
         // No --expenses, as a real HF upload is run by hand: hfdeck.js then
         // builds its full deck without expenses too. It used to crash there
@@ -125,6 +127,12 @@ for (const brand of pipeline.brands) {
             'add one to BUILDS in test/alford/firstyear.js: a deck for a client whose data starts in FY22');
         continue;
     }
+    // Cloud runs take a client with two full fiscal years (CLOUD_MIN_FULL_FY
+    // in mapper.js), so every brand is built at two as well as at four. A
+    // brand that only has the four-year build fails here, not on a client.
+    if ((FIRSTS[brand] || []).indexOf(2024) < 0)
+        check(label + ' is built at two years too', false,
+            'add 2024 to its FIRSTS in test/alford/firstyear.js: a client from FY24, the fewest years a cloud run takes');
     for (const first of FIRSTS[brand] || [2022]) shortHistory(brand, first);
 }
 

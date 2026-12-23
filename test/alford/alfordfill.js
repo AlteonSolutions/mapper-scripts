@@ -5,8 +5,9 @@
  *
  * Needs no client files: it runs the synthetic upload in fixtures/ through
  * the same compute and fill a pilot run uses, on Alford's own template, and
- * reads the finished slides. Three times - the full nine years; cut to the
- * last four, a client whose first constituency year raised nothing; and
+ * reads the finished slides. Four times - the full nine years; cut to the
+ * last four, a client whose first constituency year raised nothing; to the
+ * last two, the least a retention rate needs; and
  * ending in FY24, so the template's own FY23-FY25 legends cannot pass for
  * written ones. Checks what was found wrong in Alford's fill while porting it to
  * Hey Fundraiser! (20 Dec 2026):
@@ -31,6 +32,13 @@
  *   - on the revenue chart, a donor label that falls on a dark teal column
  *     is white and wholly on it
  *   - every colour tab's fold is darker than its tab (Duke, 21 Dec 2026)
+ *
+ * and HF's short-history fixes (23 Dec 2026): no '5 Year Donors' row under
+ * five years; no year before the client's first on Transactions per Month,
+ * the gift-level charts and legends, or Retention by Gift Level (which drops
+ * the first year too, a rate needing the year before); no Recovered line at
+ * two years; no bare "+" on a retention tab; never "the next 1 years"; and
+ * the journey's years spread along the whole timeline.
  *
  * The journey's "the most of any year" tie is a sentence, checked in
  * journey.js. The decks are left in --out (a temp folder by default) for
@@ -112,11 +120,22 @@ function checkDeck(label, b) {
     check('nothing in the fill map went missing', b.log.missing, []);
 
     // Legends: three gift-level slides, each "FY" + the last three years.
-    const want = [1, 2, 3].map(k => 'FY' + String(v['DistributionByLevelYear' + k]).slice(-2));
+    // A year before the client's first has its row taken off the legend and
+    // its bars out of the chart.
+    const first = Number(v.StartYear), fyl = y => 'FY' + String(y).slice(-2);
+    const lyears = [1, 2, 3].map(k => Number(v['DistributionByLevelYear' + k]));
+    const want = lyears.map(y => y < first ? null : fyl(y));
     const gl = partsWith(d, 'Distribution by Gift Level');
     check('three gift-level slides', gl.length, 3);
-    gl.forEach((p, i) => check('gift-level slide ' + (i + 1) + ' legend',
-        [1, 2, 3].map(k => T(d, p, 'Year' + k)), want));
+    // series names, in chart order, of the chart named on a slide
+    const serNames = (p, shape) => ((d.xml(d.chartPartFor(p, shape)) || '').match(/<c:ser>[\s\S]*?<\/c:ser>/g) || [])
+        .map(s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1]);
+    gl.forEach((p, i) => {
+        check('gift-level slide ' + (i + 1) + ' legend', [1, 2, 3].map(k => T(d, p, 'Year' + k)), want);
+        check('gift-level slide ' + (i + 1) + ': a bar and a label series for each year shown',
+            serNames(p, 'Distribution by Gift Level'),
+            [].concat(...lyears.filter(y => y >= first).map(y => [String(y), y + ' Label'])));
+    });
 
     // Change boxes: each is the change against the year before, or blank.
     const rows = (v.charts && v.charts.slide6 && v.charts.slide6.rows) || [];
@@ -184,6 +203,54 @@ function checkDeck(label, b) {
             (tc.match(/<a:t>[^<]*<\/a:t>/g) || []).map(x => x.slice(5, -6)).join('').trim())) : [];
     check('table header starts at the client\'s first year', trs.length ? trs[0].slice(1) : null, years);
     check('table totals', trs.length ? trs[trs.length - 1].slice(1) : null, years.map((_, i) => cur(total(order, lead + i))));
+
+    // The short-history text (found in HF, 20 Dec 2026). Five-year donors
+    // need five years: under that the row is gone, and at five or more a
+    // client with none is told 0, not " Donors".
+    const tk = partsWith(d, 'Unique Donors')[0];
+    const five = Number(v.EndYear) - first >= 4;
+    check('5 Year Donors: ' + (five ? 'a number of donors' : 'the row taken off'),
+        five ? /^[\d,]+ Donors$/.test(T(d, tk, '5 Year Donors') || '') : !d.findShapes(tk, '5 Year Donors').length, true);
+    // Each retention change tab is a signed figure or blank - never a bare sign.
+    const rt = partsWith(d, 'RetentionRateTrend')[0];
+    const changeTabs = ['Individuals', 'FamilyFoundation', 'Foundations', 'Corporations', 'Organizations']
+        .map(b => (b === 'FamilyFoundation' ? 'FamilyFoundationChange' : b + 'Change'))
+        .map(n => T(d, rt, n)).filter(x => x !== null && x !== undefined);
+    check('retention change tabs: a signed figure or blank', changeTabs.filter(x => !/^([+-]\d+%)?$/.test(x)), []);
+    // Transactions per month, one series a year, none before the first.
+    const tp13 = partsWith(d, 'TransactionsPerMonth')[0];
+    check('transactions per month: a line for each year from the first, named FY24-style',
+        serNames(tp13, 'TransactionsPerMonth'), v.charts.slide5.years.filter(y => y >= first).map(fyl));
+    // Retention by gift level: a rate needs the year before, so the first
+    // year is not drawn either.
+    const rl = partsWith(d, 'RetentionByAmount')[0];
+    const rlYears = v.charts.slide15.categories;
+    check('retention by gift level: a series for each year with one before it',
+        serNames(rl, 'RetentionByAmount'),
+        rlYears.filter((_, i) => Number(v.EndYear) - rlYears.length + 1 + i > first));
+    // New, Retained and Recovered: recovering takes three years.
+    const anp = partsWith(d, 'AnalysisofDonors')[0];
+    check('new, retained and recovered: ' + (Number(v.EndYear) - first >= 2 ? 'all four lines' : 'no recovered line'),
+        ((d.xml(d.chartPartFor(anp, 'AnalysisofDonors')) || '').match(/<c:ser>/g) || []).length,
+        Number(v.EndYear) - first >= 2 ? 4 : 3);
+    // The journey: its opening sentence never says "the next 1 years", and its
+    // timeline ends where the template's sixth year sat, the years it has
+    // spread evenly along the line.
+    const jp = d.slideParts().filter(p => d.findShapes(p, '!!YearLine').length);
+    const line = jp.length && d.shapeBox(jp[0], '!!YearLine');
+    const dots = jp.map(p => [0, 1, 2, 3, 4, 5].map(k => d.shapeBox(p, '!!YearDot' + k)).filter(Boolean)
+        .map(b => b.x + b.cx / 2));
+    check('journey: the commentary is there', jp.length > 0 && jp.every(p => !!T(d, p, '!!Commentary')), true);
+    check('journey: never "the next 1 years"', jp.some(p => /next (one|1) years/.test(T(d, p, '!!Commentary') || '')), false);
+    check('journey: every timeline ends at the end of its line, evenly spaced', dots.map(ds => {
+        const gaps = ds.slice(1).map((m, i) => m - ds[i]);
+        return Math.abs(ds[ds.length - 1] - (line.x + line.cx)) < 60000 && gaps.every(g => Math.abs(g - gaps[0]) < 2);
+    }), dots.map(() => true));
+    // and the ring round each follow-up slide's year sits on that year's dot
+    check('journey: each year\'s ring on its dot', jp.slice(1).map((p, t) => {
+        const mk = d.shapeBox(p, '!!YearMarker');
+        return !!mk && Math.abs(mk.x + mk.cx / 2 - dots[t + 1][t + 1]) < 2;
+    }), jp.slice(1).map(() => true));
 
     // New, Retained and Recovered: the average gift panel beside it held the
     // designer's sample figures, so it comes off and the chart takes its
@@ -296,6 +363,9 @@ const TABS_WITH_FOLDS = 13;
 
 const full = checkDeck('Full history', build('full', 0));
 const short = checkDeck('Four years', build('four years', 2022));
+// Two years, the least a retention rate needs and the shortest history a
+// cloud run may one day take (CLOUD_MIN_FULL_FY is three for now).
+const two = checkDeck('Two years', build('two years', 2024));
 // The template's legends read FY23-FY25, so a client ending in FY25 cannot
 // tell a written legend from one left alone. This one ends a year earlier.
 checkDeck('Ending FY24', build('ending FY24', 0, 2024));

@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, Alford's panel, labels and folds, on `claude/alford-panel-labels-folds`.
+Last touched: 23 Dec 2026, Alford's short-history fixes, on `claude/alford-short-history`.
 
 ---
 
@@ -63,31 +63,11 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-- **Text on a short history.** Found in HF, Alford still needs it, in
-  `alford_deck_fill.js`. '5 Year Donors' prints " Donors" with no number when
-  there are none, which is every client with under five years, already
-  accepted today; HF takes the row off under five years and prints "0 Donors"
-  otherwise. The other three show only at two years: a bare "+" under each
-  retention dial with no rate the year before (HF leaves it blank), "Over the
-  next 1 years" on the journey, and a Recovered line at zero on New, Retained
-  and Recovered, when recovering takes three years (HF drops it). All four seen
-  on an Alford deck built from FY24. `hfdeck.js` checks each on HF, and
-  `firstyear.js` runs it at two years and at four.
-- **Journey timeline runs past the last year.** Alford only, seen while
-  building the above. On slide 17 onwards the timeline keeps its six-year
-  spacing for a shorter history, so the line carries on past the client's
-  last year - at four years as well as two. HF spreads the years so the line
-  ends on the last one (`hf_deck_fill.js`, the timeline in `journeyOps`).
-- **Transactions per Month says 2023, not FY23.** Alford only; HF's says FY23.
-  Slide 13's legend names its years as calendar years where the other charts
-  say FY, and a client whose year starts in July reads "2023" as January to
-  December. In `alford_deck_fill.js`, the 'TransactionsPerMonth' chart's
-  series names; HF's same chart in `hf_deck_fill.js` is the pattern. Seen on
-  `alfordfill.js`'s full deck, 23 Dec 2026, as were the next two.
 - **"ATTENTION" cannot be read on the findings slide.** Alford's template,
   slide 34 (30 in a deck without the optional slides): white on pale yellow,
   on findings 1 and 3. "BEHIND" and "ON TRACK" are fine. The build script
-  should set those two labels dark.
+  should set those two labels dark. Seen on `alfordfill.js`'s full deck,
+  23 Dec 2026, as was the next.
 - **"03" breaks over two lines in its circle.** Alford's template, slide 35:
   "0" above "3" in the third takeaway's circle, while 01 and 02 fit. Seen in
   LibreOffice; look in PowerPoint before fixing. All three
@@ -96,43 +76,75 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Alford's deck, at two years of history
+## Shared code, for the platform thread
 
-Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
-in `mapper.js`; the six-year minimum is production's alone, and
-`shorthistory.js` checks both). Retention needs only two. HF's deck is clean
-at two; Alford's still draws an empty third year on the charts that compare
-the last three years with each year as a series, because the fill trims years
-off a chart's categories (`leadYears`) but never drops a year's series:
+Faults in the mapper, the compute, the deck engine or the pipeline, which every
+brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
 
-- Transactions per Month (slide 13): a flat line at zero.
-- Distribution by Gift Level, all three (14-16), and Retention by Gift Level
-  (20): the year in the legend with nothing drawn.
+- **"Still working..." after a file is turned away.** Five seconds after an
+  upload is rejected, the note "Still working - a large file can take a minute
+  or two to read and prepare" appears under the red list of what to fix, and
+  stays until another file is chosen, so a client may wait instead of fixing
+  the file. In `mapper.js`, `startFileUpload` starts the five-second clock
+  (`startSlowWatch`); a good read and a removed file both call
+  `clearSlowWatch`, but `showUploadValidationError` does not. Calling it there
+  should be the fix. No test covers it: upload a file with Gift Date renamed,
+  wait six seconds, and check `#mapperSlowNote` is not showing. Found while
+  recording HF's how-to video, 23 Dec 2026.
 
-Alford is clean there at three years. Its thread fixes `alford_deck_fill.js`:
-`beforeFirst` in `hf_deck_fill.js` is the pattern - the year's series is
-dropped in place, so the other years keep their template colours, and
-`giftLevelLegend` takes the year off the drawn legend. A retention rate needs
-the year before as well, so the client's own first year is dropped from
-Retention by Gift Level too. To see it, in `alfordfill.js` change
-`build('four years', 2022)` to 2024 and in `firstyear.js` add 2024 to
-Alford's `FIRSTS`. When it passes, the shared-layer thread lowers
-`CLOUD_MIN_FULL_FY` to 2 and moves `shorthistory.js` with it.
+---
 
-## Average gifts by kind of donor are not worked out
+## Average gift panel: the figures exist, the decks do not show them yet
 
-On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23),
-the template draws a panel reading "$500 Recovered, $250 Retained, $88 New".
-Those are the designer's sample figures. The compute has no such values, and
-the fill maps wrote only the panel's heading, with the client's own fiscal
-year, so every deck built carried the samples as if they were the client's.
+On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
+the template's panel reads "$500 Recovered, $250 Retained, $88 New", the
+designer's samples. Both brands take it off today (`averageGiftPanel` in each
+fill map: Alford's 'Group 3', HF's 'Google Shape;1919;p24') and widen the
+AnalysisofDonors chart into its place. Duke wants it back (23 Dec 2026, for
+every brand), with these rules:
 
-Both brands now take the panel off (`averageGiftPanel` in each fill map; HF
-since 21 Dec, Alford since 23 Dec) and widen the chart into its place; the
-templates keep it. To bring the panel back, the shared-layer thread
-adds the three averages to `alford_ppt_compute.js`; each brand's fill then
-writes them, with a test that derives them a second way. Recovered is blank
-where nobody recovered, and at two years nobody can.
+- **Per donor, not per gift:** the slide is about donors.
+- **Recovered is a donor who missed one year or more** and gave again: the
+  compute's rule, and the chart's beside the panel.
+
+The compute has the three figures for the last full fiscal year since s500:
+`LYAverageGiftNew`, `LYAverageGiftRetained` and `LYAverageGiftRecovered` in
+`alford_ppt_compute.js`, blank for a group nobody is in (at two years, nobody
+is Recovered). `averagegifts.js` works them out a second way from the gift
+rows; on the synthetic client they are about $1,650 New, $3,626 Retained and
+$2,874 Recovered. What is left is each brand's, in its own files:
+
+**Both brands**
+
+1. Stop removing the panel; the chart goes back to its template width.
+2. Write the three figures into the panel as whole dollars, in the deck's
+   money format, by shape name. The heading carries the last full fiscal
+   year ("FY25 Average Gift"). A blank figure shows a dash, never "$0".
+3. Turn the fill test's "the panel is gone" check around: the panel is there
+   with the compute's figures on the full deck, and a dash for Recovered on
+   the two-year deck.
+4. Render the full and two-year decks and look at the slide: the figures fit
+   their boxes, nothing overlaps, the chart is back to its width.
+5. Run the whole suite and `suite.js --check`; delete your brand's bullet
+   below when done, and this entry when both are gone.
+
+**Alford** (`alford_deck_fill.js`, checked in `alfordfill.js`): the steps
+above.
+
+**HF** (`hf_deck_fill.js`, checked in `hfdeck.js`): the steps above, and
+
+- the slide's footnote, "Recovered donors are lapsed for 2+ years and come
+  back to give. New Donors are first-time donors.", describes a rule nothing
+  uses. Its first sentence should say they lapsed for a year or more, for
+  example "Recovered donors gave nothing for a year or more and came back to
+  give." It is template text, so it goes through `tools/build_hf_deck.js`,
+  asserting the old text before it replaces it, not by hand;
+- the commentary beside it ("Retained donors have the highest average gift;
+  Recovered have the second highest; New donors have the lowest") is a sign
+  of health to look for, not a claim about the client: check it still reads
+  that way beside real figures;
+- `hfdeck.js` checks the panel against its own derivation, the footnote's
+  new text, and the dash on a two-year build.
 
 ## One Power Automate change, waiting on Duke
 

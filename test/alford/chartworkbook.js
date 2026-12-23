@@ -36,7 +36,7 @@ const { Deck } = require(path.join(ROOT, 'alford_deck'));
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'chartworkbook-'));
 const BUILDS = [
     { brand: 'Hey Fundraiser!', script: 'hfdeck.js', decks: 2 },
-    { brand: 'Alford', script: 'alfordfill.js', decks: 3 },
+    { brand: 'Alford', script: 'alfordfill.js', decks: 4 },
 ];
 
 let pass = 0, fail = 0;

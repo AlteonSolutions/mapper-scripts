@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-23 16:15 UTC';
-    var MAPPER_VERSION = 'STANDALONE s494';
+    var MAPPER_BUILD   = '2026-12-23 19:02 UTC';
+    var MAPPER_VERSION = 'STANDALONE s500';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -2598,11 +2598,12 @@
     // needs is entered after the upload.
     var uploadGiftSpan = null;
 
-    // The fewest full fiscal years a cloud deck is built from. Retention needs
-    // two; the decks hold to "start at the client's first year" down to three,
-    // and at two still draw an empty third year in their three-year
-    // comparisons (OPEN_ITEMS.md). Lower it once both decks build clean at two.
-    var CLOUD_MIN_FULL_FY = 3;
+    // The fewest full fiscal years a cloud deck is built from: two, because
+    // retention compares one year's donors with the year before's. Both decks
+    // hold to "start at the client's first year" at two, and firstyear.js
+    // builds both brands there; a brand added to the cloud deck does too
+    // before this applies to it.
+    var CLOUD_MIN_FULL_FY = 2;
 
     // How many full fiscal years a file's gifts cover, from its first gift to
     // the last fiscal year that has ended, which is where a cloud run's
