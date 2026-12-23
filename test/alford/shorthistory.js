@@ -7,10 +7,9 @@
  * shorter. That came over from the Power Automate days, when the macro's deck
  * always drew a fixed window. A cloud deck starts at the client's first year
  * and draws fewer bars for a short history, so six is not its rule. It asks
- * for three fiscal years that have ended (CLOUD_MIN_FULL_FY in mapper.js):
- * retention needs two, and the decks still draw an empty third year in their
- * three-year comparisons at two. When that is fixed and the setting drops to
- * two, the cases below move down a year with it.
+ * for two fiscal years that have ended (CLOUD_MIN_FULL_FY in mapper.js),
+ * because retention compares one year's donors with the year before's. It
+ * held at three until both decks were clean at two (firstyear.js).
  *
  * The fiscal year start month sits above the upload, and most people choose
  * it first: then a cloud run counts full fiscal years at upload and turns a
@@ -62,8 +61,8 @@ function upload(name, fullYears) {
     XLSX.writeFile(wb, f);
     return f;
 }
+const ONE = upload('one year.xlsx', 1);
 const TWO = upload('two years.xlsx', 2);
-const THREE = upload('three years.xlsx', 3);
 
 const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
                 '.xlsx': 'application/octet-stream', '.pptx': 'application/octet-stream' };
@@ -154,15 +153,15 @@ const shownError = page => page.evaluate(() => {
     try {
         for (const b of [{ q: 'brand=alford', who: 'Alford', email: 'mary@alford.com' },
                          { q: 'brand=hf', who: 'Hey Fundraiser!', email: 'mary@heyfundraiser.com' }]) {
-            console.log('\n' + b.who + ' in production, three years of gifts');
-            let r = await load(browser, base, b.q, THREE);
+            console.log('\n' + b.who + ' in production, two years of gifts');
+            let r = await load(browser, base, b.q, TWO);
             check('refused at upload, as it always was', r.state, 'rejected');
             check('...for want of six years',
                 /at least 6 years of history/.test(await r.page.textContent('#uploadBox')), true);
             await r.page.close();
 
-            console.log('\n' + b.who + ' on the pilot, three full fiscal years (' + fy(LAST - 2) + ' to ' + fy(LAST) + ')');
-            r = await load(browser, base, b.q + '&clouddeck=1', THREE);
+            console.log('\n' + b.who + ' on the pilot, two full fiscal years (' + fy(LAST - 1) + ', ' + fy(LAST) + ')');
+            r = await load(browser, base, b.q + '&clouddeck=1', TWO);
             check('the upload is taken', r.state, 'ready');
             await submit(r.page, b.email);
             await r.page.waitForSelector('#mapperFiles', { state: 'visible', timeout: 300000 });
@@ -171,38 +170,35 @@ const shownError = page => page.evaluate(() => {
             check('no page errors', r.page.__errors, []);
             await r.page.close();
 
-            console.log('\n' + b.who + ' on the pilot, two full fiscal years (' + fy(LAST - 1) + ', ' + fy(LAST) + ')');
-            r = await load(browser, base, b.q + '&clouddeck=1', TWO);
+            const oneYear = 'This file has one full fiscal year of gifts, ' + fy(LAST)
+                + '. The analytics need at least two full fiscal years, ' + fy(LAST - 1) + ' to ' + fy(LAST)
+                + '. Please upload a file with more history.';
+            console.log('\n' + b.who + ' on the pilot, one full fiscal year (' + fy(LAST) + ')');
+            r = await load(browser, base, b.q + '&clouddeck=1', ONE);
             check('the upload is taken - the count waits for the fiscal year', r.state, 'ready');
             await submit(r.page, b.email);
             await r.page.waitForTimeout(1500);
-            check('the run is stopped, saying what it found and what it needs', await shownError(r.page),
-                'This file has two full fiscal years of gifts, ' + fy(LAST - 1) + ' to ' + fy(LAST)
-                + '. The analytics need at least three full fiscal years, ' + fy(LAST - 2) + ' to ' + fy(LAST)
-                + '. Please upload a file with more history.');
+            check('the run is stopped, saying what it found and what it needs', await shownError(r.page), oneYear);
             check('nothing is sent or archived', await r.page.evaluate(() => window.__posted), 0);
             check('no files are built', await r.page.isVisible('#mapperFiles'), false);
             check('the button can be pressed again', await r.page.isEnabled('#customSubmitBtn'), true);
             await r.page.close();
 
-            const twoYears = 'This file has two full fiscal years of gifts, ' + fy(LAST - 1) + ' to ' + fy(LAST)
-                + '. The analytics need at least three full fiscal years, ' + fy(LAST - 2) + ' to ' + fy(LAST)
-                + '. Please upload a file with more history.';
-            console.log('\n' + b.who + ' on the pilot, the month chosen first, two full fiscal years');
-            r = await load(browser, base, b.q + '&clouddeck=1', TWO, 'July');
+            console.log('\n' + b.who + ' on the pilot, the month chosen first, one full fiscal year');
+            r = await load(browser, base, b.q + '&clouddeck=1', ONE, 'July');
             check('turned away at upload, before the mapping steps', r.state, 'rejected');
             check('...in the same words as at submit',
-                (await r.page.textContent('#uploadBox')).indexOf(twoYears) >= 0, true);
+                (await r.page.textContent('#uploadBox')).indexOf(oneYear) >= 0, true);
             check('no page errors', r.page.__errors, []);
             await r.page.close();
 
-            console.log('\n' + b.who + ' on the pilot, the month chosen first, three full fiscal years');
-            r = await load(browser, base, b.q + '&clouddeck=1', THREE, 'July');
+            console.log('\n' + b.who + ' on the pilot, the month chosen first, two full fiscal years');
+            r = await load(browser, base, b.q + '&clouddeck=1', TWO, 'July');
             check('the upload is taken', r.state, 'ready');
             await r.page.close();
 
-            console.log('\n' + b.who + ' in production, the month chosen first, three years of gifts');
-            r = await load(browser, base, b.q, THREE, 'July');
+            console.log('\n' + b.who + ' in production, the month chosen first, two years of gifts');
+            r = await load(browser, base, b.q, TWO, 'July');
             check('refused for want of six years, and nothing more',
                 (await r.page.$$eval('#uploadBox li', e => e.map(x => x.textContent))).map(t => /at least 6 years/.test(t)), [true]);
             await r.page.close();

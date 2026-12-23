@@ -76,18 +76,6 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Both decks are clean at two years; the minimum can come down
-
-Cloud runs take a client with three full fiscal years (`CLOUD_MIN_FULL_FY`
-in `mapper.js`; the six-year minimum is production's alone, and
-`shorthistory.js` checks both). Retention needs only two. Both brands' decks
-are now clean at two: HF's since 21 Dec, Alford's since 23 Dec (no empty
-year on Transactions per Month, the gift-level charts and legends or
-Retention by Gift Level, no Recovered line at zero, no bare "+" under the
-dials, no "next 1 years"). `alfordfill.js` builds Alford at two years and
-`firstyear.js` scans both brands there. Lowering `CLOUD_MIN_FULL_FY` to 2,
-and `shorthistory.js` with it, is the shared-layer thread's.
-
 ## Average gifts by kind of donor are not worked out
 
 On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23),

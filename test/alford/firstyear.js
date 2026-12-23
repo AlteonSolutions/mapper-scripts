@@ -127,6 +127,12 @@ for (const brand of pipeline.brands) {
             'add one to BUILDS in test/alford/firstyear.js: a deck for a client whose data starts in FY22');
         continue;
     }
+    // Cloud runs take a client with two full fiscal years (CLOUD_MIN_FULL_FY
+    // in mapper.js), so every brand is built at two as well as at four. A
+    // brand that only has the four-year build fails here, not on a client.
+    if ((FIRSTS[brand] || []).indexOf(2024) < 0)
+        check(label + ' is built at two years too', false,
+            'add 2024 to its FIRSTS in test/alford/firstyear.js: a client from FY24, the fewest years a cloud run takes');
     for (const first of FIRSTS[brand] || [2022]) shortHistory(brand, first);
 }
 
