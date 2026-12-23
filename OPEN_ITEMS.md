@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, the run monitor rebased onto main, on `claude/nice-mendel-iws90c`.
+Last touched: 23 Dec 2026, Duke's benchmarking decisions recorded, on `claude/benchmark-decisions`.
 
 ---
 
@@ -98,13 +98,13 @@ steps and the decisions behind them.
 
 ---
 
-## Benchmarking, a design waiting on Duke
+## Benchmarking, decided, waiting on the monitor's deploy
 
 `BENCHMARKING.md` (23 Dec 2026): storing each cloud run's top-level figures,
 unattributed, so a deck can say where a client stands among organisations
-like it. It ends with six decisions for Duke, and a review from the portal
+like it. Duke decided its six questions on 23 Dec 2026, and it has a review from the portal
 thread (open writes, joinability, the organisation key, Table Storage or
-Azure SQL). It builds on the run monitor, which is not yet deployed.
+Azure SQL). Building starts once the run monitor is deployed.
 
 ## One Power Automate change, waiting on Duke
 
