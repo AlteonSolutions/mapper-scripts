@@ -81,25 +81,52 @@ what is wrong, and how the fix was checked (the test that now covers it).
 On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
 the template's panel reads "$500 Recovered, $250 Retained, $88 New", the
 designer's samples. Both brands take it off today (`averageGiftPanel` in each
-fill map). Duke wants it back (23 Dec 2026), with these rules:
+fill map: Alford's 'Group 3', HF's 'Google Shape;1919;p24') and widen the
+AnalysisofDonors chart into its place. Duke wants it back (23 Dec 2026, for
+every brand), with these rules:
 
 - **Per donor, not per gift:** the slide is about donors.
 - **Recovered is a donor who missed one year or more** and gave again: the
   compute's rule, and the chart's beside the panel.
 
-The compute now has the three figures for the last full fiscal year:
+The compute has the three figures for the last full fiscal year since s500:
 `LYAverageGiftNew`, `LYAverageGiftRetained` and `LYAverageGiftRecovered` in
 `alford_ppt_compute.js`, blank for a group nobody is in (at two years, nobody
 is Recovered). `averagegifts.js` works them out a second way from the gift
-rows. What is left is each brand's:
+rows; on the synthetic client they are about $1,650 New, $3,626 Retained and
+$2,874 Recovered. What is left is each brand's, in its own files:
 
-- **Alford** (`alford_deck_fill.js`): stop removing the panel and write the
-  three figures into it, with the heading's fiscal year. A blank figure shows
-  a dash, not "$0".
-- **HF** (`hf_deck_fill.js`): the same. HF's slide also has a footnote,
-  "Recovered donors are lapsed for 2+ years and come back to give", which
-  describes a rule nothing uses. It should read that they lapsed for a year
-  or more. It is template text, so it goes through HF's build script.
+**Both brands**
+
+1. Stop removing the panel; the chart goes back to its template width.
+2. Write the three figures into the panel as whole dollars, in the deck's
+   money format, by shape name. The heading carries the last full fiscal
+   year ("FY25 Average Gift"). A blank figure shows a dash, never "$0".
+3. Turn the fill test's "the panel is gone" check around: the panel is there
+   with the compute's figures on the full deck, and a dash for Recovered on
+   the two-year deck.
+4. Render the full and two-year decks and look at the slide: the figures fit
+   their boxes, nothing overlaps, the chart is back to its width.
+5. Run the whole suite and `suite.js --check`; delete your brand's bullet
+   below when done, and this entry when both are gone.
+
+**Alford** (`alford_deck_fill.js`, checked in `alfordfill.js`): the steps
+above.
+
+**HF** (`hf_deck_fill.js`, checked in `hfdeck.js`): the steps above, and
+
+- the slide's footnote, "Recovered donors are lapsed for 2+ years and come
+  back to give. New Donors are first-time donors.", describes a rule nothing
+  uses. Its first sentence should say they lapsed for a year or more, for
+  example "Recovered donors gave nothing for a year or more and came back to
+  give." It is template text, so it goes through `tools/build_hf_deck.js`,
+  asserting the old text before it replaces it, not by hand;
+- the commentary beside it ("Retained donors have the highest average gift;
+  Recovered have the second highest; New donors have the lowest") is a sign
+  of health to look for, not a claim about the client: check it still reads
+  that way beside real figures;
+- `hfdeck.js` checks the panel against its own derivation, the footnote's
+  new text, and the dash on a two-year build.
 
 ## One Power Automate change, waiting on Duke
 
