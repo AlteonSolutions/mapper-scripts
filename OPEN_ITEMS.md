@@ -84,6 +84,19 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
+## Both decks, under four years of history
+
+Cloud runs now take a client with two full fiscal years (the six-year
+minimum is production's alone, `shorthistory.js`). Both decks start at the
+client's first year down to four years, but not below: built from the
+synthetic upload cut to FY23 onwards, Alford draws FY22 on slides 7-11 and
+24-27; cut to FY24, both brands draw years before FY24 (Alford slides 7-16
+and 21-27, HF slides 11-14, 18 and 20), some of them as 2023 rather than
+FY23. Each fill module's `leadYears` and its callers (`alford_deck_fill.js`,
+`hf_deck_fill.js`) are each brand thread's. To see it, set `FIRST` in
+`test/alford/firstyear.js` to 2023 or 2024 and run it; once both pass at
+2024, `firstyear.js` should build that case as well as FY22, so CI holds it.
+
 ## An intermittent hang on CI, waiting to be caught
 
 Twice on 21 Dec 2026, on CI and never locally (about fifty runs, slowed and

@@ -2140,6 +2140,20 @@
                     return;
                 }
                 if (!isEmailDomainAllowed(email)) { showAllDoneError(emailGateMessage()); return; }
+                // Retention compares one year's donors with the year before's,
+                // so a cloud deck needs two fiscal years that have ended.
+                if (CLOUD_DECK) {
+                    var full = fullFiscalYears(uploadGiftSpan, fyMonth, new Date());
+                    if (full.count < 2) {
+                        showAllDoneError(full.count === 1
+                            ? 'This file has one full fiscal year of gifts, ' + fyLabel(full.last)
+                              + '. The analytics need at least two, ' + fyLabel(full.last - 1) + ' and '
+                              + fyLabel(full.last) + ', to measure donor retention. Please upload a file with more history.'
+                            : 'This file has no gifts from a fiscal year that has ended. The analytics need at least '
+                              + 'two full fiscal years to measure donor retention. Please upload a file with more history.');
+                        return;
+                    }
+                }
                 if (!PA_TRIGGER_URL) { showAllDoneError('Submission endpoint not configured. Please contact support.'); return; }
                 showAllDoneError('');
 
@@ -2579,8 +2593,34 @@
         return false;
     }
 
+    // The earliest and latest gift dates of the file that was read, for the
+    // cloud run's check at submit - the fiscal year start month that check
+    // needs is entered after the upload.
+    var uploadGiftSpan = null;
+
+    // How many full fiscal years a file's gifts cover, from its first gift to
+    // the last fiscal year that has ended, which is where a cloud run's
+    // figures stop. A date's fiscal year never runs backwards, so the
+    // earliest and latest gifts are all it takes.
+    function fullFiscalYears(span, fyMonth, today) {
+        var months = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
+                      'august', 'september', 'october', 'november', 'december'];
+        var fyStart = months.indexOf(String(fyMonth).trim().toLowerCase()) + 1 || Number(fyMonth) || 1;
+        function fyOf(d) { var m = d.getUTCMonth() + 1, y = d.getUTCFullYear();
+                           return fyStart === 1 ? y : (m >= fyStart ? y + 1 : y); }
+        var t = today || new Date();
+        var lastFull = fyOf(t) - 1;
+        if (!span) return { count: 0, first: null, last: lastFull };
+        var first = fyOf(new Date(span.min));
+        var last = Math.min(fyOf(new Date(span.max)), lastFull);
+        return { count: Math.max(0, last - first + 1), first: first, last: last };
+    }
+
+    function fyLabel(y) { return 'FY' + String(y).slice(-2); }
+
     function validateWorkbook(wb, giftJson, constJson) {
         var errors = [];
+        uploadGiftSpan = null;
         var giftHeaders = (XLSX.utils.sheet_to_json(wb.Sheets['Gift Data'], { header: 1 })[0]) || [];
         ['Constituent ID', 'Gift Date', 'Gift Amount'].forEach(function(col) {
             if (giftHeaders.indexOf(col) === -1) errors.push('Gift Data sheet is missing required column: "' + col + '"');
@@ -2614,7 +2654,10 @@
             if (validConstCID === 0)  errors.push('Constituent Data — Constituent ID column appears to be entirely blank');
             if (validConstType === 0) errors.push('Constituent Data — Constituent Type column appears to be entirely blank');
         }
-        // 6-year minimum data range check (all non-SW brands)
+        // 6-year minimum data range check (all non-SW brands). A cloud run
+        // does not ask for six: its charts start at the client's first year,
+        // and what it does need - two full fiscal years, for retention - can
+        // only be counted once the fiscal year start month is in, at submit.
         if (!isSW && giftJson.length > 0) {
             var minTs = Infinity, maxTs = -Infinity;
             for (var k = 0; k < giftJson.length; k++) {
@@ -2623,8 +2666,14 @@
                 else if (typeof dv === 'string' && dv.trim() !== '') { var pd = new Date(dv); if (!isNaN(pd.getTime())) d = pd; }
                 else if (dv instanceof Date && !isNaN(dv.getTime())) d = dv;
                 if (d) { var t = d.getTime(); if (t < minTs) minTs = t; if (t > maxTs) maxTs = t; }
+                // The cloud run's span leaves out dates before 1901, which are
+                // placeholders rather than gifts: the compute sets them aside too.
+                if (d && d.getUTCFullYear() > 1900) {
+                    if (!uploadGiftSpan) uploadGiftSpan = { min: t, max: t };
+                    else { if (t < uploadGiftSpan.min) uploadGiftSpan.min = t; if (t > uploadGiftSpan.max) uploadGiftSpan.max = t; }
+                }
             }
-            if (minTs !== Infinity && (new Date(maxTs).getFullYear() - new Date(minTs).getFullYear()) < 5) {
+            if (!CLOUD_DECK && minTs !== Infinity && (new Date(maxTs).getFullYear() - new Date(minTs).getFullYear()) < 5) {
                 errors.push('Gift Data must contain at least 6 years of history — found data from '
                     + new Date(minTs).getFullYear() + ' to ' + new Date(maxTs).getFullYear());
             }
