@@ -1,4 +1,9 @@
-# Runs the suite on every pull request.
+# Runs the suite on every pull request, except one that changes only
+# Markdown files (Duke, December 2026): no .md file is served or read by a
+# test, so the suite cannot tell such a change from no change. The check
+# still runs and passes, because "tests" is a required check and one that
+# never reports would leave the pull request waiting for ever. Anything else
+# in the change, or any doubt about what changed, runs everything.
 #
 # Two sessions work in this repo at once, one per brand, and neither knows
 # about the other. Running the tests here rather than trusting each session to
@@ -27,11 +32,33 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # Reading the pull request's file list needs pull-requests: read.
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
+      # docs=true only for a pull request whose every changed file ends in .md.
+      # The list comes from GitHub, not a diff here, so it is the pull
+      # request's own files however far main has moved; a failed lookup or an
+      # empty list leaves docs unset, and the suite runs.
+      - name: What changed
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" --jq '.[].filename') || exit 0
+          echo "$files"
+          if [ -n "$files" ] && ! echo "$files" | grep -qv '\.md$'; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "Markdown only - the suite is skipped."
+          fi
+
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.docs != 'true'
         with:
           node-version: '22'
 
@@ -42,15 +69,18 @@ jobs:
       # instead, so a dependency added without its lock entry went unnoticed
       # here and every session's install dirtied the file.
       - name: Install
+        if: steps.changes.outputs.docs != 'true'
         run: npm ci --no-audit --no-fund
 
       # Before the suite, because it is the cheap one and it fails for a
       # reason the suite cannot see: a branch rebased after it was stamped
       # carries a serial the branch that overtook it has already used.
       - name: Build serial
+        if: steps.changes.outputs.docs != 'true'
         run: node tools/check_stamp.js
 
       - name: Install Chromium
+        if: steps.changes.outputs.docs != 'true'
         run: npx playwright install --with-deps chromium
 
       # Every test is run even after one fails, and the failures are listed at
@@ -61,11 +91,13 @@ jobs:
       # with the reason. Three were added by another session and skipped here
       # for a day without anything saying so.
       - name: Every test accounted for
+        if: steps.changes.outputs.docs != 'true'
         run: node test/alford/suite.js --check
 
       # A browser test whose wait runs out writes what the page was doing
       # here (test/alford/lib/hangwatch.js), kept below when the run fails.
       - name: Suite
+        if: steps.changes.outputs.docs != 'true'
         env:
           HANG_DIR: ${{ github.workspace }}/hang-dumps
         run: |
