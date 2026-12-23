@@ -280,6 +280,25 @@
                  - sumifs(lastGiving, lastRet, 'Retained - Decrease');
         });
 
+        // What a donor gave in the last full year, on average, by how they came
+        // to give that year: New, Retained (any of its three kinds) or
+        // Recovered - the same three groups, from the same Retention column,
+        // as Analysis of New, Retained and Recovered Donors charts beside it.
+        // Per donor, not per gift (Duke, December 2026): the slide is about
+        // donors. Recovered is a donor who missed one year or more and gave
+        // again. Blank for a group nobody is in - at two years, nobody can
+        // have been Recovered.
+        function averagePerDonor(status) {
+            return safe(function () {
+                var n = countifs(lastRet, status, lastGiving, '>0');
+                if (!n) throw 0;
+                return sumifs(lastGiving, lastRet, status, lastGiving, '>0') / n;
+            });
+        }
+        out.LYAverageGiftNew       = averagePerDonor('New Donor');
+        out.LYAverageGiftRetained  = averagePerDonor('Retained*');
+        out.LYAverageGiftRecovered = averagePerDonor('Recovered');
+
         // Retention per constituent type, and the change against the year before.
         //
         // The matching per-type MEDIAN values are deliberately not computed: every

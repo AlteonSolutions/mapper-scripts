@@ -76,20 +76,30 @@ what is wrong, and how the fix was checked (the test that now covers it).
 
 ---
 
-## Average gifts by kind of donor are not worked out
+## Average gift panel: the figures exist, the decks do not show them yet
 
-On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23),
-the template draws a panel reading "$500 Recovered, $250 Retained, $88 New".
-Those are the designer's sample figures. The compute has no such values, and
-the fill maps wrote only the panel's heading, with the client's own fiscal
-year, so every deck built carried the samples as if they were the client's.
+On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
+the template's panel reads "$500 Recovered, $250 Retained, $88 New", the
+designer's samples. Both brands take it off today (`averageGiftPanel` in each
+fill map). Duke wants it back (23 Dec 2026), with these rules:
 
-Both brands now take the panel off (`averageGiftPanel` in each fill map; HF
-since 21 Dec, Alford since 23 Dec) and widen the chart into its place; the
-templates keep it. To bring the panel back, the shared-layer thread
-adds the three averages to `alford_ppt_compute.js`; each brand's fill then
-writes them, with a test that derives them a second way. Recovered is blank
-where nobody recovered, and at two years nobody can.
+- **Per donor, not per gift:** the slide is about donors.
+- **Recovered is a donor who missed one year or more** and gave again: the
+  compute's rule, and the chart's beside the panel.
+
+The compute now has the three figures for the last full fiscal year:
+`LYAverageGiftNew`, `LYAverageGiftRetained` and `LYAverageGiftRecovered` in
+`alford_ppt_compute.js`, blank for a group nobody is in (at two years, nobody
+is Recovered). `averagegifts.js` works them out a second way from the gift
+rows. What is left is each brand's:
+
+- **Alford** (`alford_deck_fill.js`): stop removing the panel and write the
+  three figures into it, with the heading's fiscal year. A blank figure shows
+  a dash, not "$0".
+- **HF** (`hf_deck_fill.js`): the same. HF's slide also has a footnote,
+  "Recovered donors are lapsed for 2+ years and come back to give", which
+  describes a rule nothing uses. It should read that they lapsed for a year
+  or more. It is template text, so it goes through HF's build script.
 
 ## One Power Automate change, waiting on Duke
 
