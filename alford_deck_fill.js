@@ -370,6 +370,20 @@
         // not the measure - so it is kept apart rather than folded in here.
 
         // Retention, overall and by constituent type
+        // The average gift panel beside New, Retained and Recovered: what a
+        // donor in each group gave in the last full year, per donor rather
+        // than per gift, since the slide is about donors (Duke, 23 Dec 2026).
+        // Recovered is a donor who missed a year or more and gave again, as
+        // the chart beside it. A group nobody is in - Recovered, at two years
+        // - shows a dash, never "$0". Until 23 Dec the panel came off,
+        // because it carried the designer's sample $500 / $250 / $88.
+        op(S.analysisOfDonors, 'SWS13_AverageGiftsHeader', function (v) { return fy(v.LastFY) + ' Average Gift'; });
+        [['SWS13_NewDonorsAverageGift', 'LYAverageGiftNew'],
+         ['SWS13_RetainedDonorsAverageGift', 'LYAverageGiftRetained'],
+         ['SWS13_RecoveredDonorsAverageGift', 'LYAverageGiftRecovered']].forEach(function (p) {
+            op(S.analysisOfDonors, p[0], function (v) { return num(v[p[1]]) === null ? '\u2013' : cur(v[p[1]]); });
+        });
+
         op(S.retention, 'FYBox', function (v) { return fy(v.LastFY); });
         [['Individual', 'Individuals', 'IndividualsChange'],
          ['FamilyFoundation', 'FamilyFoundations', 'FamilyFoundationChange'],
@@ -1390,31 +1404,6 @@
         return out;
     }
 
-    // The average gift panel beside New, Retained and Recovered (slide 25,
-    // 'Group 3'). Its three figures - "$500 Recovered, $250 Retained, $88
-    // New" - are the designer's samples and the compute has none to replace
-    // them with, so the panel comes off, every client, and the chart takes
-    // the width it leaves (Duke, December 2026). Off the slide rather than
-    // hidden: a hidden shape still carries "$500" in the client's file. The
-    // template keeps it, for when the figures exist - see OPEN_ITEMS.md.
-    //
-    // The panel bleeds off the slide's right edge, so the chart stops at the
-    // margin it has on the left, not at the panel's edge.
-    var AVERAGE_GIFT_PANEL = 'Group 3';
-    function averageGiftPanel(deck, parts) {
-        var part = parts[S.analysisOfDonors - 1];
-        if (!part || pending(S.analysisOfDonors)) return [];
-        var panel = deck.shapeBox(part, AVERAGE_GIFT_PANEL), ch = deck.shapeBox(part, 'AnalysisofDonors');
-        var size = /<p:sldSz cx="(\d+)"/.exec(deck.xml('ppt/presentation.xml') || '');
-        if (!panel || !ch || !size) return [S.analysisOfDonors + ':' + AVERAGE_GIFT_PANEL];
-        deck.removeShape(part, AVERAGE_GIFT_PANEL);
-        var xml = deck.xml(part), sh = deck.findShapes(part, 'AnalysisofDonors')[0];
-        deck.setXml(part, xml.slice(0, sh.start)
-            + sh.xml.replace(/<a:ext cx="\d+"/, '<a:ext cx="' + (Number(size[1]) - 2 * ch.x) + '"')
-            + xml.slice(sh.end));
-        return [];
-    }
-
     // ---- a line's labels over columns ---------------------------------------
     // Where a line runs across columns - donors over revenue on slide 11 - its
     // labels sit just above each point, and a point inside a column puts its
@@ -1709,8 +1698,6 @@
         if (cb.moved) log.constituencyBoxesMoved = cb.moved;
         if (cb.removed) log.constituencyBoxesRemoved = cb.removed;
         cb.missing.forEach(function (m) { log.missing.push(m); });
-
-        averageGiftPanel(deck, parts).forEach(function (m) { log.missing.push(m); });
 
         var gl = giftLevelLegend(deck, parts, values);
         if (gl.removed) log.legendRowsRemoved = gl.removed;
