@@ -3,7 +3,6 @@
 <script src="template.js"></script>
 <script src="vo.js"></script>
 <script src="rec/main/rec.js"></script>
-<script src="rec/error/rec.js"></script>
 <style>
   @font-face { font-family:'Montserrat'; font-weight:400; src:url(../hf-hype-reel/fonts/Montserrat-Regular.ttf); }
   @font-face { font-family:'Montserrat'; font-weight:400; font-style:italic; src:url(../hf-hype-reel/fonts/Montserrat-Italic.ttf); }
@@ -27,8 +26,6 @@
   #chrome .url { margin-left:18px; flex:1; height:28px; border-radius:14px; background:#fff; font-size:15px; color:#6b5a63; display:flex; align-items:center; padding:0 16px; }
   #page { position:relative; width:1125px; height:875px; overflow:hidden; }
   #page img { width:1125px; height:875px; display:block; }
-  #tag { position:absolute; right:22px; bottom:20px; background:rgba(86,21,60,.88); color:#fff; font-size:15px; font-weight:600; letter-spacing:1px;
-         padding:6px 14px; border-radius:16px; text-transform:uppercase; }
   #dl { position:absolute; right:14px; top:52px; width:380px; background:#fff; border-radius:12px; box-shadow:0 16px 40px rgba(0,0,0,.22); padding:16px 18px;
         display:flex; gap:14px; align-items:center; opacity:0; }
   #dl .ic { width:44px; height:52px; border-radius:6px; background:var(--plum); color:#fff; font-size:12px; font-weight:700; display:flex; align-items:flex-end; justify-content:center; padding-bottom:7px; }
@@ -39,10 +36,10 @@
   #ff .nm { font-size:14px; font-weight:600; line-height:1.3; }
 
   /* the left column */
-  #side .kick { font-size:21px; letter-spacing:3.4px; }
+  #side .kick { font-size:23px; letter-spacing:.6px; }
   #side { position:absolute; left:90px; top:120px; width:560px; }
-  .kick { white-space:nowrap; font-weight:700; font-size:22px; letter-spacing:5px; color:var(--tan); text-transform:uppercase; }
-  .h { font-weight:700; font-size:45px; line-height:1.14; text-transform:uppercase; color:var(--plum); margin-top:14px; }
+  .kick { white-space:nowrap; font-weight:700; font-size:26px; letter-spacing:1px; color:var(--tan); text-transform:capitalize; }
+  .h { font-weight:700; font-size:45px; line-height:1.14; text-transform:capitalize; color:var(--plum); margin-top:14px; }
   #capbox { margin-top:34px; position:relative; }
   .cap { position:absolute; left:0; top:0; width:560px; }
   .cap p { font-size:29px; line-height:1.42; font-weight:500; color:#4a3a43; margin-bottom:20px; }
@@ -53,7 +50,7 @@
   #dots i { width:44px; height:8px; border-radius:4px; background:#e6d9df; display:block; }
   #dots i.on { background:var(--mag); }
   #dots i.done { background:var(--plum); }
-  #dots span { text-transform:uppercase; letter-spacing:1px; font-size:17px; font-weight:600; color:#8a7a80; margin-left:14px; }
+  #dots span { text-transform:capitalize; letter-spacing:1px; font-size:17px; font-weight:600; color:#8a7a80; margin-left:14px; }
 
   /* overlays drawn over the window, in screen pixels */
   .ring { position:absolute; pointer-events:none; z-index:20; --d:0px; --bs:34px; --bw:7px; }
@@ -91,14 +88,14 @@
   /* full-screen cards */
   .card { position:absolute; left:0; top:0; width:1920px; height:1080px; opacity:0; }
   .center { position:absolute; left:0; width:1920px; text-align:center; }
-  .bigw { text-transform:uppercase; font-weight:700; color:#fff; }
+  .bigw { text-transform:capitalize; font-weight:700; color:#fff; }
   .logo { width:190px; height:190px; border-radius:50%; overflow:hidden; background:#fff; box-shadow:0 18px 50px rgba(0,0,0,.35); }
   .logo img { width:100%; height:100%; object-fit:cover; display:block; }
   .steps { position:absolute; left:110px; width:1700px; display:flex; justify-content:space-between; }
   .st { width:250px; text-align:center; }
   .st .n { width:86px; height:86px; margin:0 auto; border-radius:50%; border:4px solid rgba(255,196,234,.35); color:#fff; font-weight:700; font-size:34px;
            display:flex; align-items:center; justify-content:center; }
-  .st .t { text-transform:uppercase; margin-top:18px; font-weight:600; font-size:22px; color:#f3dce9; line-height:1.25; }
+  .st .t { text-transform:capitalize; margin-top:18px; font-weight:600; font-size:22px; color:#f3dce9; line-height:1.25; }
   .st.on .n { background:var(--mag); border-color:var(--mag); }
   .st.done .n { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.3); }
   .rule { display:flex; gap:26px; align-items:flex-start; margin-bottom:34px; }
@@ -120,7 +117,7 @@
   <div id="dots"></div>
   <div id="win">
     <div id="chrome"><div class="d"></div><div class="d"></div><div class="d"></div><div class="url" id="url">getdatabasey.com/heyfundraiser</div></div>
-    <div id="page"><img id="shot"><div id="tag">Sample data</div></div>
+    <div id="page"><img id="shot"></div>
     <div id="dl"><div class="ic">XLSX</div><div><div class="nm" id="dlname"></div><div class="st">✓ Downloaded</div></div></div>
   </div>
   <div id="xl">
@@ -151,9 +148,9 @@
   <div class="center bigw" id="i_t" style="top:480px; font-size:96px;">How to submit your data</div>
   <div class="center" id="i_s" style="top:640px; font-size:36px; font-weight:500; color:#f3dce9; line-height:1.4;">From your donor export to your deck, step by step.</div>
 </div>
-<!-- the eight steps -->
+<!-- the five steps -->
 <div class="card plumbg" id="c_map">
-  <div class="center kick" style="top:250px;">Six steps, start to finish</div>
+  <div class="center kick" style="top:250px;">Five steps, start to finish</div>
   <div class="center bigw" id="m_t" style="top:300px; font-size:64px;">Here's the whole journey.</div>
   <div class="steps" id="m_steps" style="top:520px;"></div>
 </div>
@@ -212,12 +209,12 @@ const show = (el, o, dx = 0, dy = 0, sc = 1) => { el.style.opacity = o; el.style
 function prepare(R, dir) {
   const t0 = R.frames[0][0];
   R.dir = dir; R.ft = R.frames.map(f => f[0] - t0); R.ff = R.frames.map(f => f[1]);
-  R.E = R.ev.map(e => Object.assign({}, e, { t: e.t - t0, click: 'x' in e }));
+  R.E = R.ev.map(e => Object.assign({}, e, { t: e.t - t0, click: 'x' in e && e.name !== 'mouse' }));
   R.mouse = R.E.filter(e => e.name === 'mouse');
   R.clicks = R.E.filter(e => e.click);
   return R;
 }
-const REC = { main: prepare(window.REC_MAIN, 'rec/main/f/'), error: prepare(window.REC_ERROR, 'rec/error/f/') };
+const REC = { main: prepare(window.REC_MAIN, 'rec/main/f/') };
 // the n-th event called `name` (aim = the first of a pair, click = the one with a position)
 function at(rec, name, n = 1, kind) {
   const L = REC[rec].E.filter(e => e.name === name && (kind === 'click' ? e.click : kind === 'aim' ? !e.click && e.box : true));
@@ -238,7 +235,7 @@ const PX = 705, PY = 118, S = 1.25;
 const scr = b => [PX + b[0] * S, PY + b[1] * S, b[2] * S, b[3] * S];
 
 // ---------- the script ----------
-const STEPS = ['Get the template', 'Fill it in', 'Your organization', 'Map your data', 'Submit', 'Download'];
+const STEPS = ['Get the template', 'Fill it in', 'Your organization', 'Map your data', 'Submit & download'];
 // A beat is a stretch of the video. Its cues are [when, narration clip, caption html]: a clip never
 // starts before the one before it has finished, and a recording stands still until its clip can start.
 const VO = window.VO, OFF = window.VOFF;
@@ -268,7 +265,7 @@ xlb({ step: 1, sheet: 'Instructions', head: 'Read the<br>Instructions tab',
 xlb({ step: 1, sheet: 'Gift Data', head: 'Gift Data:<br>one row per gift', fill: [1.6, 6],
   cols: [[1, 0, 'Required'], [1, 1, 'Required'], [1, 2, 'Required'], [2, 3, 'Recommended', 'tan'], [2, 4, 'Recommended', 'tan']],
   cues: [[0.5, 'g1', '<p>Paste in <b>every gift</b> from your database: one gift per row, starting at row 2.</p>'],
-         [6, 'g2', '<p><b>Constituent ID, Gift Date and Gift Amount</b> are required.</p><p class="tip">Ideally, include <b>6 to 10 years</b> of gifts.</p>'],
+         [6, 'g2', '<p><b>Constituent ID, Gift Date and Gift Amount</b> are required.</p><p class="tip">Include <b>6 to 10 years</b> of gifts, and <b>no more than 10</b>. It keeps the focus on recent trends.</p>'],
          [0, 'g3', '<p><b>Gift Appeal</b> and <b>Gift Type</b> are recommended.</p><p class="tip">Use the wording from your database. You\'ll sort it out when you <b>map your data</b>.</p>']] });
 xlb({ step: 1, sheet: 'Constituent Data', head: 'Constituent Data:<br>one row per donor', fill: [1.6, 6], pan: [5, 760],
   cols: [[1, 0, 'Required'], [1, 2, 'Required'], [2, 1, 'Recommended', 'tan'], [2, 3, 'Recommended', 'tan'], [3, 4, 'Optional', 'plum'], [4, 5, '"Yes"', 'plum'],
@@ -279,7 +276,7 @@ xlb({ step: 1, sheet: 'Constituent Data', head: 'Constituent Data:<br>one row pe
          [0, 'c4a', '<p><b>Lifetime Giving</b> is optional.</p><p class="tip">If it\'s blank, the gifts in your file are used.</p>'],
          [0, 'c4b', '<p>Enter <b>Yes</b> under <b>Board Member?</b> for your board members.</p><p class="tip">Leave everyone else blank.</p>'],
          [0, 'c5a', '<p><b>Addresses</b> power your donor maps.</p><p class="tip">It\'s fine if some are missing.</p>'],
-         [0, 'c5b', '<p>Enter <b>Yes</b> under <b>Deceased?</b> for anyone who has passed away.</p>']] });
+         [0, 'c5b', '<p>Enter <b>Yes</b> under <b>Deceased?</b> for anyone who has passed away.</p><p class="tip"><b>Optional.</b> It keeps them off your prospecting list.</p>']] });
 card('c_rules', 'r1', 9, { step: 1 });
 
 // 3. your organization: its type, then its details, then its logo
@@ -296,20 +293,26 @@ recb({ step: 2, a: A('sector').t - 0.8, b: M('form') + 0.5, hold: 0.2, head: 'Ch
            [f('threshold').t - 0.2, 'd5', '<p><b>Major Giving Threshold</b>: the amount you consider a major gift.</p>'],
            [f('expenses').t - 0.2, 'd6', '<p><b>Fundraising Expenses</b>, to see your cost to raise a dollar.</p><p class="tip">Optional.</p>']],
     marks: ['first', 'last', 'email', 'client', 'board', 'fy', 'threshold', 'expenses'].map((n, i, L) => [f(n).t, L[i + 1] ? f(L[i + 1]).t - 0.12 : Infinity, f(n).box]) });
-  recb({ step: 2, a: M('fields_done') + 0.4, b: M('logo_done') + 1.2, hold: 0.8, head: 'Add<br>your logo',
+  recb({ step: 2, a: M('fields_done') + 0.4, b: M('logo_done') + 0.5, hold: 0.1, head: 'Add<br>your logo',
     picks: [{ rt: M('logo'), names: ['Annual report.pdf', 'Synthetic Theatre Logo.png', 'Spring Gala photos'] }],
     cues: [[M('fields_done') + 0.8, 'd7', '<p>Click <b>Client Logo File Upload</b>, choose your logo, and click <b>Open</b>.</p><p class="tip">It goes on the <b>cover of your deck</b>.</p>']],
     marks: [[M('logo_aim'), M('logo') + 0.1, at('main', 'logo_aim').box, 'Click here', 'above']] }); }
 
-// still 3: the data goes in right after the logo
-recb({ step: 2, a: M('logo_done') + 1.2, b: M('read_done') + 2.2, hold: 0.4, head: 'Upload<br>your file',
-  picks: [{ rt: M('upload'), names: ['Board list.docx', 'Synthetic Theatre Co - Development Data File.xlsx', 'Spring Gala photos'] }],
-  cues: [[M('logo_done') + 1.5, 'u1', '<p>Click the <b>Client Data File Upload</b> box, choose your filled-in template, and click <b>Open</b>.</p>'],
-         [M('read_done') + 0.6, 'u2', '<p>The tool reads your file, then shows how many <b>appeals</b>, <b>constituent types</b> and <b>gift types</b> it found.</p>']],
-  marks: [[M('upload_aim'), M('upload') + 0.1, at('main', 'upload_aim').box, 'Click here', 'above']] });
-recb({ rec: 'error', step: 2, a: T('error', 'upload') - 0.5, b: T('error', 'upload') + 2.2, hold: 0.5, head: 'If something\'s<br>not right',
-  cues: [[T('error', 'upload') - 0.2, 'u3', '<p>The tool tells you exactly <b>what to fix</b>.</p><p class="tip">Here, the <b>Gift Date</b> column is missing. Fix it in your file, then upload it again.</p>']],
-  marks: [[T('error', 'upload') + 1.4, Infinity, at('error', 'error').box, 'Example', 'above']], tag: 'Example' });
+// still 3: the data goes in right after the logo. The first file has a column missing, so the
+// viewer sees the message, then the same file going in again, fixed.
+{ const FILES = ['Board list.docx', 'Synthetic Theatre Co - Development Data File.xlsx', 'Spring Gala photos'];
+  recb({ step: 2, a: M('logo_done') + 0.5, b: M('error') - 0.05, hold: 0.1, head: 'Upload<br>your data',
+    picks: [{ rt: M('upload'), names: FILES }], pause: [[M('upload_aim') + 0.9, 1.5]],   // so Open is clicked as Jo says it
+    cues: [[M('logo_done') + 0.6, 'u1', '<p>Click the <b>Client Data File Upload</b> box, choose your filled-in template, and click <b>Open</b>.</p>']],
+    marks: [[M('upload_aim'), M('upload') + 0.1, at('main', 'upload_aim').box, 'Click here', 'above']] });
+  recb({ step: 2, a: M('error') - 0.05, b: M('reupload_aim'), hold: 0.1, head: 'If something\'s<br>not right',
+    cues: [[M('error') + 0.1, 'u3', '<p>The tool tells you exactly <b>what to fix</b>.</p><p class="tip">Here, the <b>Gift Date</b> column is missing.</p>']],
+    marks: [[M('error') + 0.1, Infinity, at('main', 'error').box]] });
+  recb({ step: 2, a: M('reupload_aim'), b: M('read_done') + 2.2, hold: 0.4, head: 'Fix it, and<br>upload it again',
+    picks: [{ rt: M('reupload'), names: FILES }],
+    cues: [[M('reupload_aim') + 0.1, 'u3b', '<p>Fix it in your file, then <b>upload it again</b>.</p><p class="tip">You don\'t need to start over.</p>'],
+           [M('read_done') + 0.5, 'u2', '<p>The tool reads your file, then shows how many <b>appeals</b>, <b>constituent types</b> and <b>gift types</b> it found.</p>']],
+    marks: [[M('reupload_aim'), M('reupload') + 0.1, at('main', 'reupload_aim').box]] }); }
 
 // 4. mapping: every kind there is
 sec(3, 's5');
@@ -343,7 +346,7 @@ card('c_four', 'm0', 8, { step: 3 });
     cues: [[c4, 't2', '<p><b>Pledge Payment</b> is for payments made on a pledge.</p><p class="tip"><b>Pledge</b> is the promise itself, so it isn\'t counted. Neither is anything you <b>Skip</b>.</p>']],
     marks: [[A(pl).t, C(pl).t + 0.3, A(pl).box, 'Pledge Payment', 'below']] }); }
 
-// 5. submit
+// 5. submit, and download what comes back
 sec(4, 's6');
 { const a = M('alldone') - 0.2, s = C('submit').t, f = M('files_shown');
   recb({ step: 4, a, b: s + 2.2, head: 'Check it,<br>then submit',
@@ -354,15 +357,13 @@ sec(4, 's6');
     marks: [[s + 6, Infinity, at('main', 'building').box]] });
   recb({ step: 4, a: f - 0.5, b: M('files') + 0.2, hold: 0.3, head: 'Your files<br>are built', cues: [[f - 0.2, 'b3', '<p><b>Your files are ready.</b></p>']] }); }
 
-// 6. download
-sec(5, 's7');
 { const a = M('files') + 0.2, F = at('main', 'files'), d = C('downloadall').t, da = A('downloadall').t, rows = F.rows.map(r => r.box), o = OFF.f1;
-  recb({ step: 5, a, b: M('zip') + 2.3, hold: 0.4, head: 'Download<br>your files',
+  recb({ step: 4, a, b: M('zip') + 2.3, hold: 0.4, head: 'Download<br>your files',
     cues: [[a + 0.2, 'f1', '<p>You get <b>four files</b>:</p><p><b>1.</b> Your analytics deck<br><b>2.</b> Donor and prospect lists<br><b>3.</b> An interactive giving model<br><b>4.</b> An interactive donor map</p>'],
            [da - 0.5, 'f2', '<p>Click <b>Download all</b> to get everything in one .zip.</p><p class="tip">Or click <b>Just this one</b> for a single file.</p>'],
            [M('zip') + 0.9, 'f3', '<p class="tip" style="font-size:28px"><b>Download before you close the page.</b> These files are only on this page.</p>']],
     marks: [[cue(0, o[0]), cue(0, o[1] - 0.4), rows[0]], [cue(0, o[1]), cue(0, o[2] - 0.4), rows[1]], [cue(0, o[2]), cue(0, o[3] - 0.4), rows[2]], [cue(0, o[3]), cue(0, VO.f1 + 0.1), rows[3]],
-            [da - 0.4, d + 0.4, F.all, 'Download all', 'right'], [cue(2, 0), Infinity, F.note]],
+            [da - 0.4, d + 0.4, F.all, 'Download all', 'right']],
     dl: [[M('zip'), 'Synthetic Theatre Co Files.zip']] }); }
 
 card('c_out', 'o1', 5);
@@ -377,7 +378,7 @@ function recTime(b, u) { let done = 0;
 const PICK = 3.6, GAP = 0.45;
 for (const b of B) {
   let end = -1; b.cs = [];
-  if (b.kind === 'rec') { b.H = (b.picks || []).map(p => [p.rt, PICK]); b.H.sort((x, y) => x[0] - y[0]); }
+  if (b.kind === 'rec') { b.H = (b.picks || []).map(p => [p.rt, PICK]).concat(b.pause || []); b.H.sort((x, y) => x[0] - y[0]); }
   (b.cues || []).forEach(([when, vo, html]) => {
     let s = b.kind === 'rec' ? vidU(b, when) : when;
     if (end > 0 && end + GAP > s) { const w = end + GAP - s; if (b.kind === 'rec') { b.H.push([when, w]); b.H.sort((x, y) => x[0] - y[0]); } s += w; }
@@ -402,14 +403,13 @@ $('dots').innerHTML = STEPS.map(() => '<i></i>').join('') + '<span id="dotl"></s
 $('r_list').innerHTML = [
   ['1', 'Keep the tab names as they are: <b>Gift Data</b> and <b>Constituent Data</b>.'],
   ['2', 'Fill in every required column: <b>IDs, dates, amounts and constituent types</b>.'],
-  ['3', 'Dates are real dates, and amounts are numbers.'],
-  ['4', 'Ideally, there are <b>6 to 10 years</b> of gifts.']].map(r => '<div class="rule"><div class="k">' + r[0] + '</div><div class="x">' + r[1] + '</div></div>').join('');
+  ['3', 'Dates are real dates, and amounts are numbers.']].map(r => '<div class="rule"><div class="k">' + r[0] + '</div><div class="x">' + r[1] + '</div></div>').join('');
 $('o_files').innerHTML = [['PPTX', 'The deck', 'Your 360° Analytics'], ['XLSX', 'Prospecting', 'Who to ask next'], ['XLSX', 'Interactive Modeling', 'Your giving targets'], ['HTML', 'Donor Map', 'Where your donors are']]
   .map(f => '<div class="of" style="width:340px;text-align:center"><div style="width:120px;height:146px;margin:0 auto;border-radius:12px;background:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16px;font-weight:700;font-size:24px;color:var(--plum);box-shadow:0 18px 40px rgba(0,0,0,.3)">' + f[0] + '</div>'
-    + '<div style="margin-top:28px;font-weight:700;font-size:30px;text-transform:uppercase;color:#fff">' + f[1] + '</div><div style="margin-top:8px;font-size:25px;color:#f3dce9;font-weight:500">' + f[2] + '</div></div>').join('');
+    + '<div style="margin-top:28px;font-weight:700;font-size:30px;text-transform:capitalize;color:#fff">' + f[1] + '</div><div style="margin-top:8px;font-size:25px;color:#f3dce9;font-weight:500">' + f[2] + '</div></div>').join('');
 
 $('q_list').innerHTML = [['1', 'Special events', 'Which appeals were for an event'], ['2', 'Spotlights', 'Groups that matter for your type'], ['3', 'Constituent types', 'Who your donors are'], ['4', 'Gift types', 'How each gift counts']]
-  .map(q => '<div style="width:385px;height:300px;border-radius:20px;background:rgba(255,255,255,.09);border:2px solid rgba(255,196,234,.3);padding:34px 28px;text-align:center"><div style="width:76px;height:76px;margin:0 auto;border-radius:50%;background:var(--mag);color:#fff;font-weight:700;font-size:34px;display:flex;align-items:center;justify-content:center">' + q[0] + '</div><div style="margin-top:22px;font-weight:700;font-size:27px;white-space:nowrap;text-transform:uppercase;color:#fff">' + q[1] + '</div><div style="margin-top:10px;font-size:24px;line-height:1.35;color:#f3dce9;font-weight:500">' + q[2] + '</div></div>').join('');
+  .map(q => '<div style="width:385px;height:300px;border-radius:20px;background:rgba(255,255,255,.09);border:2px solid rgba(255,196,234,.3);padding:34px 28px;text-align:center"><div style="width:76px;height:76px;margin:0 auto;border-radius:50%;background:var(--mag);color:#fff;font-weight:700;font-size:34px;display:flex;align-items:center;justify-content:center">' + q[0] + '</div><div style="margin-top:22px;font-weight:700;font-size:27px;white-space:nowrap;text-transform:capitalize;color:#fff">' + q[1] + '</div><div style="margin-top:10px;font-size:24px;line-height:1.35;color:#f3dce9;font-weight:500">' + q[2] + '</div></div>').join('');
 $('p_list').innerHTML = [['Arts & Culture', 'Tickets', 'Season Ticket Holders'], ['Education', 'Alumni', 'Parent & Grandparent'], ['Community Foundation', 'Donor', 'Fundholder'], ['Healthcare', 'Patient', 'Physician'], ['Associations & Organizations', 'Members', 'Chapters']]
   .map(q => '<div style="display:flex;align-items:center;height:104px;border-bottom:2px solid rgba(255,196,234,.18)"><div style="width:560px;font-weight:600;font-size:33px;color:#fff">' + q[0] + '</div>' + q.slice(1).map(x => '<div style="margin-right:20px;padding:12px 26px;border-radius:10px;background:#fff;color:var(--plum);font-weight:700;font-size:26px;white-space:nowrap">' + x + '</div>').join('') + '</div>').join('');
 
@@ -551,14 +551,14 @@ function render(t) {
   const R = REC[b.rec], rt = recTime(b, u);
   const src = R.dir + frameAt(R, rt);
   if ($('shot').getAttribute('src') !== src) { $('shot').setAttribute('src', src); window.__pend = $('shot'); }
-  $('tag').textContent = b.tag || 'Sample data';
   const fromCard = !prevB || !(prevB.kind === 'rec'); const win = fromCard ? eo(prog(u, 0, 0.5)) : 1;
   $('win').style.transform = 'translateY(' + (30 * (1 - win)) + 'px)';
   // the cursor
   const [mx, my] = mouseAt(R, rt); const cx = PX + mx * S, cy = PY + my * S;
   $('cur').style.opacity = b.nocur ? 0 : 1; $('cur').style.transform = 'translate(' + (cx - 2) + 'px,' + (cy - 2) + 'px)';
   const lastClick = R.clicks.filter(c => c.t <= rt && c.t >= b.a - 0.05).pop(), since = lastClick ? u - vidU(b, lastClick.t) : 9;
-  if (since < 0.5 && u > 0.05 && !b.nocur) { const k = since / 0.5, rr = 14 + 36 * eo(k); Object.assign($('rip').style, { left: (cx - rr) + 'px', top: (cy - rr) + 'px', width: 2 * rr + 'px', height: 2 * rr + 'px', opacity: 1 - k }); }
+  if (since < 0.5 && u > 0.05 && !b.nocur) { const k = since / 0.5, rr = 14 + 36 * eo(k), rx = PX + lastClick.x * S, ry = PY + lastClick.y * S;   // where the click landed: the cursor may already have moved on
+    Object.assign($('rip').style, { left: (rx - rr) + 'px', top: (ry - rr) + 'px', width: 2 * rr + 'px', height: 2 * rr + 'px', opacity: 1 - k }); }
   else $('rip').style.opacity = 0;
   // choosing the file: click the box, click the file, click Open (the tool has no drag and drop)
   $('pick').style.opacity = 0;
@@ -569,8 +569,8 @@ function render(t) {
     const P = [[cx, cy], [1190, 482], [1526, 670], [cx, cy]], k1 = eio(prog(v, 0.75, 1.35)), k2 = eio(prog(v, 1.85, 2.65)), k3 = eio(prog(v, 3.0, 3.55));
     let q = P[0]; [k1, k2, k3].forEach((k, i) => { if (k > 0) q = [P[i][0] + (P[i + 1][0] - P[i][0]) * k, P[i][1] + (P[i + 1][1] - P[i][1]) * k]; });
     $('cur').style.transform = 'translate(' + (q[0] - 2) + 'px,' + (q[1] - 2) + 'px)';
-    const c = [0.1, 1.45, 2.75].filter(x => v >= x).pop(), kk = c === undefined ? 1 : (v - c) / 0.4;
-    if (kk < 1) { const rr = 14 + 36 * eo(kk); Object.assign($('rip').style, { left: (q[0] - rr) + 'px', top: (q[1] - rr) + 'px', width: 2 * rr + 'px', height: 2 * rr + 'px', opacity: 1 - kk }); } else $('rip').style.opacity = 0; } }
+    const CL = [0.1, 1.45, 2.75], ci = CL.filter(x => v >= x).length - 1, kk = ci < 0 ? 1 : (v - CL[ci]) / 0.4, at0 = P[Math.max(ci, 0)];
+    if (kk < 1) { const rr = 14 + 36 * eo(kk); Object.assign($('rip').style, { left: (at0[0] - rr) + 'px', top: (at0[1] - rr) + 'px', width: 2 * rr + 'px', height: 2 * rr + 'px', opacity: 1 - kk }); } else $('rip').style.opacity = 0; } }
   // the file being dragged in
   if (b.file && rt >= b.file[0] - 0.2 && rt <= b.file[1] + 0.35) { const k = prog(rt, b.file[0] - 0.2, b.file[0] + 0.2), drop = prog(rt, b.file[1], b.file[1] + 0.35);
     $('ff').style.opacity = clamp(k * 2) * (1 - drop); $('ff').style.left = (cx + 18) + 'px'; $('ff').style.top = (cy + 18) + 'px'; $('ff').style.transform = 'scale(' + (1 - 0.4 * drop) + ') rotate(' + (-4 * (1 - drop)) + 'deg)'; }

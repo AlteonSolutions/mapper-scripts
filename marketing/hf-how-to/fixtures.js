@@ -6,6 +6,8 @@ let w = X.readFile(SRC);
 swap(w.Sheets['Constituent Data'], 'Constituent Type', (v, n) => v === 'Individual' && n % 4 === 0 ? 'Household' : v === 'Corporation' && n % 2 ? 'Business' : v);
 swap(w.Sheets['Gift Data'], 'Gift Type', (v, n) => v === 'ACH' && n % 3 === 0 ? 'Pledge Installment' : v);
 X.writeFile(w, 'assets/Synthetic Theatre Co - Development Data File.xlsx');
-w = X.readFile(SRC); const g = w.Sheets['Gift Data']; const [c] = col(g, 'Gift Date'); g[X.utils.encode_cell({ r: 0, c })] = { t: 's', v: 'Date' };
-X.writeFile(w, 'assets/Sample Donor Data.xlsx');
-for (const f of ['Synthetic Theatre Co - Development Data File', 'Sample Donor Data']) { const b = X.readFile('assets/' + f + '.xlsx'); const u = (s, k) => [...new Set(X.utils.sheet_to_json(b.Sheets[s]).map(r => r[k]))]; console.log(f, u('Constituent Data', 'Constituent Type'), u('Gift Data', 'Gift Type'), X.utils.sheet_to_json(b.Sheets['Gift Data'], { header: 1 })[0]); }
+// the same file with the Gift Date heading gone: the first upload, which the tool turns away
+const g = w.Sheets['Gift Data'], [c] = col(g, 'Gift Date'); g[X.utils.encode_cell({ r: 0, c })] = { t: 's', v: 'Date' };
+require('fs').mkdirSync('assets/first-try', { recursive: true });
+X.writeFile(w, 'assets/first-try/Synthetic Theatre Co - Development Data File.xlsx');
+for (const f of ['', 'first-try/']) { const b = X.readFile('assets/' + f + 'Synthetic Theatre Co - Development Data File.xlsx'); const u = (s, k) => [...new Set(X.utils.sheet_to_json(b.Sheets[s]).map(r => r[k]))]; console.log(f, u('Constituent Data', 'Constituent Type'), u('Gift Data', 'Gift Type'), X.utils.sheet_to_json(b.Sheets['Gift Data'], { header: 1 })[0]); }

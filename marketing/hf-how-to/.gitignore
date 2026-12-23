@@ -3,4 +3,4 @@ rec/
 *.mp4
 *.wav
 narr.json
-assets/*.xlsx
+assets/**/*.xlsx

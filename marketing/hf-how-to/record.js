@@ -3,14 +3,15 @@
 // Nothing leaves this machine: env.js answers Power Automate and the maps service locally.
 const { open } = require('./env'); const fs = require('fs'), path = require('path');
 const X = require('../../node_modules/xlsx');
-const RUN = process.argv[2] || 'main', FIX = path.join(__dirname, 'assets', RUN === 'main' ? 'Synthetic Theatre Co - Development Data File.xlsx' : 'Sample Donor Data.xlsx');
+const RUN = 'main', FILE = 'Synthetic Theatre Co - Development Data File.xlsx';
+const FIX = path.join(__dirname, 'assets', FILE), BAD = path.join(__dirname, 'assets', 'first-try', FILE);
 const OUT = path.join(__dirname, 'rec', RUN); fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(path.join(OUT, 'f'), { recursive: true });
 const EVENTS = ['Spring Gala', 'Golf Classic'];
 const EVENT = { 'Spring Gala Tickets': ['Spring Gala', 'Gift'], 'Spring Gala Sponsor': ['Spring Gala', 'Sponsorship'], 'Golf Classic Foursome': ['Golf Classic', 'Gift'], 'Golf Classic Sponsor': ['Golf Classic', 'Sponsorship'] };
 const SPOT = { 'Subscription Series': 'Season Ticket Holders', 'Box Office': 'Tickets' };
 (async () => {
   const { b, p, log } = await open({ viewport: { width: 900, height: 700 }, dsf: 2 });
-  await p.addStyleTag({ content: '#mapperFiles .mf-videos { display:none !important }' });
+  await p.addStyleTag({ content: '#mapperFiles .mf-videos, #mapperFiles .mf-keep { display:none !important }' });
   const ev = []; const frames = []; const now = () => Date.now() / 1000;
   const mark = (name, extra = {}) => { ev.push(Object.assign({ t: now(), name }, extra)); };
   const box = async sel => p.evaluate(s => { const e = typeof s === 'string' ? document.querySelector(s) : null; if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }, sel);
@@ -37,7 +38,6 @@ const SPOT = { 'Subscription Series': 'Season Ticket Holders', 'Box Office': 'Ti
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: 1800, maxHeight: 1400, everyNthFrame: 1 });
   await p.mouse.move(mx, my); await wait(2500); mark('start');
 
-  if (RUN === 'main') {
     // 1. the template, from the sector page
     const dlP = p.waitForEvent('download');
     await click('a:has-text("Download Data Template"), button:has-text("Download Data Template")', 'template', 1600);
@@ -60,11 +60,18 @@ const SPOT = { 'Subscription Series': 'Season Ticket Holders', 'Box Office': 'Ti
     await wait(1200);
     // the logo
     await scrollTo('#mapper-logo-box', 'center'); { const lb = await box('#mapper-logo-box'); mark('logo_aim', { box: lb }); await glide(lb[0] + lb[2] / 2, lb[1] + lb[3] / 2, 1200); await wait(500);
-      mark('logo'); await p.setInputFiles('#mapper-logo', path.join(__dirname, 'assets/Synthetic Theatre Logo.png')); await wait(1800); mark('logo_done', { box: await box('#mapper-logo-box') }); await wait(1800); }
-    // 4. upload
-    await scrollTo('#uploadBox', 'center'); const ub = await box('#uploadBox'); mark('upload_aim', { box: ub }); await glide(ub[0] + ub[2] / 2, ub[1] + ub[3] / 2, 1600); await wait(1000);
-    mark('upload'); await p.setInputFiles('#fileInput', FIX);
+      mark('logo'); await p.setInputFiles('#mapper-logo', path.join(__dirname, 'assets/Synthetic Theatre Logo.png')); await wait(1300); mark('logo_done', { box: await box('#mapper-logo-box') }); await wait(700); }
+    // 4. upload: first a file with a column missing, then the same file fixed. The second has to
+    // follow within five seconds, or the tool's "Still working" note comes up under the error.
+    await scrollTo('#uploadBox', 'center'); const ub = await box('#uploadBox'), ux = ub[0] + ub[2] / 2, uy = ub[1] + ub[3] / 2;
+    mark('upload_aim', { box: ub }); await glide(ux, uy, 900); await wait(250);
+    mark('upload'); await p.setInputFiles('#fileInput', BAD);
+    await p.waitForFunction(() => /missing required column/.test(document.querySelector('#uploadBox').innerText), null, { timeout: 4000 });
+    await wait(150); mark('error', { box: await box('#uploadBox') }); await glide(ub[0] + ub[2] + 40, uy + 70, 700); await wait(500);
+    mark('reupload_aim', { box: await box('#uploadBox') }); await glide(ux, uy, 900); await wait(250);
+    mark('reupload'); await p.setInputFiles('#fileInput', FIX);
     await p.waitForSelector('#categoryInput', { state: 'visible', timeout: 60000 }); mark('read_done', { box: await box('#uploadBox') });
+    if (await p.isVisible('#mapperSlowNote')) throw new Error('the "Still working" note is in the recording');
     await wait(2500);
     // 5. events
     await scrollTo('#categoryInput', 'center');
@@ -99,19 +106,11 @@ const SPOT = { 'Subscription Series': 'Season Ticket Holders', 'Box Office': 'Ti
     await p.waitForSelector('#mapperFiles', { state: 'visible', timeout: 600000 }); mark('files_shown');
     await wait(1500); await scrollTo('#mapperFiles', 'start'); await wait(600);
     const rows = await p.$$eval('#mapperFiles .mf-row', rs => rs.map(r => { const b = r.getBoundingClientRect(); return { text: r.innerText, box: [b.left, b.top, b.width, b.height] }; }));
-    mark('files', { panel: await box('#mapperFiles'), rows, all: await box('#mapperFiles .mf-btn-all'), videos: await box('#mapperFiles .mf-videos, #mapperFiles .mf-video'),
-      note: await p.evaluate(() => { const e = [...document.querySelectorAll('#mapperFiles *')].find(x => /only on this page/.test(x.textContent) && x.children.length === 0); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }) });
+    mark('files', { panel: await box('#mapperFiles'), rows, all: await box('#mapperFiles .mf-btn-all'), videos: await box('#mapperFiles .mf-videos, #mapperFiles .mf-video') });
     await wait(3000);
     const zipP = p.waitForEvent('download'); await click('#mapperFiles .mf-btn-all', 'downloadall', 1500);
     const z = await zipP; mark('zip', { file: z.suggestedFilename() }); await z.saveAs(path.join(OUT, 'files.zip'));
     await wait(2500);
-  } else {
-    // the error case: a file with too little history
-    await click('.category-btn-icon >> nth=0', 'sector', 600); await wait(3500);
-    await scrollTo('#uploadBox', 'center'); mark('upload_aim', { box: await box('#uploadBox') }); await wait(1500);
-    mark('upload'); await p.setInputFiles('#fileInput', FIX); await wait(6000);
-    mark('error', { box: await box('#uploadBox') }); await wait(2500);
-  }
   mark('end'); await wait(500);
   await cdp.send('Page.stopScreencast');
   fs.writeFileSync(path.join(OUT, 'rec.json'), JSON.stringify({ frames, ev, log, dpr: 2, vw: 900, vh: 700 }, null, 1));
