@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 21 Dec 2026, HF deck polish, on `claude/hf-deck-polish`.
+Last touched: 23 Dec 2026, Alford's panel, labels and folds, on `claude/alford-panel-labels-folds`.
 
 ---
 
@@ -63,14 +63,6 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-- **Sample average gifts in every deck.** Found in HF, Alford still needs it,
-  and it is wrong for every client, not only a short one. Slide 25's panel
-  says "$500 Recovered, $250 Retained, $88 New" under the client's own
-  fiscal year; they are the template's figures. In `alford_deck_fill.js` take
-  the panel off (group 'Group 3', and the slide 25 chart can take its width)
-  until the compute has the averages - `averageGiftPanel` in
-  `hf_deck_fill.js` is the pattern. Remove it, not hide it, or "$500" stays in the
-  file. `hfdeck.js` checks nothing of it is left ("no average gift panel").
 - **Text on a short history.** Found in HF, Alford still needs it, in
   `alford_deck_fill.js`. '5 Year Donors' prints " Donors" with no number when
   there are none, which is every client with under five years, already
@@ -86,24 +78,21 @@ what is wrong, and how the fix was checked (the test that now covers it).
   spacing for a shorter history, so the line carries on past the client's
   last year - at four years as well as two. HF spreads the years so the line
   ends on the last one (`hf_deck_fill.js`, the timeline in `journeyOps`).
-- **Donor labels unreadable on revenue columns.** Found in HF, Alford still
-  needs it. The revenue-and-donors chart (HF slide 10, Alford slide 11,
-  `TotalRevenueandDonorChart`) puts each donor count just above its point,
-  and where the line runs inside a column the label is dark grey on the
-  column. Alford's columns are dark teal (006E63), so the same thing happens.
-  HF's fix is `contrastLineLabels` in `hf_deck_fill.js`, switched on by
-  `lineLabelContrast` on the chart: both axes are fixed, each label is placed
-  against the column behind it, and it turns white there (or moves below its
-  point if it would straddle the column's top). Checked by `hfdeck.js`
-  ("labels plainly on a column are white") and exercised by `hftheatre.js`,
-  whose donor line does cross a column. The function is the same for any
-  brand and could move into the deck engine; that is the shared layer's call.
-- **Colour tab folds.** Found in HF, for Duke to decide for Alford. HF's
-  colour tabs (slides 3 and 21) fold over the card's edge, and most folds
-  were drawn in the tab's own colour, so Duke had them made a shade darker
-  (`tools/build_hf_deck.js`, "polish"; checked by `hfdeck.js`, "every fold
-  darker than its tab"). Alford's template has fold shapes on slides 3, 23
-  and 31-34; nobody has looked at their colours.
+- **Transactions per Month says 2023, not FY23.** Alford only; HF's says FY23.
+  Slide 13's legend names its years as calendar years where the other charts
+  say FY, and a client whose year starts in July reads "2023" as January to
+  December. In `alford_deck_fill.js`, the 'TransactionsPerMonth' chart's
+  series names; HF's same chart in `hf_deck_fill.js` is the pattern. Seen on
+  `alfordfill.js`'s full deck, 23 Dec 2026, as were the next two.
+- **"ATTENTION" cannot be read on the findings slide.** Alford's template,
+  slide 34 (30 in a deck without the optional slides): white on pale yellow,
+  on findings 1 and 3. "BEHIND" and "ON TRACK" are fine. The build script
+  should set those two labels dark.
+- **"03" breaks over two lines in its circle.** Alford's template, slide 35:
+  "0" above "3" in the third takeaway's circle, while 01 and 02 fit. Seen in
+  LibreOffice; look in PowerPoint before fixing. All three
+  circles have the same settings, "03" is only the widest; if it breaks there
+  too, the build script should take the side margins off all three.
 
 ---
 
@@ -138,9 +127,9 @@ Those are the designer's sample figures. The compute has no such values, and
 the fill maps wrote only the panel's heading, with the client's own fiscal
 year, so every deck built carried the samples as if they were the client's.
 
-HF now takes the panel off (`averageGiftPanel` in `hf_deck_fill.js`) and
-widens the chart into its place. **Alford still sends the samples**: see "Found in
-one brand, needs the other". To bring the panel back, the shared-layer thread
+Both brands now take the panel off (`averageGiftPanel` in each fill map; HF
+since 21 Dec, Alford since 23 Dec) and widen the chart into its place; the
+templates keep it. To bring the panel back, the shared-layer thread
 adds the three averages to `alford_ppt_compute.js`; each brand's fill then
 writes them, with a test that derives them a second way. Recovered is blank
 where nobody recovered, and at two years nobody can.

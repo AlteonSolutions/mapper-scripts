@@ -20,8 +20,8 @@
     // reports nothing: it cost a round trip working out whether a missing
     // line in a summary meant a bug or a cached script. The serial counts
     // commits touching this file, so it moves on its own.
-    var MAPPER_BUILD   = '2026-12-23 13:01 UTC';
-    var MAPPER_VERSION = 'STANDALONE s489';
+    var MAPPER_BUILD   = '2026-12-23 16:15 UTC';
+    var MAPPER_VERSION = 'STANDALONE s494';
     var UPSTREAM_COMPUTE = true; // set true to emit 12-col Gift + full Constituent via analytics_compute
     // Kept from the last build so the Alford pilot can work from the same tables
     // that went into the upload, rather than computing them a second time.
@@ -4495,7 +4495,7 @@
             '#mapperFiles .mf-tick::after{content:"";position:absolute;left:19px;top:9px;width:11px;height:21px;',
             '  border:solid ' + c + ';border-width:0 3.5px 3.5px 0;transform:rotate(45deg);}',
             '#mapperFiles .mf-title{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:#1f2933;letter-spacing:-.01em;}',
-            '#mapperFiles .mf-sub{margin:5px 0 0;font-size:13.5px;color:#6b7280;}',
+            '#mapperFiles .mf-title + .mf-sub{margin:5px 0 0;font-size:13.5px;color:#6b7280;}',
             // The answer: one solid button, everything in it.
             '#mapperFiles .mf-btn-all{display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin-top:20px;',
             '  min-width:250px;background:' + c + ';color:#fff;border:0;border-radius:12px;padding:16px 44px;',
@@ -4524,8 +4524,9 @@
             '#mapperFiles button:focus-visible{outline:3px solid ' + tint(.45) + ';outline-offset:2px;}',
             // Files closed with the page are gone, so this stays on every brand's
             // panel, but as a small gray line and not a yellow box (Duke, December
-            // 2026). Named by its place after the list so that it outranks
-            // '.completion-card p', which had been making it half as big again.
+            // 2026). It and .mf-sub are named by what they follow so that they
+            // outrank the shell's '#mapper-container .completion-card p', which
+            // had been making both half as big again.
             '#mapperFiles .mf-list + .mf-keep{margin:14px auto 0;max-width:460px;font-size:12.5px;line-height:1.45;',
             '  color:#6b7280;}',
             '#mapperFiles .mf-videos{max-width:460px;margin:22px auto 0;padding-top:16px;border-top:1px solid #e5e7eb;text-align:left;}',

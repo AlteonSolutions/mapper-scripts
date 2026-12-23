@@ -192,6 +192,12 @@ async function run(port) {
         [a.textContent, /^https:\/\//.test(a.getAttribute('href')), a.target]));
     // Duke's rule for every brand, December 2026: the warning that the files go with the
     // page stays, as a small gray line under the list and never a yellow box.
+    // The rule the mapper's own shell puts on this card, which the test page's lacks.
+    await page.addStyleTag({ content: '#mapper-container .completion-card p{font-size:1.2em;color:#666;}' });
+    check('that rule reaches the panel', await page.$eval('#mapperFiles .mf-keep', e => e.matches('#mapper-container .completion-card p')), true);
+    check('"Built in" keeps its own size and gray', await page.$eval('#mapperFiles .mf-sub', e => {
+        const s = getComputedStyle(e); return [s.fontSize, s.color];
+    }), ['13.5px', 'rgb(107, 114, 128)']);
     check('the "only on this page" note is a small gray line', await page.$eval('#mapperFiles .mf-keep', e => {
         const s = getComputedStyle(e);
         return [/only on this page/.test(e.textContent), s.fontSize, s.color, s.backgroundColor];

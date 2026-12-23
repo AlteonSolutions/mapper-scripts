@@ -142,7 +142,7 @@ function renameOnly(slide, name, newName) {
 
 // Steps that hold on the designed deck and on the built template alike. See
 // the head of the file; each is defined with the rest of its kind below.
-const PATCH_STEPS = [estateFormats];
+const PATCH_STEPS = [estateFormats, foldColours];
 if (PATCH) {
     console.log('patch - only the steps that hold on a built template');
     PATCH_STEPS.forEach(step => step());
@@ -450,6 +450,118 @@ function estateFormats() {
             (m, a, b) => a + MONEY + b);
         deck.setXml(cp, xml.replace(estate[0], () => fixedSer));
         did(`slide ${pair[0]}: Estate General -> ${MONEY}`);
+    });
+}
+
+// The colour tabs - the icon tabs on slide 3, the FY and change tabs on
+// slide 23 - fold over the card's edge, and the fold is a trapezoid or a pair
+// of small right triangles behind the tab. A fold reads as one only when it
+// is darker than its tab (Duke, 21 Dec 2026, from HF's review). Five of
+// Alford's are drawn that way; four are not: "1,700" and "July - June" on
+// slide 3 take their group's fill, tab and fold alike, Corporations and
+// Foundations on slide 23 are the tab's own colour, and Individuals' is
+// lighter than its tab. Those become the tab's colour 35% darker, the step
+// HF's take. The triangles in the corner of slides 31-34 are not folds.
+// A PATCH step: it holds on the built template too.
+console.log('\nslide 3 and 23 - folds a shade darker than their tabs');
+foldColours();
+function foldColours() {
+    const THEME = {};
+    (deck.xml('ppt/theme/theme1.xml') || '').replace(/<a:(accent\d)><a:srgbClr val="([0-9A-F]{6})"/g,
+        (m, k, v) => { THEME[k] = v; return m; });
+    // srgb, a theme accent, or tx1 with the luminance mods the grey tabs use
+    const hexOf = fill => {
+        if (!fill) return null;
+        const s = /<a:srgbClr val="([0-9A-F]{6})"\/>/.exec(fill);
+        if (s) return s[1];
+        const t = /<a:schemeClr val="(accent\d)"\/>/.exec(fill);
+        if (t) return THEME[t[1]] || null;
+        const tx = /<a:schemeClr val="tx1"><a:lumMod val="(\d+)"\/><a:lumOff val="(\d+)"\/><\/a:schemeClr>/.exec(fill);
+        if (tx) {
+            const v = Math.round(255 * Number(tx[2]) / 100000);
+            return [v, v, v].map(c => c.toString(16).padStart(2, '0')).join('').toUpperCase();
+        }
+        return null;
+    };
+    // HSL lightness times k, hue and saturation kept - as build_hf_deck.js.
+    const darker = (hex, k) => {
+        const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+        const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+        let h = 0;
+        if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        if (h < 0) h += 6;
+        const L = l * k, C = (1 - Math.abs(2 * L - 1)) * sat, X = C * (1 - Math.abs(h % 2 - 1)), m = L - C / 2;
+        const [R, G, B] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X]
+            : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
+        return [R, G, B].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+    };
+    const lightness = hex => {
+        const v = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+        return (Math.max(...v) + Math.min(...v)) / 510;
+    };
+    // A shape's own fill, straight after its geometry; a group's, after its xfrm.
+    const fillOf = sh => (/^<p:grpSp\b/.test(sh.xml)
+        ? /^<p:grpSp>[\s\S]*?<p:grpSpPr>[\s\S]*?<\/a:xfrm>(<a:solidFill>[\s\S]*?<\/a:solidFill>)?/.exec(sh.xml)
+        : /<\/a:prstGeom>(<a:solidFill>[\s\S]*?<\/a:solidFill>|<a:grpFill\/>)/.exec(sh.xml) || [])[1];
+    const one = (slide, name) => {
+        const all = deck.findShapes(part(slide), name);
+        if (all.length !== 1) { fail(`slide ${slide}: expected one "${name}", found ${all.length}`); return null; }
+        return all[0];
+    };
+
+    // [slide, the shape whose fill is the tab's colour, its folds, the fold's
+    //  fill as designed]. For the two grouped tabs the colour is the group's.
+    const TABS = [
+        [3, 'Group 56', ['Trapezoid 57'], 'grpFill'],
+        [3, 'Group 11', ['Trapezoid 12'], 'grpFill'],
+        [23, 'CorporationsChange', ['Right Triangle 69', 'Right Triangle 70'], '30B887'],
+        [23, 'FoundationsChange', ['Right Triangle 73', 'Right Triangle 74'], 'F99E33'],
+        [23, 'IndividualsChange', ['Right Triangle 44', 'Right Triangle 45'], '30B887'],
+    ];
+    // and the ones the designer already folded darker, left alone - checked,
+    // so a redesign that changes them is noticed rather than missed
+    const ALREADY = [
+        [3, 'Round Same Side Corner Rectangle 45', 'Trapezoid 51'],     // 9 Years
+        [3, 'Round Same Side Corner Rectangle 102', 'Trapezoid 72'],    // Process
+        [3, 'Round Same Side Corner Rectangle 97', 'Trapezoid 67'],     // What's Not Included
+        [3, 'Round Same Side Corner Rectangle 107', 'Trapezoid 77'],    // Counting & Accounting
+        [23, 'FYBox', 'Right Triangle 76'], [23, 'FYBox', 'Right Triangle 77'],
+        [23, 'OrganizationsChange', 'Right Triangle 65'], [23, 'OrganizationsChange', 'Right Triangle 66'],
+        [23, 'FamilyFoundationChange', 'Right Triangle 48'], [23, 'FamilyFoundationChange', 'Right Triangle 51'],
+        [23, 'Round Same Side Corner Rectangle 52', 'Right Triangle 8'],  // Historical Overall Retention
+        [23, 'Round Same Side Corner Rectangle 52', 'Right Triangle 9'],
+    ];
+    ALREADY.forEach(([slide, tabName, foldName]) => {
+        const tab = one(slide, tabName), fold = one(slide, foldName);
+        if (!tab || !fold) return;
+        const t = hexOf(fillOf(tab)), f = hexOf(fillOf(fold));
+        if (!t || !f || !(lightness(f) < lightness(t))) {
+            fail(`slide ${slide}: ${foldName} (${f}) was expected darker than its tab ${tabName} (${t})`);
+        }
+    });
+    TABS.forEach(([slide, tabName, folds, was]) => {
+        const tab = one(slide, tabName);
+        if (!tab) return;
+        const tabHex = hexOf(fillOf(tab));
+        if (!tabHex) return fail(`slide ${slide}: ${tabName} has no solid fill`);
+        const to = darker(tabHex, 0.65);
+        let changed = 0;
+        folds.forEach(foldName => {
+            const fold = one(slide, foldName);
+            if (!fold) return;
+            if (!/prst="(trapezoid|rtTriangle)"/.test(fold.xml)) return fail(`slide ${slide}: ${foldName} is not a fold shape`);
+            const fill = fillOf(fold);
+            const now = fill === '<a:grpFill/>' ? 'grpFill' : hexOf(fill);
+            if (now === to) return;
+            if (now !== was) return fail(`slide ${slide}: ${foldName} is ${now}, expected ${was}`);
+            const xml = deck.xml(part(slide));
+            const body = fold.xml.replace(fill, '<a:solidFill><a:srgbClr val="' + to + '"/></a:solidFill>');
+            deck.setXml(part(slide), xml.slice(0, fold.start) + body + xml.slice(fold.end));
+            changed++;
+        });
+        did(changed ? `slide ${slide}: ${tabName} (${tabHex}) folds ${was} -> ${to}`
+                    : `slide ${slide}: ${tabName} folds already ${to}`);
     });
 }
 
