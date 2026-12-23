@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, Alford's short-history fixes, on `claude/alford-short-history`.
+Last touched: 23 Dec 2026, Alford's closing slides and average gift panel, on `claude/alford-findings-labels`.
 
 ---
 
@@ -63,16 +63,12 @@ goes to the shared-layer thread, which fixes it once for every brand.
 Each entry says: found in which brand, which brand still needs it, the file,
 what is wrong, and how the fix was checked (the test that now covers it).
 
-- **"ATTENTION" cannot be read on the findings slide.** Alford's template,
-  slide 34 (30 in a deck without the optional slides): white on pale yellow,
-  on findings 1 and 3. "BEHIND" and "ON TRACK" are fine. The build script
-  should set those two labels dark. Seen on `alfordfill.js`'s full deck,
-  23 Dec 2026, as was the next.
-- **"03" breaks over two lines in its circle.** Alford's template, slide 35:
-  "0" above "3" in the third takeaway's circle, while 01 and 02 fit. Seen in
-  LibreOffice; look in PowerPoint before fixing. All three
-  circles have the same settings, "03" is only the widest; if it breaks there
-  too, the build script should take the side margins off all three.
+- **The other findings pills, for Duke.** Alford's slide 35. ATTENTION now
+  reads dark grey on its yellow (23 Dec). BEHIND (white on coral, F47A51)
+  and ON TRACK (white on green, 2FB886) look readable but sit near 2.5:1,
+  under the 4.5:1 usual for small text. Darkening their fills or their text
+  is a design call; nothing is changed until Duke says. HF's findings slide
+  has not been looked at.
 
 ---
 
@@ -94,14 +90,14 @@ brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
 
 ---
 
-## Average gift panel: the figures exist, the decks do not show them yet
+## Average gift panel: Alford shows it, HF does not yet
 
 On Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
 the template's panel reads "$500 Recovered, $250 Retained, $88 New", the
-designer's samples. Both brands take it off today (`averageGiftPanel` in each
-fill map: Alford's 'Group 3', HF's 'Google Shape;1919;p24') and widen the
-AnalysisofDonors chart into its place. Duke wants it back (23 Dec 2026, for
-every brand), with these rules:
+designer's samples. HF takes it off today (`averageGiftPanel` in
+`hf_deck_fill.js`, 'Google Shape;1919;p24') and widens the AnalysisofDonors
+chart into its place; Alford's writes the client's figures into it since 23
+Dec. Duke wants it back for every brand (23 Dec 2026), with these rules:
 
 - **Per donor, not per gift:** the slide is about donors.
 - **Recovered is a donor who missed one year or more** and gave again: the
@@ -127,9 +123,6 @@ $2,874 Recovered. What is left is each brand's, in its own files:
    their boxes, nothing overlaps, the chart is back to its width.
 5. Run the whole suite and `suite.js --check`; delete your brand's bullet
    below when done, and this entry when both are gone.
-
-**Alford** (`alford_deck_fill.js`, checked in `alfordfill.js`): the steps
-above.
 
 **HF** (`hf_deck_fill.js`, checked in `hfdeck.js`): the steps above, and
 
