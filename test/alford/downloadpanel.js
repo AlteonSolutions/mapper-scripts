@@ -286,6 +286,12 @@ async function run() {
     check('named for the client', names[0], 'Panel Test Analytics.pptx');
     check('nothing downloaded on its own', await page.evaluate(() => window.__dl), 0);
     // Hey Fundraiser!'s walkthrough videos are HF's alone
+    // Duke's rule for every brand, December 2026: the warning that the files go with the
+    // page stays, as a small gray line under the list and never a yellow box.
+    check('the "only on this page" note is a small gray line', await page.$eval('#mapperFiles .mf-keep', e => {
+        const s = getComputedStyle(e);
+        return [/only on this page/.test(e.textContent), s.fontSize, s.color, s.backgroundColor];
+    }), [true, '12.5px', 'rgb(107, 114, 128)', 'rgba(0, 0, 0, 0)']);
     check('no walkthrough videos on Alford\'s panel', await page.$$eval('#mapperFiles .mf-videos', e => e.length), 0);
     // A pilot run no longer posts to the analytics flow: it has already built
     // a deck, and that flow's job is to build one. What it still does is
