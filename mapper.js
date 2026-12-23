@@ -4522,9 +4522,12 @@
             '#mapperFiles .mf-btn:hover{text-decoration-thickness:2px;}',
             '#mapperFiles .mf-btn[disabled],#mapperFiles .mf-btn-all[disabled]{opacity:.6;cursor:default;}',
             '#mapperFiles button:focus-visible{outline:3px solid ' + tint(.45) + ';outline-offset:2px;}',
-            // The one thing they must not miss.
-            '#mapperFiles .mf-keep{margin:18px auto 0;max-width:460px;font-size:12.5px;line-height:1.45;',
-            '  color:#92400e;background:#fffbeb;border-radius:8px;padding:10px 14px;}',
+            // Files closed with the page are gone, so this stays on every brand's
+            // panel, but as a small gray line and not a yellow box (Duke, December
+            // 2026). Named by its place after the list so that it outranks
+            // '.completion-card p', which had been making it half as big again.
+            '#mapperFiles .mf-list + .mf-keep{margin:14px auto 0;max-width:460px;font-size:12.5px;line-height:1.45;',
+            '  color:#6b7280;}',
             '#mapperFiles .mf-videos{max-width:460px;margin:22px auto 0;padding-top:16px;border-top:1px solid #e5e7eb;text-align:left;}',
             '#mapperFiles .mf-videos .mf-head{font-size:14px;font-weight:700;color:#1f2933;margin-bottom:6px;}',
             '#mapperFiles .mf-video{padding:5px 0;font-size:14px;}',

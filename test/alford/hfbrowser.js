@@ -190,6 +190,12 @@ async function run(port) {
     // Mary's two videos sit under the files, each a link out in a new tab
     const videos = await page.$$eval('#mapperFiles .mf-video a', e => e.map(a =>
         [a.textContent, /^https:\/\//.test(a.getAttribute('href')), a.target]));
+    // Duke's rule for every brand, December 2026: the warning that the files go with the
+    // page stays, as a small gray line under the list and never a yellow box.
+    check('the "only on this page" note is a small gray line', await page.$eval('#mapperFiles .mf-keep', e => {
+        const s = getComputedStyle(e);
+        return [/only on this page/.test(e.textContent), s.fontSize, s.color, s.backgroundColor];
+    }), [true, '12.5px', 'rgb(107, 114, 128)', 'rgba(0, 0, 0, 0)']);
     check('the two walkthrough videos are linked', videos,
         [['How to read your analytics', true, '_blank'], ['How to read your money map', true, '_blank']]);
     await page.locator('#mapperFiles').screenshot({ path: path.join(OUT, 'panel.png') });
