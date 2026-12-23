@@ -2140,17 +2140,21 @@
                     return;
                 }
                 if (!isEmailDomainAllowed(email)) { showAllDoneError(emailGateMessage()); return; }
-                // Retention compares one year's donors with the year before's,
-                // so a cloud deck needs two fiscal years that have ended.
+                // A cloud deck needs enough fiscal years that have ended: see
+                // CLOUD_MIN_FULL_FY.
                 if (CLOUD_DECK) {
                     var full = fullFiscalYears(uploadGiftSpan, fyMonth, new Date());
-                    if (full.count < 2) {
-                        showAllDoneError(full.count === 1
-                            ? 'This file has one full fiscal year of gifts, ' + fyLabel(full.last)
-                              + '. The analytics need at least two, ' + fyLabel(full.last - 1) + ' and '
-                              + fyLabel(full.last) + ', to measure donor retention. Please upload a file with more history.'
-                            : 'This file has no gifts from a fiscal year that has ended. The analytics need at least '
-                              + 'two full fiscal years to measure donor retention. Please upload a file with more history.');
+                    if (full.count < CLOUD_MIN_FULL_FY) {
+                        var words = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+                        var need = words[CLOUD_MIN_FULL_FY] || String(CLOUD_MIN_FULL_FY);
+                        var found = full.count === 0
+                            ? 'This file has no gifts from a fiscal year that has ended.'
+                            : 'This file has ' + (words[full.count] || full.count) + ' full fiscal year'
+                              + (full.count === 1 ? '' : 's') + ' of gifts, '
+                              + (full.count === 1 ? fyLabel(full.last) : fyLabel(full.first) + ' to ' + fyLabel(full.last)) + '.';
+                        showAllDoneError(found + ' The analytics need at least ' + need + ' full fiscal years'
+                            + (full.count === 0 ? '' : ', ' + fyLabel(full.last - CLOUD_MIN_FULL_FY + 1) + ' to ' + fyLabel(full.last))
+                            + '. Please upload a file with more history.');
                         return;
                     }
                 }
@@ -2598,6 +2602,12 @@
     // needs is entered after the upload.
     var uploadGiftSpan = null;
 
+    // The fewest full fiscal years a cloud deck is built from. Retention needs
+    // two; the decks hold to "start at the client's first year" down to three,
+    // and at two still draw an empty third year in their three-year
+    // comparisons (OPEN_ITEMS.md). Lower it once both decks build clean at two.
+    var CLOUD_MIN_FULL_FY = 3;
+
     // How many full fiscal years a file's gifts cover, from its first gift to
     // the last fiscal year that has ended, which is where a cloud run's
     // figures stop. A date's fiscal year never runs backwards, so the
@@ -2655,9 +2665,10 @@
             if (validConstType === 0) errors.push('Constituent Data — Constituent Type column appears to be entirely blank');
         }
         // 6-year minimum data range check (all non-SW brands). A cloud run
-        // does not ask for six: its charts start at the client's first year,
-        // and what it does need - two full fiscal years, for retention - can
-        // only be counted once the fiscal year start month is in, at submit.
+        // does not ask for six: its charts start at the client's first year.
+        // Its own minimum, CLOUD_MIN_FULL_FY, counts full fiscal years, which
+        // needs the fiscal year start month - entered after the upload - so
+        // it is checked at submit.
         if (!isSW && giftJson.length > 0) {
             var minTs = Infinity, maxTs = -Infinity;
             for (var k = 0; k < giftJson.length; k++) {
