@@ -182,9 +182,16 @@
 </div>
 <!-- the files you get -->
 <div class="card plumbg" id="c_out">
-  <div class="center kick" style="top:200px;">That's it</div>
-  <div class="center bigw" style="top:250px; font-size:72px;">One file in. Four files back.</div>
-  <div class="abs" id="o_files" style="left:160px; top:470px; width:1600px; display:flex; justify-content:space-between;"></div>
+  <div class="center kick" style="top:90px;">That's it</div>
+  <div class="center bigw" style="top:136px; font-size:72px;">One file in. Four files back.</div>
+  <svg class="abs" id="o_lines" width="1920" height="1080" style="left:0; top:0;" fill="none" stroke="#BBA16F" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round"><path/><path/><path/><path/></svg>
+  <div class="abs" id="o_in" style="z-index:2; left:850px; top:430px; width:220px; height:280px;">
+    <svg width="220" height="280"><path d="M18 10 H150 L210 70 V262 a8 8 0 0 1 -8 8 H18 a8 8 0 0 1 -8 -8 V18 a8 8 0 0 1 8 -8 Z" fill="#fff"/><path d="M150 10 V62 a8 8 0 0 0 8 8 H210" fill="#E8DDE3"/>
+      <rect x="30" y="120" width="160" height="12" rx="3" fill="#E8DDE3"/><rect x="30" y="146" width="160" height="12" rx="3" fill="#E8DDE3"/><rect x="30" y="172" width="120" height="12" rx="3" fill="#E8DDE3"/>
+      <rect x="30" y="206" width="104" height="44" rx="6" fill="#56153C"/><text x="82" y="237" text-anchor="middle" font-family="Montserrat" font-weight="700" font-size="24" fill="#fff">XLSX</text></svg>
+    <div style="position:absolute; left:-140px; top:290px; width:500px; text-align:center; font-weight:600; font-size:38px; color:#FFC4EA; white-space:nowrap;">Your Data File</div>
+  </div>
+  <div class="abs" id="o_files" style="left:160px; top:640px; width:1600px; display:flex; justify-content:space-between;"></div>
 </div>
 <!-- end -->
 <div class="card plumbg" id="c_end">
@@ -296,7 +303,7 @@ recb({ step: 2, a: A('sector').t - 0.8, b: M('form') + 0.5, hold: 0.2, head: 'Ch
   recb({ step: 2, a: M('fields_done') + 0.4, b: M('logo_done') + 0.5, hold: 0.1, head: 'Add<br>your logo',
     picks: [{ rt: M('logo'), names: ['Annual report.pdf', 'Synthetic Theatre Logo.png', 'Spring Gala photos'] }],
     cues: [[M('fields_done') + 0.8, 'd7', '<p>Click <b>Client Logo File Upload</b>, choose your logo, and click <b>Open</b>.</p><p class="tip">It goes on the <b>cover of your deck</b>.</p>']],
-    marks: [[M('logo_aim'), M('logo') + 0.1, at('main', 'logo_aim').box, 'Click here', 'above']] }); }
+    marks: [[M('logo_aim'), M('logo') - 0.3, at('main', 'logo_aim').box, 'Click here', 'above']] }); }
 
 // still 3: the data goes in right after the logo. The first file has a column missing, so the
 // viewer sees the message, then the same file going in again, fixed.
@@ -304,7 +311,7 @@ recb({ step: 2, a: A('sector').t - 0.8, b: M('form') + 0.5, hold: 0.2, head: 'Ch
   recb({ step: 2, a: M('logo_done') + 0.5, b: M('error') - 0.05, hold: 0.1, head: 'Upload<br>your data',
     picks: [{ rt: M('upload'), names: FILES }], pause: [[M('upload_aim') + 0.9, 1.5]],   // so Open is clicked as Jo says it
     cues: [[M('logo_done') + 0.6, 'u1', '<p>Click the <b>Client Data File Upload</b> box, choose your filled-in template, and click <b>Open</b>.</p>']],
-    marks: [[M('upload_aim'), M('upload') + 0.1, at('main', 'upload_aim').box, 'Click here', 'above']] });
+    marks: [[M('upload_aim'), M('upload') - 0.3, at('main', 'upload_aim').box, 'Click here', 'above']] });
   recb({ step: 2, a: M('error') - 0.05, b: M('reupload_aim'), hold: 0.1, head: 'If something\'s<br>not right',
     cues: [[M('error') + 0.1, 'u3', '<p>The tool tells you exactly <b>what to fix</b>.</p><p class="tip">Here, the <b>Gift Date</b> column is missing.</p>']],
     marks: [[M('error') + 0.1, Infinity, at('main', 'error').box]] });
@@ -312,7 +319,7 @@ recb({ step: 2, a: A('sector').t - 0.8, b: M('form') + 0.5, hold: 0.2, head: 'Ch
     picks: [{ rt: M('reupload'), names: FILES }],
     cues: [[M('reupload_aim') + 0.1, 'u3b', '<p>Fix it in your file, then <b>upload it again</b>.</p><p class="tip">You don\'t need to start over.</p>'],
            [M('read_done') + 0.5, 'u2', '<p>The tool reads your file, then shows how many <b>appeals</b>, <b>constituent types</b> and <b>gift types</b> it found.</p>']],
-    marks: [[M('reupload_aim'), M('reupload') + 0.1, at('main', 'reupload_aim').box]] }); }
+    marks: [[M('reupload_aim'), M('reupload') - 0.3, at('main', 'reupload_aim').box]] }); }
 
 // 4. mapping: every kind there is
 sec(3, 's5');
@@ -366,7 +373,7 @@ sec(4, 's6');
             [da - 0.4, d + 0.4, F.all, 'Download all', 'right']],
     dl: [[M('zip'), 'Synthetic Theatre Co Files.zip']] }); }
 
-card('c_out', 'o1', 5);
+card('c_out', 'o1', 6);
 card('c_end', 'z1', 7);
 
 // ---------- lay the beats end to end, around the narration ----------
@@ -503,7 +510,13 @@ function render(t) {
       const q = eo(prog(u, b.cs[0] + OFF.m0[4], b.cs[0] + OFF.m0[4] + 0.5)); show($('q_n'), q, 0, 16 * (1 - q)); }
     if (b.id === 'c_spot') { [...$('p_list').children].forEach((r, i) => { const s0 = i ? b.cs[0] + OFF.p2[i - 1] : 0.4, q = eo(prog(u, s0, s0 + 0.5)); show(r, q, -30 * (1 - q), 0); });
       const q = eo(prog(u, b.cs[0] + OFF.p2[4], b.cs[0] + OFF.p2[4] + 0.5)); show($('p_n'), q, 0, 16 * (1 - q)); }
-    if (b.id === 'c_out') [...$('o_files').children].forEach((f, i) => { const q = prog(u, 0.5 + i * 0.35, 1.1 + i * 0.35); show(f, clamp(q * 3), 0, 40 * (1 - eo(q)), q ? 0.7 + 0.3 * backOut(q) : 0.7); });
+    if (b.id === 'c_out') {   // your file lands, then lifts and shrinks as the four burst out of it (the hype reel's ending)
+      const fp = prog(u, 0.3, 0.85), up = eio(prog(u, 1.7, 2.4)), fy = 570 - 200 * up;
+      show($('o_in'), clamp(fp * 3), 0, -200 * up, (fp ? backOut(fp) : 0) * (1 - 0.4 * up));
+      [...$('o_files').children].forEach((f, i) => { const cx = 330 + i * 420, q = prog(u, 1.75 + i * 0.1, 2.45 + i * 0.1), e = q ? backOut(q, 1.3) : 0;
+        show(f, clamp(q * 4), (960 - cx) * (1 - e), (fy - 760) * (1 - e), 0.3 + 0.7 * eo(q));
+        const L = eio(prog(u, 2.5 + i * 0.1, 3.0 + i * 0.1)), sy = 514, ey = 616;
+        $('o_lines').children[i].setAttribute('d', L > 0.01 ? 'M960 ' + sy + ' L' + (960 + (cx - 960) * L) + ' ' + (sy + (ey - sy) * L) : ''); }); }
     if (b.id === 'c_end') { const p = prog(u, 0.2, 0.9); show($('e_logo'), clamp(p * 2), 0, 0, 0.6 + 0.4 * backOut(p));
       const a = eo(prog(u, 0.6, 1.1)), bb = eo(prog(u, 0.85, 1.35)), cc = eo(prog(u, 1.1, 1.6));
       show($('e_t'), a, 0, 30 * (1 - a)); show($('e_s'), bb, 0, 30 * (1 - bb)); show($('e_u'), cc, 0, 20 * (1 - cc)); }
