@@ -56,9 +56,11 @@ function shortUpload(first) {
 
 // How each brand builds a deck for a client starting in a given year, and the
 // first years it is built at.
-const FIRSTS = { alford: [2022], hf: [2022, 2024] };
+const FIRSTS = { alford: [2022, 2024], hf: [2022, 2024] };
 const BUILDS = {
-    alford: dir => ({ args: [path.join(__dirname, 'alfordfill.js'), '--out', dir], deck: 'Alford four years.pptx' }),
+    // alfordfill.js cuts the client itself, to these first years
+    alford: (dir, first) => ({ args: [path.join(__dirname, 'alfordfill.js'), '--out', dir],
+                               deck: { 2022: 'Alford four years.pptx', 2024: 'Alford two years.pptx' }[first] }),
     hf: (dir, first) => ({
         // No --expenses, as a real HF upload is run by hand: hfdeck.js then
         // builds its full deck without expenses too. It used to crash there
