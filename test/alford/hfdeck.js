@@ -375,6 +375,17 @@ check('Retention Rate', text(D, 'Retention Rate', 'Takeaways Title'),
     }).filter(x => x > 0);
     check('Median Donor Lifetime Value', text(D, 'BTT_MedianLifetimeValue'), money(median(v)));
 })();
+(function () {
+    // Five years running takes five years of data: a client with fewer has
+    // the row taken off, and one with the years and no such donors reads 0.
+    const five5 = [0, 1, 2, 3, 4].map(k => new Set(donorsIn(LY - k).map(([id]) => id)));
+    const every = [...five5[0]].filter(id => five5.every(s => s.has(id))).length;
+    const has = LY - Math.min(...byDonorYear.keys()) >= 4;
+    const p = partWith(D, 'Takeaways Title');
+    check('donors of 5+ consecutive years', D.shapeText(p, '5 Year Donors'),
+        has ? every.toLocaleString('en-US') + ' Donors' : null);
+    check('the row\'s label goes with it', /5\+ consecutive yrs/.test(D.xml(p)), has);
+})();
 check('Gave $249 or less', text(D, 'Small Gift Percentage'),
     pct0(ly.filter(([, v]) => v < 250).length / ly.length));
 if (EXPENSES) {
@@ -391,6 +402,9 @@ check('years analysed', text(D, 'Fiscal Years Title'), (LY - firstYear + 1) + ' 
 
 // A client with less than five years starts at its own first year: no blank
 // years at the front of a chart or the table (Mary, December 2026).
+// So do the charts that set the last three years side by side: a year before
+// the client's first is not drawn, and not named in the legend either.
+const three = [LY - 2, LY - 1, LY].filter(y => y >= years[0]);
 const five = [0, 1, 2, 3, 4].map(i => LY - 4 + i).filter(y => y >= years[0]);
 console.log('\nslides 7-9 - revenue by constituency, %s-%s', fy2(five[0]), fy2(LY));
 const ORDER = Fill.constituencyOrder;
@@ -522,7 +536,8 @@ console.log('\nslide 10 - revenue and donors by fiscal year');
 
 console.log('\nslide 11 - transactions per month');
 const tx = chartSeries(D, 'TransactionsPerMonth');
-[LY - 2, LY - 1, LY].forEach(y => {
+check('the years charted', Object.keys(tx), three.map(fy2));
+three.forEach(y => {
     const s = tx[fy2(y)];
     const want = [];
     for (let m = 0; m < 12; m++) {
@@ -535,7 +550,12 @@ const tx = chartSeries(D, 'TransactionsPerMonth');
 console.log('\nslides 12-14 - gift level legends');
 D.slideParts().filter(p => D.findShapes(p, 'Distribution by Gift Level').length).forEach((p, i) => {
     check('legend ' + (i + 1), [3, 2, 1].map(k => D.shapeText(p, 'Year' + k)),
-        [fy2(LY), fy2(LY - 1), fy2(LY - 2)]);
+        [LY, LY - 1, LY - 2].map(y => three.includes(y) ? fy2(y) : null));
+    // A swatch per year, evenly spaced from the top. In the chart each year is
+    // a pair of series, and what is left keeps its own colour: swatch and
+    // bars are read separately and have to agree.
+    const legend = D.findShapes(p, 'Legend')[0].xml;
+    check('legend ' + (i + 1) + ': a swatch for each year', (legend.match(/<p:sp>/g) || []).length, 2 * three.length);
     // Every bar has its label: each year's bars sit on rows that its label
     // series has a label field for. The design wires the fields to fixed rows.
     const sers = D.xml(D.chartPartFor(p, 'Distribution by Gift Level')).match(/<c:ser>[\s\S]*?<\/c:ser>/g);
@@ -549,6 +569,17 @@ D.slideParts().filter(p => D.findShapes(p, 'Distribution by Gift Level').length)
         bars.filter(r => fields.indexOf(r) < 0).forEach(r => unlabelled.push(k / 2 + ':' + r));
     }
     check('legend ' + (i + 1) + ': every bar carries its label', unlabelled, []);
+    const nameOf = s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1];
+    check('legend ' + (i + 1) + ': the chart holds those years', sers.map(nameOf),
+        [].concat(...three.map(y => [String(y), y + ' Label'])));
+    const fill = x => {                      // a theme colour read as the colour it stands for
+        const c = (/<a:solidFill><a:\w+ val="(\w+)"/.exec(x) || [])[1];
+        const t = new RegExp('<a:' + c + '><a:srgbClr val="([0-9A-F]{6})"').exec(D.xml('ppt/theme/theme1.xml') || '');
+        return t ? t[1] : c;
+    };
+    check('legend ' + (i + 1) + ': each swatch in its bars\' colour',
+        (legend.match(/<p:grpSp>(?:(?!<p:grpSp>)[\s\S])*?<\/p:grpSp>/g) || []).reverse().map(g => fill((/<p:spPr>[\s\S]*?<\/p:spPr>/.exec(g) || [''])[0])),
+        sers.filter((_, k) => k % 2 === 0).map(s => fill((/<c:spPr>[\s\S]*?<\/c:spPr>/.exec(s) || [''])[0])));
 });
 
 // the journey runs over up to six years, fewer for a client with less
@@ -558,18 +589,36 @@ const base = donorsIn(JOURNEY_BASE);
 check('cohort', text(D, '!!BigNum', '!!StatVal1'), base.length.toLocaleString('en-US'));
 check('cohort giving', text(D, '!!StatVal1'), money(base.reduce((a, [, v]) => a + v, 0)));
 check('median gift', text(D, '!!StatVal2'), money(median(base.map(([, v]) => v))));
+check('the years ahead, in words', (/Over the next [^,]*,/.exec(text(D, '!!Commentary', '!!StatVal1')) || [])[0],
+    'Over the next ' + { 1: 'year', 2: 'two years', 3: 'three years', 4: 'four years', 5: 'five years' }[LY - JOURNEY_BASE] + ',');
+
+console.log('\nslide 21 - change in retention by type');
+[['Individual', 'Individuals'], ['Family Foundation', 'FamilyFoundation'], ['Foundation', 'Foundations'],
+ ['Corporation', 'Corporations'], ['Organization', 'Organizations']].forEach(([type, name]) => {
+    const rate = y => {
+        const was = donorsIn(y - 1).filter(([id]) => typeOf.get(id) === type), now = new Set(donorsIn(y).map(([id]) => id));
+        return was.length ? was.filter(([id]) => now.has(id)).length / was.length : null;
+    };
+    const a = rate(LY - 1), b = rate(LY);
+    if (b === null) return;                     // no dial for a type with nobody to retain
+    const s = a === null ? null : Math.round((b - a) * 100);
+    // blank where there was no rate the year before, never a sign on its own
+    check(type, text(D, name + 'Change'), s === null ? '' : (s < 0 ? '' : '+') + s + '%');
+});
 
 console.log('\nslide 22 - retention by gift level, newest year first');
+// a rate needs the year before too, so the client's first year has none
+const rated = [LY, LY - 1, LY - 2].filter(y => y > years[0]);
 const rbl = chartSeries(D, 'RetentionByAmount');
 // read in document order: an object's keys put "2023"-style names in
 // numeric order whatever order the chart holds them in
 check('series order', (D.xml(D.chartPartFor(partWith(D, 'RetentionByAmount'), 'RetentionByAmount'))
     .match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(s => (/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1]),
-    [fy2(LY), fy2(LY - 1), fy2(LY - 2)]);
+    rated.map(fy2));
 (function () {
     const band = (v, lo, hi) => v >= lo && (hi === null || v <= hi);
     const B = [[500, 999.99], [1000, 4999.99], [5000, 9999.99], [10000, 24999.99], [25000, 99999.99], [100000, null]];
-    [LY, LY - 1, LY - 2].forEach(y => {
+    rated.forEach(y => {
         const p = new Map(donorsIn(y - 1)), c = new Map(donorsIn(y));
         const want = B.map(([lo, hi]) => {
             const inBand = [...p].filter(([, v]) => band(v, lo, hi));
@@ -585,6 +634,27 @@ check('series order', (D.xml(D.chartPartFor(partWith(D, 'RetentionByAmount'), 'R
     });
 })();
 
+console.log('\nslide 23 - new, retained and recovered');
+(function () {
+    const p = partWith(D, 'AnalysisofDonors');
+    const got = Object.fromEntries((D.xml(D.chartPartFor(p, 'AnalysisofDonors')).match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(s => {
+        const val = (/<c:val>[\s\S]*?<\/c:val>/.exec(s) || [''])[0];
+        const last = (val.match(/<c:v>[^<]*<\/c:v>/g) || []).map(t => Number(t.slice(5, -6))).pop();
+        return [(/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/.exec(s) || [])[1], last];
+    }));
+    const now = ly.map(([id]) => id), was = new Set(prev.map(([id]) => id));
+    const before = new Set();
+    for (let y = firstYear; y < LY - 1; y++) donorsIn(y).forEach(([id]) => before.add(id));
+    const want = {
+        New: now.filter(id => !was.has(id) && !before.has(id)).length,
+        Retained: now.filter(id => was.has(id)).length,
+        Recovered: now.filter(id => !was.has(id) && before.has(id)).length,
+        'Total Donors': now.length };
+    // give, lapse, come back: three years at the least
+    if (years[0] > LY - 2) delete want.Recovered;
+    check(fy2(LY) + ' by kind', got, want);
+})();
+
 console.log('\nslide 24 - board giving');
 (function () {
     const lyBoard = ly.filter(([id]) => boardOf.get(id));
@@ -597,10 +667,10 @@ console.log('\nslide 24 - board giving');
         money(median(lyBoard.map(([, v]) => v))) + ' Median Board Gift']);
     const ch = chartSeries(D, 'chtBoardTotal');
     const s = ch && Object.values(ch)[0];
-    check('three years of board giving', s ? Object.values(s.pts) : null,
-        [LY - 2, LY - 1, LY].map(y => round2(donorsIn(y).filter(([id]) => boardOf.get(id))
+    check('up to three years of board giving', s ? Object.values(s.pts) : null,
+        three.map(y => round2(donorsIn(y).filter(([id]) => boardOf.get(id))
             .reduce((a, [, v]) => a + v, 0))));
-    check('the years under them', s ? Object.values(s.cats) : null, [LY - 2, LY - 1, LY].map(fy2));
+    check('the years under them', s ? Object.values(s.cats) : null, three.map(fy2));
 })();
 
 console.log('\nslides 25-27 - event spotlights');
@@ -673,7 +743,11 @@ check('median lifetime value still shown', !!partWith(E, 'BTT_MedianLifetimeValu
     // upload given no --expenses has no cost-to-raise group to measure.
     const T = new Deck(new Uint8Array(fs.readFileSync(path.join(ROOT, PROFILE.deck))));
     const tp = partWith(T, 'BTT_CostToRaiseDollar_Metric');
-    const slot = T.shapeBox(tp, 'BTT_CostToRaiseDollar_Metric').y;
+    // One place higher again for a client without five years, whose row of
+    // five-year donors has gone from above it.
+    const above = partWith(D, 'Takeaways Title');
+    const slot = D.shapeText(above, '5 Year Donors') !== null
+        ? T.shapeBox(tp, 'BTT_CostToRaiseDollar_Metric').y : T.shapeBox(tp, 'Google Shape;174;p4').y;
     const glyphOffset = T.shapeBox(tp, 'BTT_MedianLifetimeValue_Icon').y - T.shapeBox(tp, 'BTT_MedianLifetimeValue_Metric').y;
     function stepsUp(d, which) {
         const p = partWith(d, 'BTT_MedianLifetimeValue_Metric');
