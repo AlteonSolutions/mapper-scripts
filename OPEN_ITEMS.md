@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 24 Dec 2026, the run monitor deployed and switched on, on `claude/nice-mendel-iws90c`.
+Last touched: 24 Dec 2026, run monitor retention and an all-time dashboard, on `claude/nice-mendel-iws90c`.
 
 ---
 
@@ -92,9 +92,9 @@ A private portal of cloud runs, live and over time (`monitor/`,
 `run_monitor.js`), at the address in `RUN_MONITOR_URL` in `mapper.js`, behind
 Microsoft sign-in for Duke only. Duke ran `monitor/infra/deploy.sh` into
 `rg-donormaps`, beside donormaps, and a pilot run of each brand reported end
-to end. Still open: nothing purges old runs yet (see the review in
-`BENCHMARKING.md`), and the sign-in app's client secret expires in two years
-(re-run step 5 of `deploy.sh` to renew it).
+to end. After 90 days a run is stripped of the client's details and kept, so
+the dashboard can count all time. Still open: the sign-in app's client secret
+expires in two years (re-run step 5 of `deploy.sh` to renew it).
 
 ---
 

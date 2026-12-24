@@ -32,6 +32,10 @@ Duke ──── Entra sign-in ────────────────
 - **Scope:** cloud runs only. A brand on Power Automate sends nothing and loads
   nothing (`test/alford/pilotgating.js`). The contract reserves `source: "pa"`
   for the flow to report later.
+- **Retention (24 Dec 2026):** after 90 days a run is stripped of the client's
+  name, email, archive folder, timeline and report; the row stays, so the
+  dashboard's "All time" range counts every run there has been
+  (`monitor/EVENTS.md`, *Retention*).
 
 Automatic reporting changes one thing deliberately: before, an account of a
 failed run left the client's browser only when they pressed Send
@@ -71,8 +75,16 @@ or somewhere else.
 4. Make a test run of each brand with the flag and watch each appear live in
    the portal, then finish.
 
-To ship a server change, run step 2 of the script again
-(`az containerapp up ... --source monitor/server`).
+To ship a server change, from the repo's root:
+
+```bash
+az containerapp up -n mapper-runs -g rg-donormaps --source monitor/server
+```
+
+Then check the settings survived:
+`az containerapp show -n mapper-runs -g rg-donormaps --query "properties.template.containers[0].env[].name" -o tsv`
+lists `STORE`, `TABLE_ENDPOINT`, `ALLOWED_ORIGINS`, `ALLOWED_USERS`,
+`TRUST_PROXY` and `STALE_MINUTES`. If any is missing, run step 3 again.
 
 ## Running it locally
 

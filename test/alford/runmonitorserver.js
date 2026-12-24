@@ -16,10 +16,12 @@
  *   - a real ending wins over "abandoned", and a run that goes quiet is
  *     marked abandoned by the timeout;
  *   - the portal and its API answer only a signed-in, allowed user;
- *   - the dashboard's figures, from runs made here by hand.
+ *   - the dashboard's figures, from runs made here by hand;
+ *   - past the retention period, a run stripped of whose it was and its
+ *     events deleted, with the all-time counts unchanged.
  *
  * Runs on the in-memory store, so it needs nothing but the repo. The Table
- * Storage store is the same five calls; monitor/README.md says how to try it
+ * Storage store is the same six calls; monitor/README.md says how to try it
  * against Azurite.
  */
 'use strict';
@@ -176,7 +178,38 @@ const started = (id) => ev(id, 0, 'started', { client: { name: 'Test Arts', emai
         check('map time against the estimate', d.maps.map(m => [m.seconds, m.estimate]), [[61.2, 59.4]]);
         check('a column for every day in the range', d.perDay.length, 8);
         check('today has the three runs, by brand', d.perDay[d.perDay.length - 1].byBrand, { hf: 3 });
+
+        // Duke, 24 Dec 2026: past the retention period a run loses whose it
+        // was and keeps what the dashboard counts, so it can show all time.
+        console.log('\nafter the retention period');
+        const before = await getJson(port, '/api/dashboard?days=all&tz=UTC');
+        clock += 91 * 864e5;
+        const fresh = idAt(clock);
+        await post(port, started(fresh));
+        const after = await getJson(port, '/api/dashboard?days=all&tz=UTC');
+        run = (await store.getRun(id)).run;
+        check('a run 91 days old loses the client\'s name, email and archive folder',
+            [run.clientName, run.clientEmail, run.archiveFolder, run.page, run.userAgent, typeof run.strippedAt], ['', '', '', '', '', 'number']);
+        check('...and keeps how it went', [run.status, run.brand, run.durationMs, run.mapsSeconds], ['ok_with_warnings', 'hf', 7000, 61.2]);
+        check('its events, and so its report, are deleted', [store._dump().events[id], (await getJson(port, '/api/runs/' + id)).events], [undefined, []]);
+        check('nothing that names the client is left anywhere in the store',
+            /Test Arts|mary@example\.org/.test(JSON.stringify(store._dump().runs.filter(r => r.submissionId !== fresh)) + JSON.stringify(store._dump().events[id] || '')), false);
+        check('a run inside the period is untouched', (await store.getRun(fresh)).run.clientName, 'Test Arts');
+        check('all-time counts are the same as before, plus the new run',
+            [after.totals.runs, after.totals.ok, after.totals.okWithWarnings, after.totals.failed, after.totals.abandoned, after.durations.medianMs],
+            [before.totals.runs + 1, before.totals.ok, before.totals.okWithWarnings, before.totals.failed, before.totals.abandoned, before.durations.medianMs]);
+        check('the slowest list says the name was removed', after.durations.slowest.every(x => x.stripped && x.clientName === ''), true);
+        check('all time starts at the first run', after.from, Math.min(...store._dump().runs.map(r => r.startedAt)));
     } finally { srv.close(); }
+
+    {
+        const { dashboard } = require(path.join(SRV, 'lib', 'dashboard.js'));
+        const t = Date.UTC(2026, 11, 24);
+        const d = dashboard([{ startedAt: t - 400 * 864e5, brand: 'hf', status: 'ok', durationMs: 1 },
+                             { startedAt: t - 864e5, brand: 'alford', status: 'ok', durationMs: 1 }], { days: 'all', now: t, tz: 'UTC' });
+        check('past four months the chart counts by month, every month present',
+            [d.bucket, d.perDay.length, d.perDay[0], d.perDay[d.perDay.length - 1].day], ['month', 14, { day: '2025-11', byBrand: { hf: 1 } }, '2026-12']);
+    }
 
     console.log('\nrate limits');
     ({ srv, store, port } = await start({}, { perIpPerMinute: 5, newRunsPerIpPerHour: 2, eventsPerRun: 3 }));
