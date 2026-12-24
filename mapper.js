@@ -506,9 +506,13 @@
     // Calls queue on window.MapperRunMonitorQ until it arrives. A production
     // run gets a function that does nothing and no script is loaded, and
     // pilotgating.js holds it to that. Empty URL: nothing is sent.
-    var RUN_MONITOR_URL = '';
+    // The deployed monitor (monitor/infra/deploy.sh). A page served from this
+    // machine - the tests, a local harness - leaves it out, so a test run
+    // never reaches it; a test that wants a monitor names its own.
+    var RUN_MONITOR_URL = 'https://mapper-runs.gentletree-33baead1.eastus2.azurecontainerapps.io';
     var runMonitor = (function () {
-        var url = CLOUD_DECK && (_urlParams.get('runmonitor') || RUN_MONITOR_URL);
+        var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+        var url = CLOUD_DECK && (_urlParams.get('runmonitor') || (local ? '' : RUN_MONITOR_URL));
         if (!url) return function () {};
         try {
             var q = window.MapperRunMonitorQ = window.MapperRunMonitorQ || [];
