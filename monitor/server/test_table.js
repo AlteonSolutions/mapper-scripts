@@ -5,7 +5,7 @@
  *   cd monitor/server && npm ci && node test_table.js
  *
  * The suite tests the receiver on the in-memory store. This checks that the
- * Table Storage store answers the same five calls the same way: conflicts on
+ * Table Storage store answers the same six calls the same way: conflicts on
  * a stale etag, duplicates refused, millisecond times surviving the round
  * trip (they do not fit Table Storage's default Int32), a full-size report
  * fitting in one property, and a run ingested end to end. Not in CI: it
@@ -58,6 +58,14 @@ async function throws(p, cls) { try { await p; return false; } catch (e) { retur
     const evs = await store.listEvents(id);
     check('events in seq order, with their arrival time', evs.map(e => [e.seq, e.receivedAt]), [[0, t], [1, t + 5]]);
     check('a full-size report fits', evs[1].report === report, true);
+    await store.deleteEvents(id);
+    check('deleteEvents removes a run\'s events', (await store.listEvents(id)).length, 0);
+    const { stripRun } = require('./lib/runs');
+    const kept = await store.getRun(id);
+    await store.putRun(stripRun(kept.run, t + 10), kept.etag);
+    const back = (await store.getRun(id)).run;
+    check('a stripped run reads back without the client and with when it was stripped',
+        [back.clientName, back.strippedAt], ['', t + 10]);
 
     // End to end, through the receiver.
     const srv = createApp(cfg, store, { log: () => {} });

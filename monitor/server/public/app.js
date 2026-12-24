@@ -183,9 +183,10 @@
                 var run = r.run, evs = r.events, open = main.querySelector('details[open]');
                 main.textContent = '';
                 add(main, h('p', null, h('a', { href: '#/', text: '\u2190 Runs' })));
-                add(main, h('h1', null, (run.clientName || '(no name)') + ' ', h('span', { class: 'sub', text: (BRAND[run.brand] || run.brand) + ' \u00b7 ' + when(run.startedAt) })));
+                add(main, h('h1', null, (run.strippedAt ? '(client removed)' : (run.clientName || '(no name)')) + ' ', h('span', { class: 'sub', text: (BRAND[run.brand] || run.brand) + ' \u00b7 ' + when(run.startedAt) })));
 
                 var folder = run.archiveFolder;
+                if (run.strippedAt) add(main, h('p', { class: 'note', text: 'This run is past the retention period, so whose it was, its timeline and its diagnostics report have been removed. Its figures still count on the dashboard.' }));
                 add(main, h('section', { class: 'card' }, h('dl', { class: 'kv' },
                     h('dt', { text: 'Outcome' }), h('dd', null, badge(run.status), run.abandonedBy ? h('span', { class: 'sub', text: run.abandonedBy === 'timeout' ? ' \u2013 nothing heard for a while, so the tab is taken to be gone' : ' \u2013 the tab was closed mid-run' }) : null),
                     h('dt', { text: run.status === 'running' ? 'Running for' : 'Took' }), h('dd', { text: dur(run.status === 'running' ? r.now - run.startedAt : run.durationMs) }),
@@ -213,7 +214,7 @@
                 // The timeline: every event, with how long each stage lasted
                 // (until the next stage or the end).
                 var marks = evs;
-                add(main, h('section', { class: 'card' }, h('h2', null, 'Timeline'), h('ol', { class: 'timeline' }, marks.map(function (e, i) {
+                if (!run.strippedAt) add(main, h('section', { class: 'card' }, h('h2', null, 'Timeline'), h('ol', { class: 'timeline' }, marks.map(function (e, i) {
                     var next = null;
                     if (e.type === 'stage') for (var j = i + 1; j < marks.length; j++) if (marks[j].type !== 'warning') { next = marks[j]; break; }
                     var cls = e.type === 'warning' ? 'warn' : e.type === 'failed' ? 'fail' : e.type === 'finished' ? 'end' : e.type === 'abandoned' ? 'gone' : '';
@@ -230,7 +231,7 @@
                 }))));
 
                 var rep = evs.filter(function (e) { return e.report; }).pop();
-                add(main, h('section', { class: 'card' }, h('h2', null, 'Diagnostics report'),
+                if (!run.strippedAt) add(main, h('section', { class: 'card' }, h('h2', null, 'Diagnostics report'),
                     rep ? h('details', { open: open || run.status === 'failed' ? 'open' : null }, h('summary', { text: 'The MapperDiag report the run ended with' }), h('pre', { text: rep.report }))
                         : h('div', { class: 'empty', text: run.status === 'running' ? 'Comes with the run\u2019s last event.' : 'None was sent.' })));
                 if (run.status !== 'running') { clearInterval(timer); timer = null; }
@@ -251,8 +252,8 @@
             main.textContent = '';
             add(main, h('h1', null, 'Dashboard'));
             add(main, h('div', { class: 'filters' }, h('label', { for: 'ddays', text: 'Range' }),
-                h('select', { id: 'ddays', onchange: function () { dashDays = Number(this.value); dashboardView(); } },
-                    [7, 30, 90, 365].map(function (n) { return h('option', { value: n, selected: n === dashDays ? 'selected' : null, text: 'Last ' + n + ' days' }); }))));
+                h('select', { id: 'ddays', onchange: function () { dashDays = this.value === 'all' ? 'all' : Number(this.value); dashboardView(); } },
+                    [7, 30, 90, 365, 'all'].map(function (n) { return h('option', { value: n, selected: n === dashDays ? 'selected' : null, text: n === 'all' ? 'All time' : 'Last ' + n + ' days' }); }))));
             var t = d.totals;
             add(main, h('div', { class: 'tiles' },
                 tile('Success rate', t.successRate === null ? '\u2013' : Math.round(t.successRate * 100) + '%',
@@ -261,7 +262,7 @@
                 tile('Median duration', dur(d.durations.medianMs), 'of ' + d.durations.count + ' successful runs'),
                 tile('Slowest', dur(d.durations.maxMs), ''),
                 tile('Didn\u2019t finish', t.failed + t.abandoned + t.fallback, t.failed + ' failed, ' + t.fallback + ' fell back, ' + t.abandoned + ' abandoned')));
-            add(main, h('section', { class: 'card' }, h('h2', null, 'Runs per day, by brand'), perDayChart(d)));
+            add(main, h('section', { class: 'card' }, h('h2', null, 'Runs per ' + (d.bucket === 'month' ? 'month' : 'day') + ', by brand'), perDayChart(d)));
             add(main, h('div', { class: 'grid2' },
                 h('section', { class: 'card' }, h('h2', null, 'Where runs stopped'), failuresChart(d.failuresByStage)),
                 h('section', { class: 'card' }, h('h2', null, 'Donor maps: actual against the estimate'), mapsChart(d))));
@@ -270,7 +271,7 @@
                 h('tbody', null, d.durations.slowest.map(function (x) {
                     return h('tr', { class: 'link', onclick: function () { location.hash = '#/run/' + x.submissionId; } },
                         h('td', null, h('a', { href: '#/run/' + x.submissionId, text: when(x.startedAt) })), h('td', { text: BRAND[x.brand] || x.brand }),
-                        h('td', { text: x.clientName || '\u2013' }), h('td', { class: 'num', text: dur(x.durationMs) }));
+                        h('td', { text: x.stripped ? '(removed)' : (x.clientName || '\u2013') }), h('td', { class: 'num', text: dur(x.durationMs) }));
                 }))) : h('div', { class: 'empty', text: 'No successful runs in this range.' })));
         }, fail);
     }
@@ -288,7 +289,14 @@
             h('tbody', null, rows.map(function (r) { return h('tr', null, r.map(function (x, i) { return h('td', { class: i ? 'num' : '', text: String(x) }); })); }))));
     }
 
-    // Stacked columns: one per day, a segment per brand, 2px surface gaps.
+    // A day key (YYYY-MM-DD) as MM-DD, a month key (YYYY-MM) as "Nov 25".
+    function keyLabel(k) {
+        return k.length === 7
+            ? new Date(k + '-01T00:00:00Z').toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+            : k.slice(5);
+    }
+
+    // Stacked columns: one per day (or month), a segment per brand, 2px surface gaps.
     function perDayChart(d) {
         var brands = BRAND_ORDER.filter(function (b) { return d.brands.indexOf(b) >= 0; });
         if (!brands.length) return h('div', { class: 'empty', text: 'No runs in this range.' });
@@ -319,10 +327,10 @@
                 svg.appendChild(seg);
                 base += n;
             });
-            if (i % every === 0) { var t = s('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }); t.textContent = x.day.slice(5); svg.appendChild(t); }
+            if (i % every === 0) { var t = s('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }); t.textContent = keyLabel(x.day); svg.appendChild(t); }
         });
         return h('div', null, brands.length > 1 ? legend(brands.map(function (b) { return { color: BRAND_SLOT[b], label: BRAND[b] }; })) : null, svg,
-            tableView(['Day'].concat(brands.map(function (b) { return BRAND[b]; })), days.map(function (x) { return [x.day].concat(brands.map(function (b) { return x.byBrand[b] || 0; })); })));
+            tableView([d.bucket === 'month' ? 'Month' : 'Day'].concat(brands.map(function (b) { return BRAND[b]; })), days.map(function (x) { return [x.day].concat(brands.map(function (b) { return x.byBrand[b] || 0; })); })));
     }
 
     // Horizontal stacked bars: a row per stage, split by how the run ended.

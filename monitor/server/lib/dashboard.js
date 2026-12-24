@@ -20,19 +20,25 @@ function median(xs) {
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+// days is a number of days back from now, or 'all': from the first run.
+// Past about four months a day is too thin a bar, so the chart counts by
+// month instead, and says so in bucket.
 function dashboard(runs, { days, now = Date.now(), tz }) {
     tz = safeTz(tz);
-    const from = now - days * 864e5;
+    const first = runs.reduce((m, r) => Math.min(m, r.startedAt), now);
+    const from = days === 'all' ? Math.min(first, now - 30 * 864e5) : now - days * 864e5;
     runs = runs.filter(r => r.startedAt >= from && r.startedAt <= now + 864e5);
+    const bucket = now - from > 120 * 864e5 ? 'month' : 'day';
+    const key = ms => bucket === 'month' ? dayKey(ms, tz).slice(0, 7) : dayKey(ms, tz);
 
-    // Every day in the window, so a day with no runs is a gap in the chart
-    // rather than missing from it.
+    // Every day (or month) in the window, so one with no runs is a gap in
+    // the chart rather than missing from it.
     const perDay = new Map();
-    for (let t = from; t <= now; t += 864e5) perDay.set(dayKey(t, tz), {});
-    perDay.set(dayKey(now, tz), perDay.get(dayKey(now, tz)) || {});
+    for (let t = from; t <= now; t += 864e5) perDay.set(key(t), {});
+    perDay.set(key(now), perDay.get(key(now)) || {});
     const brands = new Set();
     for (const r of runs) {
-        const k = dayKey(r.startedAt, tz);
+        const k = key(r.startedAt);
         const d = perDay.get(k) || {};
         d[r.brand] = (d[r.brand] || 0) + 1;
         perDay.set(k, d);
@@ -54,9 +60,9 @@ function dashboard(runs, { days, now = Date.now(), tz }) {
     }
 
     const pick = r => ({ submissionId: r.submissionId, brand: r.brand, clientName: r.clientName,
-                         status: r.status, durationMs: r.durationMs, startedAt: r.startedAt });
+                         stripped: !!r.strippedAt, status: r.status, durationMs: r.durationMs, startedAt: r.startedAt });
     return {
-        days, tz, from, to: now,
+        days, tz, from, to: now, bucket,
         brands: [...brands].sort(),
         totals: {
             runs: runs.length, ok: count('ok'), okWithWarnings: count('ok_with_warnings'),

@@ -45,6 +45,7 @@ tr.link { cursor: pointer; }
 tr.link:hover td, tr.link:focus-within td { background: var(--page); }
 .empty { color: var(--ink-2); padding: 10px 0; }
 .err { color: var(--critical-ink); }
+.note { color: var(--ink-2); background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 12px 18px; margin: 0 0 18px; }
 
 .badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
 .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; }

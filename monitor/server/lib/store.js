@@ -6,7 +6,7 @@
 //             account's table endpoint, https://<account>.table.core.windows.net
 //             (TABLE_CONNECTION_STRING instead, for Azurite on a laptop only)
 //
-// Both answer the same five calls. putRun takes the etag getRun returned and
+// Both answer the same six calls. putRun takes the etag getRun returned and
 // fails with a Conflict if the run changed in between, so two events of one
 // run arriving at once on two replicas cannot lose each other's update.
 'use strict';
@@ -48,6 +48,7 @@ function memoryStore() {
         async listEvents(id) {
             return (events.get(id) || []).slice().sort((a, b) => a.seq - b.seq);
         },
+        async deleteEvents(id) { events.delete(id); },
         // For tests.
         _dump() { return { runs: [...runs.values()].map(r => r.run), events: Object.fromEntries(events) }; },
     };
@@ -140,6 +141,15 @@ function tableStore(endpoint, connectionString) {
                 out.push(ev);
             }
             return out.sort((a, b) => a.seq - b.seq);
+        },
+        async deleteEvents(id) {
+            if (!/^\d{13}-[a-z0-9]{1,12}$/.test(id)) return;
+            const keys = [];
+            for await (const e of eventsT.listEntities({ queryOptions: { filter: `PartitionKey eq '${id}'`, select: ['RowKey'] } }))
+                keys.push(e.rowKey);
+            for (const k of keys) {
+                try { await eventsT.deleteEntity(id, k); } catch (e) { if (status(e) !== 404) throw e; }
+            }
         },
     };
 }

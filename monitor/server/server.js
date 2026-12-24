@@ -22,6 +22,8 @@
  *   TRUST_PROXY       1 behind Container Apps ingress: the client address is
  *                     the last X-Forwarded-For entry, the one the ingress added
  *   STALE_MINUTES     default 20
+ *   RETAIN_DAYS       default 90: after this a run is stripped of the client's
+ *                     details and its events, and kept for the dashboard
  */
 'use strict';
 
@@ -31,7 +33,7 @@ const path = require('path');
 const { validate, Invalid } = require('./lib/validate');
 const { limits } = require('./lib/limits');
 const { makeStore, Conflict, Duplicate } = require('./lib/store');
-const { newRun, apply, sweepStale } = require('./lib/runs');
+const { newRun, apply, sweepStale, stripRun } = require('./lib/runs');
 const { dashboard } = require('./lib/dashboard');
 
 const BODY_MAX = 64 * 1024;
@@ -52,6 +54,7 @@ function config(env = process.env) {
         authMode: env.AUTH_MODE || 'easyauth',
         trustProxy: env.TRUST_PROXY === '1',
         staleMs: (Number(env.STALE_MINUTES) || 20) * 60e3,
+        retainMs: (Number(env.RETAIN_DAYS) || 90) * 864e5,
     };
     if (cfg.authMode === 'off' && cfg.store !== 'memory') throw new Error('AUTH_MODE=off is for local use with STORE=memory only');
     if (cfg.authMode !== 'off' && cfg.authMode !== 'easyauth') throw new Error('AUTH_MODE must be easyauth or off');
@@ -159,10 +162,31 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
         return runs;
     }
 
+    // Runs past the retention period, stripped of whose they were and of
+    // their events; the rows stay so the dashboard can count all time. Done
+    // on read, at most hourly, for the same reason as runsSince.
+    let retiredAt = -Infinity;
+    async function retire() {
+        const t = now();
+        if (t - retiredAt < 3600e3) return;
+        retiredAt = t;
+        for (const r of await store.listRuns(0)) {
+            if (r.strippedAt || r.startedAt >= t - cfg.retainMs) continue;
+            try {
+                const got = await store.getRun(r.submissionId);
+                if (!got || got.run.strippedAt) continue;
+                await store.putRun(stripRun(got.run, t), got.etag);
+                await store.deleteEvents(r.submissionId);
+            } catch (e) { if (!(e instanceof Conflict)) throw e; }
+        }
+    }
+
     const days = (u, d, max) => Math.max(1, Math.min(max, Number(u.searchParams.get('days')) || d));
 
     async function api(req, res, u) {
         const noStore = { 'Cache-Control': 'no-store' };
+        // A failed clean-up must not stop the portal; it is tried again within the hour.
+        try { await retire(); } catch (e) { log('retire:', e.message); }
         if (u.pathname === '/api/me') return send(res, 200, { user: signedIn(req) }, noStore);
         if (u.pathname === '/api/live') {
             const runs = (await runsSince(now() - 2 * 864e5)).filter(r => r.status === 'running')
@@ -181,8 +205,9 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
             return send(res, 200, { now: now(), run: got.run, events: await store.listEvents(m[1]) }, noStore);
         }
         if (u.pathname === '/api/dashboard') {
-            const d = days(u, 30, 366);
-            const runs = await runsSince(now() - d * 864e5);
+            const all = u.searchParams.get('days') === 'all';
+            const d = all ? 'all' : days(u, 30, 366);
+            const runs = await runsSince(all ? 0 : now() - d * 864e5);
             return send(res, 200, dashboard(runs, { days: d, now: now(), tz: u.searchParams.get('tz') }), noStore);
         }
         return send(res, 404, { error: 'not found' });

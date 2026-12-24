@@ -159,6 +159,16 @@ Precedence, because beacons race and a guess can be wrong:
 - A `warning` after the end is stored and counted; it does not change `status`.
 - At most 300 events are stored for one run; later ones are dropped.
 
+Retention (Duke, 24 Dec 2026: strip, never delete, so the dashboard can show
+all time):
+
+- A run older than `RETAIN_DAYS` (default 90) is stripped of whose it was:
+  `clientName`, `clientEmail`, `archiveFolder`, `page`, `userAgent` and
+  `errorDetail` are emptied and `strippedAt` is set. Its events, which hold
+  the diagnostics report, are deleted. The row stays, with its brand, serial,
+  times, outcome, stages and map timings, and keeps counting on the dashboard.
+- Like the timeout, this is done when the portal reads, at most once an hour.
+
 ## Limits on the receiver
 
 - `Origin` must be one of `ALLOWED_ORIGINS` (the brand sites). A browser always
