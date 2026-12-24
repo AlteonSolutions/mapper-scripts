@@ -110,8 +110,9 @@ async function run(browser, port, monitorUrl, o) {
     if (o.breakTemplate) await page.route('**/*.pptx*', route => route.fulfill({ status: 404, body: 'not here' }));
     await page.route(u => u.hostname.endsWith('powerplatform.com'), route => route.fulfill({ status: 202, body: '{}' }));
     await page.route('https://getdatabasey.com/**', route => route.abort());
-    await page.goto('http://localhost:' + port + '/test-upload-local.html?brand=' + o.brand + '&clouddeck=1&runmonitor='
-                    + encodeURIComponent(monitorUrl), { waitUntil: 'load' });
+    if (o.onPage) await o.onPage(page);
+    await page.goto('http://localhost:' + port + '/test-upload-local.html?brand=' + o.brand + '&clouddeck=1'
+                    + (monitorUrl ? '&runmonitor=' + encodeURIComponent(monitorUrl) : ''), { waitUntil: 'load' });
     await page.evaluate(() => { window.alert = () => {}; });
     await page.click('.category-btn-icon >> text=Arts & Culture');
     await page.waitForTimeout(1500);
@@ -254,6 +255,18 @@ function common(r, brand, email = 'mary@example.org') {
         check('the run still hands over every file', [p.ended.files, handedOver > 0], [handedOver, true]);
         check('it says nothing about the monitor', p.ended.warnings.filter(w => /monitor/i.test(w)), []);
         check('the events were sent, and refused', refusedHits > 5, true);
+        check('no page errors', p.errors, []);
+
+        // mapper.js carries the deployed monitor's address; a run on this
+        // machine with no monitor named must not reach it.
+        console.log('\nno monitor named, on this machine');
+        let deployedHits = 0;
+        p = await run(browser, port, null, { brand: 'hf', upload: upload('local', true),
+            onPage: pg => pg.route(u => u.hostname.endsWith('azurecontainerapps.io') && u.hostname.indexOf('mapper-runs.') === 0,
+                                   route => { deployedHits++; route.abort(); }) });
+        check('the deployed monitor is not loaded', p.ended.monitorLoaded, false);
+        check('and nothing reaches it', deployedHits, 0);
+        check('the run still hands over every file', p.ended.files, handedOver);
         check('no page errors', p.errors, []);
     } finally {
         await browser.close();

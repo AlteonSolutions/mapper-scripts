@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 23 Dec 2026, Duke's benchmarking decisions recorded, on `claude/benchmark-decisions`.
+Last touched: 24 Dec 2026, the run monitor deployed and switched on, on `claude/nice-mendel-iws90c`.
 
 ---
 
@@ -86,25 +86,25 @@ brand runs. Fixed once, by the shared-layer thread, and never in a brand's.
 
 ---
 
-## The run monitor, waiting to be deployed
+## The run monitor, deployed 24 Dec 2026
 
-Built 21 Dec 2026 (`monitor/`, `run_monitor.js`): a private portal of cloud
-runs, live and over time. Not deployed, and nothing is sent until it is:
-`RUN_MONITOR_URL` in `mapper.js` is `''`, and empty means the reporting script
-is never loaded. `monitor/infra/deploy.sh` creates it in Azure beside
-donormaps; it has not been run. Then set `RUN_MONITOR_URL`, re-stamp, and do
-a pilot run of each brand to watch it arrive. `monitor/README.md` has the
-steps and the decisions behind them.
+A private portal of cloud runs, live and over time (`monitor/`,
+`run_monitor.js`), at the address in `RUN_MONITOR_URL` in `mapper.js`, behind
+Microsoft sign-in for Duke only. Duke ran `monitor/infra/deploy.sh` into
+`rg-donormaps`, beside donormaps, and a pilot run of each brand reported end
+to end. Still open: nothing purges old runs yet (see the review in
+`BENCHMARKING.md`), and the sign-in app's client secret expires in two years
+(re-run step 5 of `deploy.sh` to renew it).
 
 ---
 
-## Benchmarking, decided, waiting on the monitor's deploy
+## Benchmarking, decided, next
 
 `BENCHMARKING.md` (23 Dec 2026): storing each cloud run's top-level figures,
 unattributed, so a deck can say where a client stands among organisations
 like it. Duke decided its six questions on 23 Dec 2026, and it has a review from the portal
 thread (open writes, joinability, the organisation key, Table Storage or
-Azure SQL). Building starts once the run monitor is deployed.
+Azure SQL). The run monitor it builds on is deployed, so it is next.
 
 ## One Power Automate change, waiting on Duke
 

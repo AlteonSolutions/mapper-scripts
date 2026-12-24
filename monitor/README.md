@@ -51,8 +51,10 @@ diagnostics. On a cloud run it now goes on its own. The button is unchanged.
 
 ## Deploying
 
-Not deployed yet. Until `RUN_MONITOR_URL` in `mapper.js` is set, nothing is
-sent: an empty URL means the module is never loaded.
+Deployed 24 Dec 2026 to `rg-donormaps`; `RUN_MONITOR_URL` in `mapper.js` holds
+its address. A page served from `localhost` (the tests) never uses that
+address, so test runs never reach it. These steps are for deploying it again,
+or somewhere else.
 
 1. Read `infra/deploy.sh`, then run it as someone who can create resources in
    the resource group donormaps lives in, and app registrations in the tenant:
