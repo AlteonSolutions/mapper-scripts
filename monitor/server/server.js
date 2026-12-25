@@ -38,9 +38,10 @@ const { dashboard } = require('./lib/dashboard');
 
 const BODY_MAX = 64 * 1024;
 const PUBLIC = path.join(__dirname, 'public');
-const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
+const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css',
+                 '/theme.js': 'theme.js', '/fonts/InterTight.woff2': 'fonts/InterTight.woff2' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
-                '.css': 'text/css; charset=utf-8' };
+                '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 
 function config(env = process.env) {
     const list = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);

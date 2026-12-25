@@ -5,16 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Mapper runs</title>
+<script src="/theme.js"></script>
+<link rel="preload" href="/fonts/InterTight.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/">Mapper runs</a>
-  <nav>
+  <a class="mark" href="#/">Mapper runs</a>
+  <nav class="pills">
     <a href="#/" data-nav="runs">Runs</a>
     <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
   </nav>
-  <span class="who" id="who"></span>
+  <button class="mode" id="mode" type="button" aria-label="Switch to dark mode"><span class="sun" aria-hidden="true"></span></button>
+  <span class="me" id="who"></span>
 </header>
 <main id="main" aria-live="polite"></main>
 <div class="tip" id="tip" role="tooltip" hidden></div>

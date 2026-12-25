@@ -159,6 +159,11 @@ const started = (id) => ev(id, 0, 'started', { client: { name: 'Test Arts', emai
         const page = await req(port, 'GET', '/', undefined, DUKE);
         check('an allowed user gets the portal', page.status, 200);
         check('...with a content security policy', /script-src 'self'/.test(page.headers['content-security-policy'] || ''), true);
+        check('the theme script and the font behind sign-in too', [(await req(port, 'GET', '/theme.js')).status, (await req(port, 'GET', '/fonts/InterTight.woff2')).status], [403, 403]);
+        const font = await req(port, 'GET', '/fonts/InterTight.woff2', undefined, DUKE);
+        check('...and served to an allowed user as what they are', [(await req(port, 'GET', '/theme.js', undefined, DUKE)).headers['content-type'], font.status, font.headers['content-type']],
+              ['application/javascript; charset=utf-8', 200, 'font/woff2']);
+        check('nothing else under the portal is served', (await req(port, 'GET', '/fonts/OFL.txt', undefined, DUKE)).status, 404);
         check('health check open', (await req(port, 'GET', '/healthz')).status, 200);
         const one = await getJson(port, '/api/runs/' + id);
         check('a run\'s detail has its events in order', one.events.map(e => e.seq), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
