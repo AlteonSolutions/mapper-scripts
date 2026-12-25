@@ -60,7 +60,10 @@ az containerapp auth microsoft update -n "$APP" -g "$RG" --client-id "$APPID" --
   --tenant-id "$TENANT" --yes -o none
 unset SECRET
 az containerapp auth update -n "$APP" -g "$RG" --enabled true \
-  --unauthenticated-client-action RedirectToLoginPage --excluded-paths "/ingest,/healthz" -o none
+  --unauthenticated-client-action RedirectToLoginPage --excluded-paths "/ingest,/ingest/benchmark,/healthz,/benchmarks.json" -o none
+
+echo "== 5b. Benchmarks: the organisation key's secret (kept if already set)"
+"$HERE/enable_benchmarks.sh"
 
 echo "== 6. Assign the allowed users to the sign-in app"
 for U in ${ALLOWED_USERS//,/ }; do

@@ -86,7 +86,7 @@ function sweepStale(run, now, staleMs) {
 // what says whose it was (Duke, 24 Dec 2026: strip, never delete, so the
 // dashboard can show all time). Its events, which hold the diagnostics
 // report, are deleted beside this.
-const IDENTIFYING = ['clientName', 'clientEmail', 'archiveFolder', 'page', 'userAgent', 'errorDetail'];
+const IDENTIFYING = ['clientName', 'clientEmail', 'archiveFolder', 'page', 'userAgent', 'errorDetail', 'ipTag'];
 function stripRun(run, now) {
     for (const k of IDENTIFYING) run[k] = '';
     run.strippedAt = now;

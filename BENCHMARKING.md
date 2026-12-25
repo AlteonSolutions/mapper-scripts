@@ -1,6 +1,14 @@
 # Benchmarking – design
 
-Status: a proposal for Duke to mark up (23 Dec 2026). Nothing here is built.
+Status (25 Dec 2026): the receiver, the store, the percentiles and the
+portal's Benchmarks area are built in `monitor/`; the record's contract is
+"Benchmark records" in `monitor/EVENTS.md`. **Not built:** the sender in
+`mapper.js` (the shared layer's), any deck slide (the brand threads'), merging
+two keys by hand in the portal, and the SharePoint backfill. Where the built
+version differs from the design below: the nightly job is not a scheduled
+Container Apps Job but the app itself, settling staged records at most every
+four hours when anything uses it (the retention works the same way), and
+there is no quarantine for Duke to tick records through.
 
 ## What it is for
 

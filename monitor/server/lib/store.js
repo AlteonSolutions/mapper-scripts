@@ -6,10 +6,13 @@
 //             account's table endpoint, https://<account>.table.core.windows.net
 //             (TABLE_CONNECTION_STRING instead, for Azurite on a laptop only)
 //
-// Both answer the same six calls. putRun takes the etag getRun returned and
+// Both answer the same calls: six for runs, and the benchmark ones at the end.
+// putRun takes the etag getRun returned and
 // fails with a Conflict if the run changed in between, so two events of one
 // run arriving at once on two replicas cannot lose each other's update.
 'use strict';
+
+const crypto = require('crypto');
 
 class Conflict extends Error {}
 class Duplicate extends Error {}
@@ -21,8 +24,8 @@ const int64 = v => typeof v === 'bigint' ? Number(v)
     : (v && typeof v === 'object' && v.type === 'Int64') ? Number(v.value) : v;
 
 function memoryStore() {
-    const runs = new Map(), events = new Map();
-    let tick = 0;
+    const runs = new Map(), events = new Map(), staged = new Map(), orgs = new Map(), years = new Map();
+    let tick = 0, published = null;
     const clone = o => JSON.parse(JSON.stringify(o));
     return {
         kind: 'memory',
@@ -49,8 +52,21 @@ function memoryStore() {
             return (events.get(id) || []).slice().sort((a, b) => a.seq - b.seq);
         },
         async deleteEvents(id) { events.delete(id); },
+        // Benchmarks: see lib/bench.js. Nothing here refers to a run.
+        async stageBenchmark(rec) { const id = 's' + (++tick); staged.set(id, clone(rec)); return id; },
+        async listStaged() { return [...staged.entries()].map(([id, rec]) => ({ id, rec: clone(rec) })); },
+        async deleteStaged(id) { staged.delete(id); },
+        async getOrg(key) { return orgs.has(key) ? clone(orgs.get(key)) : null; },
+        async putOrg(org) { orgs.set(org.orgKey, clone(org)); },
+        async listOrgs() { return [...orgs.values()].map(clone); },
+        async deleteOrg(key) { orgs.delete(key); years.delete(key); },
+        async replaceYears(key, rows) { years.set(key, rows.map(r => Object.assign(clone(r), { orgKey: key }))); },
+        async listYears() { return [].concat(...[...years.values()]).map(clone); },
+        async putPublished(obj) { published = clone(obj); },
+        async getPublished() { return published ? clone(published) : null; },
         // For tests.
-        _dump() { return { runs: [...runs.values()].map(r => r.run), events: Object.fromEntries(events) }; },
+        _dump() { return { runs: [...runs.values()].map(r => r.run), events: Object.fromEntries(events),
+                           staged: [...staged.values()], orgs: [...orgs.values()], years: [...years.values()], published }; },
     };
 }
 
@@ -58,19 +74,23 @@ function tableStore(endpoint, connectionString) {
     // Required here, not at the top: the memory store, which the suite uses,
     // needs neither package installed.
     const { TableClient } = require('@azure/data-tables');
-    let runsT, eventsT;
+    let table;
     if (connectionString) {
         // Local only: Azurite, the storage emulator, which takes no Entra
         // sign-in. Never set in Azure.
         const opts = { allowInsecureConnection: true };
-        runsT = TableClient.fromConnectionString(connectionString, 'monitorRuns', opts);
-        eventsT = TableClient.fromConnectionString(connectionString, 'monitorEvents', opts);
+        table = name => TableClient.fromConnectionString(connectionString, name, opts);
     } else {
         const { DefaultAzureCredential } = require('@azure/identity');
         const cred = new DefaultAzureCredential();
-        runsT = new TableClient(endpoint, 'monitorRuns', cred);
-        eventsT = new TableClient(endpoint, 'monitorEvents', cred);
+        table = name => new TableClient(endpoint, name, cred);
     }
+    const runsT = table('monitorRuns'), eventsT = table('monitorEvents');
+    // Benchmarks. Separate tables, and none of them holds a run id, a name
+    // or an email. Staged records wait for the nightly job, which moves them
+    // all at once, so a benchmark row's write time is the job's, not a run's.
+    const stagedT = table('benchStaging'), orgsT = table('benchOrgs'), yearsT = table('benchYears'), pubT = table('benchPublished');
+    const CHUNK = 30000;
     const PK = 'run';
     const status = e => e && (e.statusCode || (e.response && e.response.status));
 
@@ -99,7 +119,7 @@ function tableStore(endpoint, connectionString) {
     return {
         kind: 'table',
         async init() {
-            for (const t of [runsT, eventsT]) {
+            for (const t of [runsT, eventsT, stagedT, orgsT, yearsT, pubT]) {
                 try { await t.createTable(); } catch (e) { if (status(e) !== 409) throw e; }
             }
         },
@@ -150,6 +170,61 @@ function tableStore(endpoint, connectionString) {
             for (const k of keys) {
                 try { await eventsT.deleteEntity(id, k); } catch (e) { if (status(e) !== 404) throw e; }
             }
+        },
+        async stageBenchmark(rec) {
+            const id = Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
+            await stagedT.createEntity({ partitionKey: 'stage', rowKey: id, body: JSON.stringify(rec) });
+            return id;
+        },
+        async listStaged() {
+            const out = [];
+            for await (const e of stagedT.listEntities({ queryOptions: { filter: "PartitionKey eq 'stage'" } })) out.push({ id: e.rowKey, rec: JSON.parse(e.body) });
+            return out;
+        },
+        async deleteStaged(id) { try { await stagedT.deleteEntity('stage', id); } catch (e) { if (status(e) !== 404) throw e; } },
+        async getOrg(key) {
+            try { const e = await orgsT.getEntity('org', key); return JSON.parse(e.body); }
+            catch (e) { if (status(e) === 404) return null; throw e; }
+        },
+        async putOrg(org) { await orgsT.upsertEntity({ partitionKey: 'org', rowKey: org.orgKey, body: JSON.stringify(org) }, 'Replace'); },
+        async listOrgs() {
+            const out = [];
+            for await (const e of orgsT.listEntities({ queryOptions: { filter: "PartitionKey eq 'org'" } })) out.push(JSON.parse(e.body));
+            return out;
+        },
+        async deleteOrg(key) {
+            if (!/^[0-9a-f]{32}$/.test(key)) return;
+            await this.replaceYears(key, []);
+            try { await orgsT.deleteEntity('org', key); } catch (e) { if (status(e) !== 404) throw e; }
+        },
+        async replaceYears(key, rows) {
+            if (!/^[0-9a-f]{32}$/.test(key)) throw new Error('bad org key');
+            const keep = new Set(rows.map(r => String(r.fy)));
+            for (const r of rows) {
+                const { orgKey, ...rest } = r;
+                await yearsT.upsertEntity({ partitionKey: key, rowKey: String(r.fy), body: JSON.stringify(rest) }, 'Replace');
+            }
+            for await (const e of yearsT.listEntities({ queryOptions: { filter: `PartitionKey eq '${key}'`, select: ['RowKey'] } }))
+                if (!keep.has(e.rowKey)) { try { await yearsT.deleteEntity(key, e.rowKey); } catch (x) { if (status(x) !== 404) throw x; } }
+        },
+        async listYears() {
+            const out = [];
+            for await (const e of yearsT.listEntities()) out.push(Object.assign(JSON.parse(e.body), { orgKey: e.partitionKey }));
+            return out;
+        },
+        // The published percentiles, in pieces: a property holds at most 64 KB.
+        async putPublished(obj) {
+            const s = JSON.stringify(obj), parts = Math.max(1, Math.ceil(s.length / CHUNK));
+            const e = { partitionKey: 'pub', rowKey: 'benchmarks', parts };
+            for (let i = 0; i < parts; i++) e['p' + i] = s.slice(i * CHUNK, (i + 1) * CHUNK);
+            await pubT.upsertEntity(e, 'Replace');
+        },
+        async getPublished() {
+            try {
+                const e = await pubT.getEntity('pub', 'benchmarks');
+                let s = ''; for (let i = 0; i < int64(e.parts); i++) s += e['p' + i] || '';
+                return JSON.parse(s);
+            } catch (e) { if (status(e) === 404) return null; throw e; }
         },
     };
 }

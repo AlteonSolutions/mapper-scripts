@@ -163,8 +163,8 @@ Retention (Duke, 24 Dec 2026: strip, never delete, so the dashboard can show
 all time):
 
 - A run older than `RETAIN_DAYS` (default 90) is stripped of whose it was:
-  `clientName`, `clientEmail`, `archiveFolder`, `page`, `userAgent` and
-  `errorDetail` are emptied and `strippedAt` is set. Its events, which hold
+  `clientName`, `clientEmail`, `archiveFolder`, `page`, `userAgent`,
+  `errorDetail` and `ipTag` are emptied and `strippedAt` is set. Its events, which hold
   the diagnostics report, are deleted. The row stays, with its brand, serial,
   times, outcome, stages and map timings, and keeps counting on the dashboard.
 - Like the timeout, this is done when the portal reads, at most once an hour.
@@ -178,3 +178,96 @@ all time):
   two.
 - Strings are trimmed to their limits, control characters removed, unknown
   fields dropped.
+
+## Benchmark records
+
+One record per cloud run, sent once its files are handed over, after the
+run's `finished` event. Why it is built this way is `BENCHMARKING.md`. The
+receiver side is built (`monitor/server/lib/bench.js`); **the sender in
+`mapper.js` is not**, and is the shared layer's: pilot only, behind
+`CLOUD_DECK`, fire and forget like the run events, and held by
+`test/alford/pilotgating.js` to sending nothing on a production run.
+
+`POST <RUN_MONITOR_URL>/ingest/benchmark`, a JSON object, at most 64 KB,
+`text/plain` like the run events.
+
+### What it carries
+
+No name, email, file name or donor-level figure, ever. The receiver makes
+the organisation key itself, from the run it already holds.
+
+| field | type | rule |
+| --- | --- | --- |
+| `v` | number | `1` |
+| `submissionId` | string | the run's, as on its events. Used to check the record, then dropped: never stored |
+| `brand` | string | the run's brand |
+| `sector` | string | the sector picker's key: `arts_culture`, `education`, `healthcare`, `human_services`, `environmental`, `religion`, `associations`, `family_foundation` |
+| `state` | string | two-letter code of the state most of the client's donors live in; `""` if not known |
+| `fyEndMonth` | integer | 1–12, the month the client's fiscal year ends |
+| `test` | boolean | `true` for the synthetic client, the demo harness and CI. Optional; the receiver also drops known test clients by name |
+| `years` | array | 1–15 year rows, below |
+
+A year row: `fy`, the calendar year the fiscal year **ends** in (a July–June
+year ending June 2026 is `2026`), and any of these, each a non-negative
+number, left out where the run has no figure. Counts are whole numbers; rates
+and shares are between 0 and 1; amounts are dollars.
+
+| figure | kind | figure | kind |
+| --- | --- | --- | --- |
+| `revenue` | amount | `donors` | count |
+| `gifts` | count | `medianGift` | amount |
+| `avgGiftPerDonor` | amount | `retentionRate` | rate |
+| `newDonors` | count | `retainedDonors` | count |
+| `recoveredDonors` | count | `avgGiftNew` | amount |
+| `avgGiftRetained` | amount | `avgGiftRecovered` | amount |
+| `upgradedDonors` | count | `downgradedDonors` | count |
+| `top1PctShare` | rate | `giftsUnder250Share` | rate |
+| `majorThreshold` | amount (the client's own) | `majorDonors` | count |
+| `majorRevenue` | amount | `major10kDonors` | count (at a fixed $10,000) |
+| `major10kRevenue` | amount | `consecutive5Donors` | count |
+| `boardDonors` | count | `boardRevenue` | amount |
+| `revenueIndividuals` | amount | `revenueFoundations` | amount |
+| `revenueCorporations` | amount | `revenueOrganizations` | amount |
+| `revenueOther` | amount | `fundraisingExpenses` | amount (latest year only) |
+
+Most are already worked out for the deck in `alford_ppt_compute.js`; storing
+them is reading them. Every year in the file up to the last full fiscal year
+is sent, not only the last.
+
+### What the receiver checks
+
+| answer | meaning |
+| --- | --- |
+| 204 | taken (or a test run, acknowledged and dropped) |
+| 400 | not a valid record; the body says which field |
+| 403 | the `Origin` is not a brand site |
+| 409 | not a run that has just finished: see below |
+| 429 | rate-limited: 6 an hour from one address |
+| 503 | `BENCH_KEY` is not set, so nothing is collected |
+
+A record counts only for a run the receiver saw end `ok` or
+`ok_with_warnings` in the last 15 minutes, of the same brand, sent from the
+same address as the run's events, and only once per run. A year past the
+client's last full fiscal year, worked out on the receiver's clock from
+`fyEndMonth`, is refused. So are figures that disagree with each other
+(more donors than gifts; new, retained and recovered donors over donors;
+major donor revenue over revenue).
+
+### What it keeps
+
+- **The organisation key**: an HMAC, with `BENCH_KEY`, of the brand and the
+  client's name from the run, the name first lowercased, punctuation
+  collapsed and words like "the" and "inc" dropped. A rerun replaces the
+  organisation's rows.
+- **Staged**, then **moved**: a record waits at least 12 hours in
+  `benchStaging`, then all ready records move together into `benchOrgs` (sector, state,
+  region, year end, brand, serial, month updated) and `benchYears` (a row
+  per fiscal year). Done by the app when anything uses it, at most every
+  four hours.
+- **Published**: `GET /benchmarks.json`, open to any page, holds, per fiscal year,
+  the 10th, 25th, 50th, 75th and 90th percentile of each figure for every
+  peer group of at least 10 organisations: everyone; sector; sector and size
+  band; sector, size band and Census region. A figure is given only where 10
+  organisations in the group have it. Size bands are by the year's revenue:
+  under $250K, $250K–1M, $1–5M, $5–25M, $25M and up. `costToRaiseDollar`
+  (expenses over revenue) is worked out here, not sent.

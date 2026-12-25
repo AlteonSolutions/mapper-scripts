@@ -172,11 +172,13 @@
         var hash = location.hash || '#/';
         var m = /^#\/run\/(\d{13}-[a-z0-9]{1,12})$/.exec(hash);
         document.querySelectorAll('[data-nav]').forEach(function (a) {
-            a.classList.toggle('on', a.getAttribute('data-nav') === (hash.indexOf('#/dashboard') === 0 ? 'dashboard' : 'runs'));
+            a.classList.toggle('on', a.getAttribute('data-nav') === (hash.indexOf('#/dashboard') === 0 ? 'dashboard'
+                : hash.indexOf('#/benchmarks') === 0 ? 'benchmarks' : 'runs'));
         });
         window.scrollTo(0, 0);
         if (m) return runView(m[1]);
         if (hash.indexOf('#/dashboard') === 0) return dashboardView();
+        if (hash.indexOf('#/benchmarks') === 0) return benchmarksView();
         return runsView();
     }
 
@@ -421,6 +423,61 @@
             })) : h('div', { class: 'empty', text: 'No successful runs in this range.' })));
         }, fail);
     }
+    // ---- benchmarks ------------------------------------------------------------
+    var SECTOR = { arts_culture: 'Arts and culture', education: 'Education', healthcare: 'Healthcare', human_services: 'Human services',
+        environmental: 'Environmental', religion: 'Religion', associations: 'Associations', family_foundation: 'Family foundations' };
+    var SIZE = { under_250k: 'Under $250K', '250k_1m': '$250K\u2013$1M', '1m_5m': '$1\u2013$5M', '5m_25m': '$5\u2013$25M', '25m_plus': '$25M and up' };
+    var SIZE_ORDER = ['under_250k', '250k_1m', '1m_5m', '5m_25m', '25m_plus'];
+    function money(v) {
+        if (v === null || v === undefined) return '\u2013';
+        return v >= 1e6 ? '$' + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'K' : '$' + Math.round(v);
+    }
+    // Ten cells toward the minimum group: filled, then empty.
+    function goal(n, min) {
+        var el = h('div', { class: 'goal', role: 'img', 'aria-label': n + ' of ' + min + ' needed' });
+        for (var i = 0; i < min; i++) el.appendChild(h('i', i < n ? { class: n >= min ? 'd full' : 'd' } : null));
+        return el;
+    }
+    function benchmarksView() {
+        var gen = viewGen;
+        main.classList.add('loading');
+        get('/api/benchmarks').then(function (b) {
+            if (!current(gen)) return;
+            main.classList.remove('loading');
+            main.textContent = '';
+            var min = b.minGroup, ready = b.sectors.filter(function (x) { return x.orgs >= min; }).length;
+            add(main, h('div', { class: 'headrow' }, h('h1', { text: 'Benchmarks' }),
+                h('a', { class: 'btn', href: '/api/benchmarks.csv', download: '' }, 'Download CSV')));
+            add(main, h('div', { class: 'lede', text: b.orgs.length
+                ? 'Top-level figures from every cloud run, with no name, email or run attached. A peer group shows in a deck once ' + min + ' organisations are in it.'
+                : 'No records yet. They arrive once a cloud run sends one, after its files are handed over.' }));
+            add(main, h('div', { class: 'figs four section' },
+                fig(String(b.orgs.length), 'organisations', b.yearRows + ' fiscal years between them'),
+                fig(String(ready), 'sectors ready', ready ? 'with ' + min + ' or more organisations' : 'none has ' + min + ' yet'),
+                fig(String(b.published.groups), 'peer groups published', b.published.generated ? 'as of ' + b.published.generated : 'nothing published yet'),
+                fig(String(b.staged), 'waiting', b.staged ? 'move in within a day of arriving' : 'nothing waiting')));
+            add(main, h('div', { class: 'section' }, h('h2', { text: 'How close each sector is' }),
+                b.sectors.length ? h('div', { class: 'list goals' }, b.sectors.map(function (x) {
+                    return h('div', { class: 'r g' },
+                        h('span', { class: 'c' }, h('b', { text: SECTOR[x.sector] || x.sector }),
+                            h('small', { text: SIZE_ORDER.filter(function (k) { return x.sizes[k]; }).map(function (k) { return SIZE[k] + ' ' + x.sizes[k]; }).join(' \u00b7 ') || ' ' })),
+                        goal(Math.min(x.orgs, min), min),
+                        h('span', { class: 'd', text: x.orgs >= min ? x.orgs + ', ready' : x.orgs + ' of ' + min }));
+                })) : h('div', { class: 'empty', text: 'No sector has an organisation yet.' })));
+            add(main, h('div', { class: 'section' }, h('h2', { text: 'Organisations' }),
+                b.orgs.length ? h('div', { class: 'list orgs' }, [h('div', { class: 'r hd' }, ['Key', 'Sector', 'Where', 'Latest year', 'Raised', 'Donors', 'Retention'].map(function (t) { return h('span', { text: t }); }))]
+                    .concat(b.orgs.map(function (o) {
+                        return h('div', { class: 'r' }, h('span', { class: 'mono', text: o.key }),
+                            h('span', { class: 'c' }, h('b', { text: SECTOR[o.sector] || o.sector }), h('small', { text: (BRAND[o.brand] || o.brand) + (o.size ? ', ' + SIZE[o.size] : '') })),
+                            h('span', { class: 'sub', text: o.state || '\u2013' }),
+                            h('span', { text: o.latestFy ? 'FY' + o.latestFy + ' (' + o.years + ' yr' + (o.years === 1 ? '' : 's') + ')' : '\u2013' }),
+                            h('span', { class: 'd', text: money(o.revenue) }),
+                            h('span', { class: 'd', text: o.donors === null ? '\u2013' : Number(o.donors).toLocaleString() }),
+                            h('span', { class: 'd', text: o.retentionRate === null ? '\u2013' : Math.round(o.retentionRate * 100) + '%' }));
+                    }))) : h('div', { class: 'empty', text: 'None yet.' })));
+        }, function (e) { if (current(gen)) fail(e); });
+    }
+
     function fig(v, l, d, bad) {
         return h('div', { class: 'fig' }, h('div', { class: 'num' + (bad ? ' bad' : ''), text: v }), h('div', { class: 'l', text: l }), d ? h('div', { class: 'd', text: d }) : null);
     }
