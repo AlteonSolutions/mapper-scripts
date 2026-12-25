@@ -1,8 +1,10 @@
 /*
  * The run monitor: receives events from cloud runs and serves Duke's portal.
  *
- *   POST /ingest          open to anyone – browsers on clients' pages call it
- *   GET  /healthz         open
+ *   POST /ingest            open to anyone – browsers on clients' pages call it
+ *   POST /ingest/benchmark  open, but only for a run seen to finish (lib/bench.js)
+ *   GET  /benchmarks.json   open: percentiles of groups of 10 or more, nothing else
+ *   GET  /healthz           open
  *   GET  /api/...         the portal's data   } behind Entra sign-in
  *   GET  /, /app.js, ...  the portal itself   }
  *
@@ -24,6 +26,10 @@
  *   STALE_MINUTES     default 20
  *   RETAIN_DAYS       default 90: after this a run is stripped of the client's
  *                     details and its events, and kept for the dashboard
+ *   BENCH_KEY         the secret the organisation key is made with. Unset, no
+ *                     benchmark record is taken. Lose it and every existing
+ *                     organisation's next run counts as a new organisation.
+ *   TEST_CLIENTS      comma list of more client names whose runs are tests
  */
 'use strict';
 
@@ -35,6 +41,9 @@ const { limits } = require('./lib/limits');
 const { makeStore, Conflict, Duplicate } = require('./lib/store');
 const { newRun, apply, sweepStale, stripRun } = require('./lib/runs');
 const { dashboard } = require('./lib/dashboard');
+const bench = require('./lib/bench');
+const { settle } = require('./lib/settle');
+const { Window } = require('./lib/limits');
 
 const BODY_MAX = 64 * 1024;
 const PUBLIC = path.join(__dirname, 'public');
@@ -56,6 +65,8 @@ function config(env = process.env) {
         trustProxy: env.TRUST_PROXY === '1',
         staleMs: (Number(env.STALE_MINUTES) || 20) * 60e3,
         retainMs: (Number(env.RETAIN_DAYS) || 90) * 864e5,
+        benchKey: env.BENCH_KEY || '',
+        testClients: list(env.TEST_CLIENTS),
     };
     if (cfg.authMode === 'off' && cfg.store !== 'memory') throw new Error('AUTH_MODE=off is for local use with STORE=memory only');
     if (cfg.authMode !== 'off' && cfg.authMode !== 'easyauth') throw new Error('AUTH_MODE must be easyauth or off');
@@ -129,6 +140,9 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
                 if (attempt === 0 && !lim.newRunsPerIp.hit(ip, receivedAt)) return send(res, 429, 'too many runs', cors);
                 run = newRun(ev, receivedAt);
             }
+            // The sending address as a tag, so a benchmark record can be held
+            // to the address its run came from.
+            if (!run.ipTag && cfg.benchKey) run.ipTag = bench.ipTag(cfg.benchKey, ip);
             if (run.eventCount >= lim.eventsPerRun) return send(res, 204, undefined, cors);
             if (attempt === 0) {
                 try { await store.addEvent(ev.submissionId, ev, receivedAt); }
@@ -140,6 +154,75 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
         }
         log('ingest: gave up on a contended run', ev.submissionId);
         return send(res, 503, 'busy', cors);
+    }
+
+    // A benchmark record (monitor/EVENTS.md, "Benchmark records"). It is kept
+    // for good and decides what clients are told about themselves, and
+    // anyone can post here, so it counts only for a run this receiver saw
+    // finish with files, minutes ago, from the same address, once. The run
+    // id is used for that check and never stored.
+    const benchPerIp = new Window((opts.limits && opts.limits.benchPerIpPerHour) || 6, 3600e3);
+    const BENCH_WINDOW = 15 * 60e3;
+    async function ingestBenchmark(req, res) {
+        const origin = req.headers.origin || '';
+        const cors = cfg.allowedOrigins.includes(origin)
+            ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin' } : {};
+        if (req.method === 'OPTIONS') {
+            return send(res, cors['Access-Control-Allow-Origin'] ? 204 : 403, undefined, Object.assign({
+                'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type',
+                'Access-Control-Max-Age': '86400' }, cors));
+        }
+        if (req.method !== 'POST') return send(res, 405, 'POST only', { Allow: 'POST, OPTIONS' });
+        if (!cors['Access-Control-Allow-Origin']) return send(res, 403, 'origin not allowed');
+        if (!cfg.benchKey) return send(res, 503, 'not collecting', cors);
+        const ip = clientIp(req);
+        if (!lim.global.hit('*', now()) || !benchPerIp.hit(ip, now())) return send(res, 429, 'slow down', cors);
+        let raw;
+        try { raw = await readBody(req); } catch (e) { return send(res, e.code === 413 ? 413 : 400, 'bad body', Object.assign({ Connection: 'close' }, cors)); }
+        let rec;
+        try { rec = bench.validateBenchmark(JSON.parse(raw), now()); } catch (e) {
+            return send(res, 400, e instanceof bench.Invalid ? 'invalid: ' + e.message : 'invalid: not JSON', cors);
+        }
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const got = await store.getRun(rec.submissionId), run = got && got.run;
+            const ok = run && (run.status === 'ok' || run.status === 'ok_with_warnings') && !run.strippedAt
+                && run.endedAt && now() - run.endedAt <= BENCH_WINDOW && run.brand === rec.brand
+                && run.ipTag && run.ipTag === bench.ipTag(cfg.benchKey, ip) && !run.benchmarkSent;
+            if (!ok) return send(res, 409, 'not a run that has just finished', cors);
+            run.benchmarkSent = true;
+            try { await store.putRun(run, got.etag); } catch (e) { if (e instanceof Conflict) continue; throw e; }
+            // A test run is acknowledged and dropped.
+            if (rec.test || bench.isTestClient(run.clientName, cfg.testClients)) return send(res, 204, undefined, cors);
+            await store.stageBenchmark({
+                orgKey: bench.orgKey(cfg.benchKey, rec.brand, run.clientName), brand: rec.brand, sector: rec.sector,
+                state: rec.state, region: rec.region, fyEndMonth: rec.fyEndMonth, years: rec.years,
+                serial: run.serial, stagedAt: now(),
+            });
+            maybeSettle();
+            return send(res, 204, undefined, cors);
+        }
+        return send(res, 503, 'busy', cors);
+    }
+
+    // Staged records into the benchmarks tables, and the percentiles
+    // published: at most every few hours, on any use, never in the way of an
+    // answer.
+    let settledAt = -Infinity, settling = null;
+    function maybeSettle() {
+        const t = now();
+        if (settling || t - settledAt < 4 * 3600e3) return settling;
+        settledAt = t;
+        settling = settle(store, t).catch(e => { log('settle:', e.message); }).then(() => { settling = null; published = null; });
+        return settling;
+    }
+    let published = null, publishedAt = 0;
+    async function publishedFile() {
+        if (!published || now() - publishedAt > 600e3) { published = await store.getPublished(); publishedAt = now(); }
+        return published || { v: 1, generated: null, minGroup: bench.MIN_GROUP, groups: [] };
+    }
+    async function benchmarksJson(req, res) {
+        maybeSettle();
+        return send(res, 200, await publishedFile(), { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=3600' });
     }
 
     function signedIn(req) {
@@ -205,6 +288,14 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
             if (!got) return send(res, 404, { error: 'no such run' }, noStore);
             return send(res, 200, { now: now(), run: got.run, events: await store.listEvents(m[1]) }, noStore);
         }
+        if (u.pathname === '/api/benchmarks' || u.pathname === '/api/benchmarks.csv') {
+            await maybeSettle();
+            const [orgs, years, staged] = await Promise.all([store.listOrgs(), store.listYears(), store.listStaged()]);
+            if (u.pathname.endsWith('.csv')) return send(res, 200, benchCsv(orgs, years), Object.assign({
+                'Content-Type': 'text/csv; charset=utf-8',
+                'Content-Disposition': 'attachment; filename="benchmarks-' + new Date(now()).toISOString().slice(0, 10) + '.csv"' }, noStore));
+            return send(res, 200, benchSummary(orgs, years, staged, await publishedFile()), noStore);
+        }
         if (u.pathname === '/api/dashboard') {
             const all = u.searchParams.get('days') === 'all';
             const d = all ? 'all' : days(u, 30, 366);
@@ -230,6 +321,8 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
         const u = new URL(req.url, 'http://x');
         Promise.resolve().then(() => {
             if (u.pathname === '/ingest') return ingest(req, res);
+            if (u.pathname === '/ingest/benchmark') return ingestBenchmark(req, res);
+            if (u.pathname === '/benchmarks.json' && req.method === 'GET') return benchmarksJson(req, res);
             if (u.pathname === '/healthz') return send(res, 200, 'ok');
             if (req.method !== 'GET') return send(res, 405, 'GET only');
             if (!signedIn(req)) return send(res, 403, 'not allowed');
@@ -239,6 +332,41 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
             if (!res.headersSent) send(res, 500, 'error');
         });
     });
+}
+
+// What the portal's Benchmarks area shows: every organisation by its key
+// (no name exists to show), its latest year, and how far each peer group is
+// from the minimum size.
+function benchSummary(orgs, years, staged, published) {
+    const latest = new Map();
+    for (const y of years) { const l = latest.get(y.orgKey); if (!l || y.fy > l.fy) latest.set(y.orgKey, y); }
+    const list = orgs.map(o => {
+        const l = latest.get(o.orgKey) || {};
+        return { key: o.orgKey.slice(0, 8), brand: o.brand, sector: o.sector, state: o.state, region: o.region,
+                 years: years.filter(y => y.orgKey === o.orgKey).length, latestFy: l.fy || null, size: bench.sizeBand(l.revenue),
+                 revenue: l.revenue === undefined ? null : l.revenue, donors: l.donors === undefined ? null : l.donors,
+                 retentionRate: l.retentionRate === undefined ? null : l.retentionRate, updated: o.updated };
+    }).sort((a, b) => a.sector.localeCompare(b.sector) || (b.revenue || 0) - (a.revenue || 0));
+    const bySector = {};
+    for (const o of list) {
+        const s = bySector[o.sector] || (bySector[o.sector] = { sector: o.sector, orgs: 0, sizes: {} });
+        s.orgs++;
+        if (o.size) s.sizes[o.size] = (s.sizes[o.size] || 0) + 1;
+    }
+    return { minGroup: bench.MIN_GROUP, orgs: list, yearRows: years.length, staged: staged.length,
+             sectors: Object.values(bySector).sort((a, b) => b.orgs - a.orgs),
+             published: { generated: published.generated, groups: published.groups.length } };
+}
+function benchCsv(orgs, years) {
+    const byKey = new Map(orgs.map(o => [o.orgKey, o]));
+    const figs = Object.keys(bench.FIGURES);
+    const head = ['org', 'brand', 'sector', 'state', 'region', 'fy_end_month', 'fy', 'size_band'].concat(figs);
+    const cell = v => v === undefined || v === null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+    const rows = years.filter(y => byKey.has(y.orgKey)).sort((a, b) => a.orgKey.localeCompare(b.orgKey) || a.fy - b.fy).map(y => {
+        const o = byKey.get(y.orgKey);
+        return [o.orgKey.slice(0, 8), o.brand, o.sector, o.state, o.region, o.fyEndMonth, y.fy, bench.sizeBand(y.revenue)].concat(figs.map(f => y[f]));
+    });
+    return [head].concat(rows).map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
 module.exports = { createApp, config };

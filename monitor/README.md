@@ -2,7 +2,8 @@
 
 A private portal showing every cloud run: runs in progress and the step each is
 on, whether each run worked, what went wrong when one didn't (with its
-diagnostics report), and a dashboard of runs over time.
+diagnostics report), and a dashboard of runs over time. It also keeps the
+benchmark store (`BENCHMARKING.md`, and "Benchmark records" in `EVENTS.md`).
 
 A cloud run happens entirely in the client's browser, so no server sees it
 unless the browser says so. `run_monitor.js` (served with the mapper, cloud
@@ -55,6 +56,8 @@ diagnostics. On a cloud run it now goes on its own. The button is unchanged.
 | `server/test_table.js` | the Table Storage store against Azurite (not in CI) |
 | `infra/deploy.sh` | creates and configures everything in Azure |
 | `infra/setup_deploy.sh` | once: lets GitHub Actions deploy on merge, with no stored secret |
+| `infra/enable_benchmarks.sh` | once: the benchmark key's secret, and the two benchmark paths past sign-in |
+| `server/lib/bench.js`, `server/lib/settle.js` | benchmark records: the checks, the organisation key, the percentiles, and moving staged records |
 
 ## Deploying
 

@@ -21,7 +21,7 @@ const STANDALONE = [
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
     'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
     'chartworkbook', 'firstyear', 'cloudprogress', 'modelingbrand', 'hftheatre', 'prospectingstyle', 'lastfullyear', 'shorthistory', 'averagegifts',
-    'runmonitor', 'runmonitorserver',
+    'runmonitor', 'runmonitorserver', 'benchmarks',
 ];
 
 // A pull request that changes only the run monitor (monitor/, and Markdown)
