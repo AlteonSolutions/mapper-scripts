@@ -1,9 +1,14 @@
-# Runs the suite on every pull request, except one that changes only
-# Markdown files (Duke, December 2026): no .md file is served or read by a
-# test, so the suite cannot tell such a change from no change. The check
-# still runs and passes, because "tests" is a required check and one that
-# never reports would leave the pull request waiting for ever. Anything else
-# in the change, or any doubt about what changed, runs everything.
+# Runs the suite on every pull request, scoped by what it changes (Duke,
+# December 2026):
+#
+#   only Markdown                 nothing runs; no .md file is served or read by a test
+#   only monitor/ (and Markdown)  the run monitor's own tests (suite.js --monitor):
+#                                 nothing a client loads has changed
+#   anything else                 everything
+#
+# The check reports either way, because "tests" is a required check and one
+# that never reports would leave the pull request waiting for ever. Any doubt
+# about what changed runs everything.
 #
 # Two sessions work in this repo at once, one per brand, and neither knows
 # about the other. Running the tests here rather than trusting each session to
@@ -40,10 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # docs=true only for a pull request whose every changed file ends in .md.
-      # The list comes from GitHub, not a diff here, so it is the pull
-      # request's own files however far main has moved; a failed lookup or an
-      # empty list leaves docs unset, and the suite runs.
+      # scope is docs, monitor or all, from the pull request's own files as
+      # GitHub lists them, however far main has moved. A failed lookup, an
+      # empty list or a push to main leaves it unset, and everything runs.
       - name: What changed
         id: changes
         if: github.event_name == 'pull_request'
@@ -52,13 +56,17 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" --jq '.[].filename') || exit 0
           echo "$files"
-          if [ -n "$files" ] && ! echo "$files" | grep -qv '\.md$'; then
-            echo "docs=true" >> "$GITHUB_OUTPUT"
-            echo "Markdown only - the suite is skipped."
+          [ -n "$files" ] || exit 0
+          if ! echo "$files" | grep -qv '\.md$'; then
+            echo "scope=docs" >> "$GITHUB_OUTPUT"
+            echo "Markdown only - nothing runs."
+          elif ! echo "$files" | grep -v '\.md$' | grep -qv '^monitor/'; then
+            echo "scope=monitor" >> "$GITHUB_OUTPUT"
+            echo "The run monitor only - its own tests run."
           fi
 
       - uses: actions/setup-node@v4
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         with:
           node-version: '22'
 
@@ -69,18 +77,18 @@ jobs:
       # instead, so a dependency added without its lock entry went unnoticed
       # here and every session's install dirtied the file.
       - name: Install
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         run: npm ci --no-audit --no-fund
 
       # Before the suite, because it is the cheap one and it fails for a
       # reason the suite cannot see: a branch rebased after it was stamped
       # carries a serial the branch that overtook it has already used.
       - name: Build serial
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         run: node tools/check_stamp.js
 
       - name: Install Chromium
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         run: npx playwright install --with-deps chromium
 
       # Every test is run even after one fails, and the failures are listed at
@@ -91,19 +99,20 @@ jobs:
       # with the reason. Three were added by another session and skipped here
       # for a day without anything saying so.
       - name: Every test accounted for
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         run: node test/alford/suite.js --check
 
       # A browser test whose wait runs out writes what the page was doing
       # here (test/alford/lib/hangwatch.js), kept below when the run fails.
       - name: Suite
-        if: steps.changes.outputs.docs != 'true'
+        if: steps.changes.outputs.scope != 'docs'
         env:
           HANG_DIR: ${{ github.workspace }}/hang-dumps
         run: |
           set -u
           failed=""
-          for t in $(node test/alford/suite.js); do
+          if [ "${{ steps.changes.outputs.scope }}" = monitor ]; then list=$(node test/alford/suite.js --monitor); else list=$(node test/alford/suite.js); fi
+          for t in $list; do
             echo "::group::$t"
             if node "test/alford/$t.js"; then
               echo "::endgroup::"

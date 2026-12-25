@@ -24,6 +24,13 @@ const STANDALONE = [
     'runmonitor', 'runmonitorserver',
 ];
 
+// A pull request that changes only the run monitor (monitor/, and Markdown)
+// runs these alone (Duke, 25 Dec 2026): nothing a client loads has changed,
+// so the deck and mapper tests cannot tell it from no change. The server
+// alone, and real pilot runs reporting to it, which is the contract between
+// the two. Every one of them is in STANDALONE as well.
+const MONITOR = ['runmonitorserver', 'runmonitor'];
+
 // Left out, each for a reason. Most want a deck the macro produced or a
 // client's workbook to compare against, and those hold donor data, so they
 // are not in the repo and are not going in it.
@@ -51,6 +58,9 @@ if (require.main === module) {
         const here = fs.readdirSync(__dirname)
             .filter(f => f.endsWith('.js'))
             .map(f => path.basename(f, '.js'));
+        const strays = MONITOR.filter(n => STANDALONE.indexOf(n) < 0);
+        strays.forEach(n => console.log('  FAIL ' + n + ' is in MONITOR but not STANDALONE'));
+        if (strays.length) process.exit(1);
         const loose = here.filter(n => STANDALONE.indexOf(n) < 0 && !NEEDS_MORE[n]);
         const gone = STANDALONE.concat(Object.keys(NEEDS_MORE))
             .filter(n => here.indexOf(n) < 0);
@@ -66,8 +76,9 @@ if (require.main === module) {
             STANDALONE.length, Object.keys(NEEDS_MORE).length);
         process.exit(0);
     }
-    // Default output is the list, for the workflow to loop over.
-    console.log(STANDALONE.join(' '));
+    // Default output is the list, for the workflow to loop over; --monitor,
+    // the run monitor's alone.
+    console.log((process.argv[2] === '--monitor' ? MONITOR : STANDALONE).join(' '));
 }
 
-module.exports = { STANDALONE: STANDALONE, NEEDS_MORE: NEEDS_MORE };
+module.exports = { STANDALONE: STANDALONE, NEEDS_MORE: NEEDS_MORE, MONITOR: MONITOR };

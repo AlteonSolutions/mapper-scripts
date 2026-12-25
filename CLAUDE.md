@@ -76,8 +76,10 @@ because the build reported success.
 
 ## Testing
 
-Every pull request runs the suite, except one that changes only `.md` files:
-CI still reports "tests" for it, green, without running anything. Which tests
+Every pull request runs the suite, scoped by what it changes: one that changes
+only `.md` files runs nothing, and one that changes only `monitor/` (and
+Markdown) runs the run monitor's tests (`MONITOR` in `suite.js`). CI still
+reports "tests" for both. Anything else, `mapper.js` included, runs everything. Which tests
 is `test/alford/suite.js`, not the workflow — add a test and put it in `STANDALONE` there, or in `NEEDS_MORE`
 with the reason it cannot run unattended. CI fails on a test file in neither
 list, because three were once added and silently skipped for a day.
