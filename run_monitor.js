@@ -20,6 +20,7 @@
     if (!Q || Q.__runMonitor) return;
 
     var URL_ = String(Q.url || '').replace(/\/+$/, '') + '/ingest';
+    var BENCH_URL = URL_ + '/benchmark';
     var BRAND = Q.brand, SERIAL = Q.serial;
     var LINE_MAX = 500, REPORT_MAX = 30000;
 
@@ -49,6 +50,30 @@
         return cut(txt.split('\n').map(function (l) { return cut(l, LINE_MAX); }).join('\n'), REPORT_MAX);
     }
 
+    function post(url, body) {
+        var sent = false;
+        try {
+            if (navigator.sendBeacon) sent = navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }));
+        } catch (e) { sent = false; }
+        if (!sent && window.fetch) {
+            fetch(url, { method: 'POST', mode: 'no-cors', keepalive: body.length < 60000,
+                         credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: body })
+                .catch(function () {});
+        }
+    }
+
+    // A run that is not a client's: a page on this machine, a browser driven
+    // by a test (navigator.webdriver), the local harness, or the synthetic
+    // client. The receiver drops known test names too, but says so here.
+    function isTest() {
+        try {
+            return !!navigator.webdriver
+                || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:'
+                || /test-upload/i.test(location.pathname)
+                || /synthetic/i.test(run && run.client || '');
+        } catch (e) { return false; }
+    }
+
     function send(ev) {
         try {
             // Once the tab is going, what it says while it is torn down
@@ -56,16 +81,7 @@
             if (!run || run.gone) return;
             ev.v = 1; ev.submissionId = run.id; ev.brand = BRAND; ev.serial = SERIAL; ev.source = 'cloud';
             ev.ts = new Date().toISOString(); ev.at = Math.round(now() - run.t0); ev.seq = run.seq++;
-            var body = JSON.stringify(ev);
-            var sent = false;
-            try {
-                if (navigator.sendBeacon) sent = navigator.sendBeacon(URL_, new Blob([body], { type: 'text/plain' }));
-            } catch (e) { sent = false; }
-            if (!sent && window.fetch) {
-                fetch(URL_, { method: 'POST', mode: 'no-cors', keepalive: body.length < 60000,
-                              credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: body })
-                    .catch(function () {});
-            }
+            post(URL_, JSON.stringify(ev));
         } catch (e) { /* never into the run */ }
     }
 
@@ -93,7 +109,7 @@
         run: function (meta, reporter) {
             meta = meta || {};
             run = { id: String(meta.submissionId || ''), seq: 0, t0: now(), reporter: reporter,
-                    stage: null, warnings: 0, ended: false };
+                    stage: null, warnings: 0, ended: false, client: cut(meta.clientName, 200) };
             send({
                 type: 'started',
                 client: { name: cut(meta.clientName, 200), email: cut(meta.email, 254) },
@@ -133,9 +149,25 @@
                                     : 'map', bytes: num(n) || 0 });
                 });
             } catch (e) { list = []; }
+            if (run) run.handed = how === 'handed';
             end({ type: 'finished',
                   outcome: how === 'handed' ? (run && run.warnings ? 'ok_with_warnings' : 'ok') : 'fallback',
                   warnings: run ? run.warnings : 0, files: list, report: report() });
+        },
+        // The client's figures for benchmarking, once per run and only after
+        // the files were handed over: the receiver takes a record only for a
+        // run it saw end well. rec is mapper.js's benchmarkRecord(): sector,
+        // state, fyEndMonth and the year rows. The contract is monitor/EVENTS.md,
+        // "Benchmark records". Nothing in it names the client; the receiver
+        // knows the run.
+        benchmark: function (rec) {
+            if (!run || !run.handed || run.benchSent || run.gone || !rec) return;
+            run.benchSent = true;
+            var body = { v: 1, submissionId: run.id, brand: BRAND, test: isTest(),
+                         state: typeof rec.state === 'string' ? rec.state : '',
+                         fyEndMonth: rec.fyEndMonth, years: (rec.years || []).slice(-15) };
+            if (rec.sector) body.sector = rec.sector;
+            post(BENCH_URL, JSON.stringify(body));
         },
         failed: function (label, detail) {
             end({ type: 'failed', label: cut(label, 200), detail: cut(detail, 1000),

@@ -59,11 +59,16 @@ const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': '
 // What reached the run monitor: the page is pointed at this server for it
 // (?runmonitor=), on every case, so a production run that so much as loads
 // the reporting script is seen doing it.
-const monitor = { script: 0, events: 0 };
+const monitor = { script: 0, events: 0, bench: [] };
 const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
     if (url === '/run_monitor.js') monitor.script++;
     if (url === '/__monitor/ingest') { monitor.events++; req.resume(); res.writeHead(204); return res.end(); }
+    if (url === '/__monitor/ingest/benchmark') {
+        let b = ''; req.on('data', c => b += c);
+        req.on('end', () => { monitor.bench.push(b); res.writeHead(204); res.end(); });
+        return;
+    }
     const file = path.join(ROOT, url === '/' ? '/test-upload-local.html' : url);
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         res.writeHead(404); return res.end('not here');
@@ -115,7 +120,7 @@ async function run(c, port) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    monitor.script = 0; monitor.events = 0;
+    monitor.script = 0; monitor.events = 0; monitor.bench = [];
     await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q
                     + '&runmonitor=' + encodeURIComponent('http://localhost:' + port + '/__monitor'),
                     { waitUntil: 'load' });
@@ -310,6 +315,15 @@ async function run(c, port) {
         [monitor.script > 0, await page.evaluate(() => !!window.MapperRunMonitorQ)], [c.pilot, c.pilot]);
     check(says(c, 'nothing is sent to the run monitor', 'the run reports to the run monitor'),
         monitor.events > 0, c.pilot);
+    // The benchmark record, the same: one from a pilot run that handed its
+    // files over, none from production. And never the client's name or email.
+    check(says(c, 'no benchmark record is sent', 'one benchmark record is sent'),
+        monitor.bench.length, c.pilot ? 1 : 0);
+    if (c.pilot && monitor.bench.length) {
+        const body = monitor.bench[0];
+        check('...flagged a test, and with neither the client\'s name nor email in it',
+            [JSON.parse(body).test, /gating test/i.test(body), body.indexOf(c.email) >= 0], [true, false, false]);
+    }
 
     if (errors.length) { fail++; console.log('  FAIL page errors: ' + errors.join(' | ')); }
     await browser.close();

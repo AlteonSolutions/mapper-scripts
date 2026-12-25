@@ -183,10 +183,14 @@ all time):
 
 One record per cloud run, sent once its files are handed over, after the
 run's `finished` event. Why it is built this way is `BENCHMARKING.md`. The
-receiver side is built (`monitor/server/lib/bench.js`); **the sender in
-`mapper.js` is not**, and is the shared layer's: pilot only, behind
-`CLOUD_DECK`, fire and forget like the run events, and held by
-`test/alford/pilotgating.js` to sending nothing on a production run.
+receiver side is `monitor/server/lib/bench.js`. The sender is the shared
+layer's: `benchmarkYears` in `alford_ppt_compute.js` works out the year rows,
+`benchmarkRecord` in `mapper.js` adds sector, state and year end, and the
+`benchmark` handler in `run_monitor.js` adds the run's id, brand and test
+flag and posts it. Pilot only, behind `CLOUD_DECK`, fire and forget like the
+run events, and held by `test/alford/pilotgating.js` to sending nothing on a
+production run. `test/alford/benchmarkrecord.js` checks the record from a
+real pilot run against `validateBenchmark` and the receiver.
 
 `POST <RUN_MONITOR_URL>/ingest/benchmark`, a JSON object, at most 64 KB,
 `text/plain` like the run events.
@@ -211,6 +215,13 @@ A year row: `fy`, the calendar year the fiscal year **ends** in (a July–June
 year ending June 2026 is `2026`), and any of these, each a non-negative
 number, left out where the run has no figure. Counts are whole numbers; rates
 and shares are between 0 and 1; amounts are dollars.
+
+Each is worked out the way the deck works out its own last-year figure, so a
+client's last year is the number on its slides. Two names say "gift" but are
+per donor, as on the deck: `medianGift` is the median of each donor's giving
+that year (the deck's median gift), and `giftsUnder250Share` the share of
+donors whose year's giving is under $250 (the deck's small-gift share). A
+major donor is one whose year's giving reaches the threshold.
 
 | figure | kind | figure | kind |
 | --- | --- | --- | --- |
