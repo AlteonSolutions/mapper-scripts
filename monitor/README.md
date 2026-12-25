@@ -50,6 +50,8 @@ diagnostics. On a cloud run it now goes on its own. The button is unchanged.
 | `server/server.js` | receiver, portal API and static portal |
 | `server/lib/` | validation, rate limits, the run rules, the two stores, the dashboard figures |
 | `server/public/` | the portal: runs, a run's detail, the dashboard |
+| `server/public/theme.js` | light or dark before the page paints: the toggle's choice, kept in the browser, else the system setting |
+| `server/public/fonts/` | Inter Tight, served by the app itself because the page's CSP allows no other origin; `OFL.txt` is its licence |
 | `server/test_table.js` | the Table Storage store against Azurite (not in CI) |
 | `infra/deploy.sh` | creates and configures everything in Azure |
 
