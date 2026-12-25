@@ -525,6 +525,61 @@
         return function () { try { window.MapperRunMonitorQ.push(arguments); } catch (e) {} };
     })();
 
+    // ---- The benchmark record (cloud runs only) ------------------------------
+    // What a finished cloud run tells the run monitor about the client for
+    // benchmarking (BENCHMARKING.md; the contract is monitor/EVENTS.md,
+    // "Benchmark records"). Figures and context only: no name, email, file
+    // name, address or donor's figure. run_monitor.js adds the run's id, brand
+    // and whether it is a test, and sends it.
+    var BENCH_SECTOR = { arts: 'arts_culture', environmental: 'environmental', education: 'education',
+        communityfoundation: 'family_foundation', healthcare: 'healthcare', humanservices: 'human_services',
+        religion: 'religion', associations: 'associations' };
+    var US_STATES = ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH '
+        + 'NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY').split(' ');
+    // Full names too, lowercased, in the same order as the codes.
+    var US_STATE_NAMES = ('alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|'
+        + 'district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|'
+        + 'maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|'
+        + 'new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|'
+        + 'pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|'
+        + 'washington|west virginia|wisconsin|wyoming').split('|');
+    function usState(v) {
+        var raw = String(v == null ? '' : v).trim(), code = raw.toUpperCase().replace(/\./g, '');
+        if (US_STATES.indexOf(code) >= 0) return code;
+        var at = US_STATE_NAMES.indexOf(raw.toLowerCase().replace(/\s+/g, ' '));
+        return at >= 0 ? US_STATES[at] : '';
+    }
+    // The state most of the client's donors live in (Duke, 23 Dec 2026: no
+    // intake field). Counted over donors who gave in the window, from the
+    // same State column the maps read. '' when no donor has a US state.
+    function benchmarkState(cons) {
+        try {
+            var st = cons.columns.indexOf('State'), tg = cons.columns.indexOf('Total Giving');
+            if (st < 0) return '';
+            var count = {}, best = '', most = 0;
+            cons.rows.forEach(function (r) {
+                if (tg >= 0 && !(Number(r[tg]) > 0)) return;
+                var code = usState(r[st]);
+                if (!code) return;
+                count[code] = (count[code] || 0) + 1;
+                if (count[code] > most) { most = count[code]; best = code; }
+            });
+            return best;
+        } catch (e) { return ''; }
+    }
+    function benchmarkRecord(out) {
+        var values = out.values || {};
+        var start = Number(values.FYStartMonthNumber);
+        var rec = {
+            state: lastComputeResult ? benchmarkState(lastComputeResult.constituent) : '',
+            fyEndMonth: start >= 1 && start <= 12 ? (start === 1 ? 12 : start - 1) : undefined,
+            years: out.benchmarkYears || []
+        };
+        var sector = BENCH_SECTOR[detectIndustry()];
+        if (sector) rec.sector = sector;
+        return rec;
+    }
+
     // ---- Submission diagnostics ------------------------------------------------
     // The submit button spins until the page navigates away, so a stall anywhere in
     // build -> encode -> POST looks identical to "still working".
@@ -2312,6 +2367,10 @@
                         }
                         MapperDiag.ok('Finished', 'your files are below - nothing was sent to the analytics flow');
                         runMonitor('finished', 'handed', pendingDeliverables.out.files, blob);
+                        // After finished, as the receiver takes a record only
+                        // for a run it has seen end well. Never on the fallback
+                        // to the analytics flow, which does not come here.
+                        try { runMonitor('benchmark', benchmarkRecord(pendingDeliverables.out)); } catch (e) {}
                         MapperDiag.persist();
                         MapperStatus.done('Ready to download');
                         btn.disabled = true;

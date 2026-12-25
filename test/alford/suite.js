@@ -21,7 +21,7 @@ const STANDALONE = [
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
     'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
     'chartworkbook', 'firstyear', 'cloudprogress', 'modelingbrand', 'hftheatre', 'prospectingstyle', 'lastfullyear', 'shorthistory', 'averagegifts',
-    'runmonitor', 'runmonitorserver', 'benchmarks',
+    'runmonitor', 'runmonitorserver', 'benchmarks', 'benchmarkrecord',
 ];
 
 // A pull request that changes only the run monitor (monitor/, and Markdown)
@@ -29,7 +29,7 @@ const STANDALONE = [
 // so the deck and mapper tests cannot tell it from no change. The server
 // alone, and real pilot runs reporting to it, which is the contract between
 // the two. Every one of them is in STANDALONE as well.
-const MONITOR = ['runmonitorserver', 'runmonitor', 'benchmarks'];
+const MONITOR = ['runmonitorserver', 'runmonitor', 'benchmarks', 'benchmarkrecord'];
 
 // Left out, each for a reason. Most want a deck the macro produced or a
 // client's workbook to compare against, and those hold donor data, so they

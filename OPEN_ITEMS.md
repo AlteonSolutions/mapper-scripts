@@ -95,7 +95,11 @@ expires in two years (re-run step 5 of `deploy.sh` to renew it).
 unattributed, so a deck can say where a client stands among organisations
 like it. Duke decided its six questions on 23 Dec 2026, and it has a review from the portal
 thread (open writes, joinability, the organisation key, Table Storage or
-Azure SQL). The run monitor it builds on is deployed, so it is next.
+Azure SQL). The receiver, store, percentiles and portal tab are built, and
+since s513 every cloud run that hands its files over sends its record
+(`benchmarkrecord.js`). Still to do: a real pilot run to watch it arrive in the
+portal's Benchmarks tab, and, once peer groups reach 10, a slide in each
+brand's deck.
 
 ## One Power Automate change, waiting on Duke
 

@@ -1481,7 +1481,116 @@
             .slice(0, limit);
     }
 
-    return { compute: compute, computeCharts: computeCharts, Table: Table,
+    // ---- benchmark figures -------------------------------------------------
+    // One row per fiscal year the Constituent Data has a column for, which is
+    // every year up to the last full one and none after (the run's own rule).
+    // fy is the year the fiscal year ends in, as the columns are named. The
+    // contract is monitor/EVENTS.md, "Benchmark records".
+    //
+    // Each figure is worked out the way the deck works out its own last-year
+    // figure, so the benchmark for a client's last year is the number on its
+    // slide: medianGift and giftsUnder250Share are per donor, of a donor's
+    // giving that year (TotalMedianGift, LYSmallGiftPercentage), and a major
+    // donor is one whose year's giving reaches the threshold. A figure the run
+    // cannot know is left out, never sent as 0: the year before a client's
+    // first has no retention, a client with no board list has no board
+    // figures, and consecutive-year donors and fundraising expenses are only
+    // known for the last year.
+    var NAMED_TYPES = { 'Individual': 'revenueIndividuals', 'Foundation': 'revenueFoundations',
+        'Family Foundation': 'revenueFoundations', 'Corporation': 'revenueCorporations',
+        'Organization': 'revenueOrganizations' };
+    function benchmarkYears(giftTable, consTable, params) {
+        var G = giftTable instanceof Table ? giftTable : new Table(giftTable.columns, giftTable.rows);
+        var C = consTable instanceof Table ? consTable : new Table(consTable.columns, consTable.rows);
+        params = params || {};
+        var years = [];
+        for (var i = 0; i < C.columns.length; i++) {
+            if (/^(19|20)\d\d$/.test(String(C.columns[i]))) years.push(Number(C.columns[i]));
+        }
+        years.sort(function (a, b) { return a - b; });
+        if (!years.length) return [];
+        var last = years[years.length - 1];
+        var types = C.col('Constituent Type') || [];
+        var board = C.col('Board Member?') || [];
+        var hasBoard = countifs(board, 'Y*') > 0;
+        var threshold = num(params.threshold);
+        var gFy = G.col('Gift FY') || [], gAmt = G.col('Gift Amount') || [];
+        var giftsIn = {};
+        for (var g = 0; g < gFy.length; g++) {
+            var a = num(gAmt[g]);
+            if (a !== null && a > 0) giftsIn[gFy[g]] = (giftsIn[gFy[g]] || 0) + 1;
+        }
+        // Whole numbers stay whole; money and rates keep their cents and
+        // four places, which is all a percentile needs.
+        function money(x) { return Math.round(x * 100) / 100; }
+        function rate(x) { return Math.round(x * 10000) / 10000; }
+        // A figure goes in only when it is a finite number: safe() answers ''
+        // for a division by nothing, and that is "unknown", not zero.
+        function put(row, k, v) { if (typeof v === 'number' && isFinite(v) && v >= 0) row[k] = v; }
+
+        return years.map(function (y) {
+            var row = { fy: y };
+            var giving = C.col(String(y)) || [];
+            var ret = C.col(y + ' Retention');
+            var prev = C.col(String(y - 1));
+            var donors = countifs(giving, '>0');
+            if (!donors) return row;
+            var revenue = sumifs(giving, giving, '>0');
+            put(row, 'revenue', money(revenue));
+            put(row, 'donors', donors);
+            put(row, 'gifts', giftsIn[y] || giftsIn[String(y)]);
+            put(row, 'medianGift', median(giving));
+            put(row, 'avgGiftPerDonor', money(revenue / donors));
+            put(row, 'giftsUnder250Share', rate(countifs(giving, '>0', giving, '<250') / donors));
+            // The top 1% by the year's giving, rounded up, as the deck does.
+            var top = Math.ceil(donors * 0.01), v = nums(giving).sort(function (p, q) { return q - p; }), t = 0;
+            for (var k = 0; k < top && k < v.length; k++) t += v[k];
+            put(row, 'top1PctShare', rate(t / revenue));
+            if (ret && prev) {
+                function n(status) { return countifs(ret, status, giving, '>0'); }
+                function avg(status) {
+                    var c = n(status);
+                    return c ? money(sumifs(giving, ret, status, giving, '>0') / c) : '';
+                }
+                var before = countifs(prev, '>0');
+                put(row, 'retentionRate', before ? rate(countifs(ret, 'Retained*') / before) : '');
+                put(row, 'newDonors', n('New Donor'));
+                put(row, 'retainedDonors', n('Retained*'));
+                put(row, 'recoveredDonors', n('Recovered'));
+                put(row, 'avgGiftNew', avg('New Donor'));
+                put(row, 'avgGiftRetained', avg('Retained*'));
+                put(row, 'avgGiftRecovered', avg('Recovered'));
+                put(row, 'upgradedDonors', countifs(ret, 'Retained - Increase'));
+                put(row, 'downgradedDonors', countifs(ret, 'Retained - Decrease'));
+            }
+            if (threshold !== null && threshold > 0) {
+                put(row, 'majorThreshold', threshold);
+                put(row, 'majorDonors', countifs(giving, '>=' + threshold));
+                put(row, 'majorRevenue', money(sumifs(giving, giving, '>=' + threshold)));
+            }
+            put(row, 'major10kDonors', countifs(giving, '>=10000'));
+            put(row, 'major10kRevenue', money(sumifs(giving, giving, '>=10000')));
+            if (hasBoard) {
+                put(row, 'boardDonors', countifs(board, 'Yes', giving, '>0'));
+                put(row, 'boardRevenue', money(sumifs(giving, board, 'Yes', giving, '>0')));
+            }
+            var byType = { revenueIndividuals: 0, revenueFoundations: 0, revenueCorporations: 0,
+                           revenueOrganizations: 0, revenueOther: 0 };
+            for (var r = 0; r < giving.length; r++) {
+                var amt = num(giving[r]);
+                if (amt === null || amt <= 0) continue;
+                byType[NAMED_TYPES[String(types[r] == null ? '' : types[r]).trim()] || 'revenueOther'] += amt;
+            }
+            for (var key in byType) put(row, key, money(byType[key]));
+            if (y === last) {
+                put(row, 'consecutive5Donors', countifs(C.col('Consecutive Year Donor') || [], 'Yes'));
+                put(row, 'fundraisingExpenses', num(params.fundraisingExpenses));
+            }
+            return row;
+        });
+    }
+
+    return { compute: compute, computeCharts: computeCharts, Table: Table, benchmarkYears: benchmarkYears,
              _internals: { median: median, countifs: countifs, sumifs: sumifs, matcher: matcher,
                            giftLevels: GIFT_LEVELS, levelsFor: levelsFor,
                            thresholdLevelIndex: thresholdLevelIndex,

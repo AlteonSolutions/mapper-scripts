@@ -279,6 +279,13 @@
                     if (mapResult.maps.files.interactive) out.interactive = mapResult.maps.files.interactive;
                 }
                 if (mapError) out.mapError = mapError;
+                // The client's figures by fiscal year, for the benchmark record
+                // a cloud run sends once its files are handed over. Worked out
+                // here because the tables are here; a fault in it costs the
+                // record, never the files.
+                try {
+                    out.benchmarkYears = root.AlfordPPTCompute.benchmarkYears(result.gift, result.constituent, params);
+                } catch (e) { out.benchmarkYears = null; }
                 // Handed back rather than only logged, so the caller can raise
                 // it as a warning: a deck with a write that went nowhere looks
                 // finished and is not.
