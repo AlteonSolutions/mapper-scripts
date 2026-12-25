@@ -41,13 +41,12 @@ jobs:
         with:
           node-version: '22'
 
-      # The pull request already ran the whole suite; these are the monitor's
-      # own tests again on exactly what is about to ship. They need no
-      # dependencies.
-      - name: Monitor tests
-        run: |
-          node test/alford/runmonitorserver.js
-          node test/alford/runmonitor.js
+      # The pull request already ran the whole suite; this is the server's own
+      # test again on exactly what is about to ship. It needs no dependencies.
+      # (runmonitor.js tests the sender in mapper.js, not the server, and
+      # needs the repo's full install - the suite covers it.)
+      - name: Server tests
+        run: node test/alford/runmonitorserver.js
 
       - uses: azure/login@v2
         with:
