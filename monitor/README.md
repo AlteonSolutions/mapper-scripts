@@ -54,6 +54,7 @@ diagnostics. On a cloud run it now goes on its own. The button is unchanged.
 | `server/public/fonts/` | Inter Tight, served by the app itself because the page's CSP allows no other origin; `OFL.txt` is its licence |
 | `server/test_table.js` | the Table Storage store against Azurite (not in CI) |
 | `infra/deploy.sh` | creates and configures everything in Azure |
+| `infra/setup_deploy.sh` | once: lets GitHub Actions deploy on merge, with no stored secret |
 
 ## Deploying
 
@@ -77,7 +78,19 @@ or somewhere else.
 4. Make a test run of each brand with the flag and watch each appear live in
    the portal, then finish.
 
-To ship a server change, from the repo's root:
+A server change ships itself: merging it to main runs
+`.github/workflows/deploy-monitor.yml`, which builds the image tagged with the
+commit, points the app at it, and checks the settings survived and the API is
+still private. To redeploy main as it is, use "Run workflow" on that
+workflow in the Actions tab. To go back, activate an older revision in the
+Container App's Revisions page; each revision's image tag is its commit.
+
+That needs a one-time setup, `infra/setup_deploy.sh`, run in Cloud Shell. It
+lets this repository's deploy job sign in to Azure with no stored secret,
+able to change only this app and its registry, and prints the four
+repository variables to add.
+
+By hand, from the repo's root, still works:
 
 ```bash
 az containerapp up -n mapper-runs -g rg-donormaps --source monitor/server

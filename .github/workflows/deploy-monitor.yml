@@ -1,0 +1,85 @@
+# Deploys the run monitor (monitor/server) to its Container App when a change
+# to it reaches main, so nobody has to run `az containerapp up` by hand. Also
+# runnable from the Actions tab ("Run workflow") to redeploy main as it is.
+#
+# Signs in to Azure with OpenID Connect: no secret is stored in GitHub, and
+# the identity can change only the mapper-runs app and its registry. Set up
+# once with monitor/infra/setup_deploy.sh, which prints the variables below.
+#
+# The image is tagged with the commit, so the app's revision history says
+# which commit each revision runs, and going back is choosing an older
+# revision in the portal.
+name: Deploy run monitor
+
+on:
+  push:
+    branches: [main]
+    paths: ['monitor/server/**', '.github/workflows/deploy-monitor.yml']
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+# One deploy at a time, in the order merged.
+concurrency:
+  group: deploy-monitor
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: monitor-production
+    env:
+      RG: rg-donormaps
+      APP: mapper-runs
+      ACR: ${{ vars.AZURE_ACR }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The pull request already ran the whole suite; these are the monitor's
+      # own tests again on exactly what is about to ship. They need no
+      # dependencies.
+      - name: Monitor tests
+        run: |
+          node test/alford/runmonitorserver.js
+          node test/alford/runmonitor.js
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build the image in the registry
+        run: az acr build -r "$ACR" -t "$APP:${{ github.sha }}" monitor/server
+
+      - name: Point the app at it
+        run: az containerapp update -n "$APP" -g "$RG" --image "$ACR.azurecr.io/$APP:${{ github.sha }}" -o none
+
+      # The settings live on the app, not in the image, so a deploy keeps
+      # them. Checked anyway: a missing one fails here, not on a client's run.
+      - name: Settings survived
+        run: |
+          have=$(az containerapp show -n "$APP" -g "$RG" --query "properties.template.containers[0].env[].name" -o tsv)
+          for v in STORE TABLE_ENDPOINT ALLOWED_ORIGINS ALLOWED_USERS TRUST_PROXY STALE_MINUTES; do
+            echo "$have" | grep -qx "$v" || { echo "::error::$v is missing from the app's settings"; exit 1; }
+          done
+
+      # Live, and still private: health answers, the API does not without
+      # sign-in.
+      - name: Live and private
+        run: |
+          fqdn=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+          for i in $(seq 1 30); do
+            [ "$(curl -s "https://$fqdn/healthz")" = ok ] && break
+            sleep 10
+          done
+          [ "$(curl -s "https://$fqdn/healthz")" = ok ] || { echo "::error::/healthz is not answering"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$fqdn/api/runs")
+          [ "$code" != 200 ] || { echo "::error::/api/runs answered without sign-in"; exit 1; }
+          echo "deployed ${{ github.sha }} to https://$fqdn"
