@@ -29,7 +29,7 @@ const STANDALONE = [
 // so the deck and mapper tests cannot tell it from no change. The server
 // alone, and real pilot runs reporting to it, which is the contract between
 // the two. Every one of them is in STANDALONE as well.
-const MONITOR = ['runmonitorserver', 'runmonitor'];
+const MONITOR = ['runmonitorserver', 'runmonitor', 'benchmarks'];
 
 // Left out, each for a reason. Most want a deck the macro produced or a
 // client's workbook to compare against, and those hold donor data, so they
