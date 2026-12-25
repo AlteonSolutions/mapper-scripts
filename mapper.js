@@ -2751,6 +2751,9 @@
     }
 
     function showUploadValidationError(errors) {
+        // The file is done with, so the "Still working" note five seconds into a
+        // read must not appear under what to fix, or stay there if it already has.
+        clearSlowWatch();
         workbook = null;
         var fi = document.getElementById('fileInput'); if (fi) fi.value = '';
         var dn = document.getElementById('uploadNote'); if (dn) dn.style.display = '';
@@ -2832,6 +2835,7 @@
             }
             function bail(err) {
                 console.error('Mapper: reading the workbook failed —', err);
+                clearSlowWatch();
                 var uploadBox = document.getElementById('uploadBox');
                 uploadBox.style.cursor = 'pointer';
                 uploadBox.innerHTML = uploadIconSvg;
@@ -2994,7 +2998,7 @@
                     var ok;
                     try { ok = phases[i][1](); }
                     catch (err) { bail(err); return; }
-                    if (ok === false) return;
+                    if (ok === false) { clearSlowWatch(); return; }
                     setRead(20 + ((i + 1) / phases.length) * 80);
                     step(i + 1);
                 }, 16);
