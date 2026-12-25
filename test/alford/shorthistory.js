@@ -17,6 +17,11 @@
  * first, so the count is made again at submit, which also catches a month
  * changed after the upload.
  *
+ * A file turned away at upload, for too little history or a missing sheet,
+ * is done with: the "Still working" note that a read shows after five
+ * seconds must not follow it (it did, under the list of what to fix, until
+ * 25 Dec 2026).
+ *
  * The files are written relative to today, so the fiscal years they cover
  * stay the same distance from the present whenever this runs.
  */
@@ -62,6 +67,14 @@ function upload(name, fullYears) {
     return f;
 }
 const ONE = upload('one year.xlsx', 1);
+// A workbook with no Gift Data sheet, which the read turns away by itself.
+const NO_GIFTS = (() => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Constituent ID'], ['C1']]), 'Constituent Data');
+    const f = path.join(TMP, 'no gift sheet.xlsx');
+    XLSX.writeFile(wb, f);
+    return f;
+})();
 const TWO = upload('two years.xlsx', 2);
 
 const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
@@ -141,6 +154,14 @@ async function submit(page, email) {
     await page.click('#customSubmitBtn');
 }
 
+// "Still working - a large file can take a minute or two..." appears five
+// seconds into a read (SLOW_READ_MS). Under a file that has been turned away
+// it told the client to wait instead of fixing the file.
+const slowNoteShown = page => page.evaluate(() => {
+    const n = document.getElementById('mapperSlowNote');
+    return !!(n && n.style.display !== 'none' && n.offsetParent);
+});
+
 const shownError = page => page.evaluate(() => {
     const e = document.getElementById('allDoneError');
     return e && e.style.display !== 'none' ? e.textContent : '';
@@ -158,6 +179,8 @@ const shownError = page => page.evaluate(() => {
             check('refused at upload, as it always was', r.state, 'rejected');
             check('...for want of six years',
                 /at least 6 years of history/.test(await r.page.textContent('#uploadBox')), true);
+            await r.page.waitForTimeout(6500);
+            check('and no "Still working" note under what to fix, six seconds on', await slowNoteShown(r.page), false);
             await r.page.close();
 
             console.log('\n' + b.who + ' on the pilot, two full fiscal years (' + fy(LAST - 1) + ', ' + fy(LAST) + ')');
@@ -202,6 +225,21 @@ const shownError = page => page.evaluate(() => {
             check('refused for want of six years, and nothing more',
                 (await r.page.$$eval('#uploadBox li', e => e.map(x => x.textContent))).map(t => /at least 6 years/.test(t)), [true]);
             await r.page.close();
+        }
+
+        console.log('\nA workbook with no Gift Data sheet');
+        {
+            const page = await browser.newPage();
+            await page.goto(base + '/test-upload-local.html?brand=alford&clouddeck=1', { waitUntil: 'load' });
+            await page.evaluate(() => { window.__alerts = []; window.alert = m => window.__alerts.push(String(m)); });
+            const sector = await page.$('.category-btn-icon');
+            if (sector) { await sector.click(); await page.waitForSelector('#fileInput', { state: 'attached', timeout: 20000 }); }
+            await page.setInputFiles('#fileInput', NO_GIFTS);
+            await page.waitForFunction(() => window.__alerts.length > 0, null, { timeout: 30000 });
+            check('is turned away', await page.evaluate(() => window.__alerts), ['Error: No Gift Data sheet found!']);
+            await page.waitForTimeout(6500);
+            check('and no "Still working" note follows, six seconds on', await slowNoteShown(page), false);
+            await page.close();
         }
     } finally {
         await browser.close();
