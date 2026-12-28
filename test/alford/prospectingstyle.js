@@ -16,7 +16,7 @@
  *     set height;
  *   - the file keeps the rules Office enforces (packagecheck.js);
  *   - a run with no brand colour stops rather than handing over a plain file;
- *   - Hey Fundraiser!'s opens on the Money Map dashboard: six circles, each
+ *   - Hey Fundraiser!'s opens on the Money Map dashboard: a circle per list, each
  *     showing its list's count and opening that list; no other brand's does.
  *
  * --out keeps the files, to render and look at. A brand added to the pilot is
@@ -77,16 +77,19 @@ function dashboard(z, dash, back) {
     const target = id => (new RegExp('Id="' + id + '"[^>]*Target="([^"]+)"').exec(rels) || [])[1];
     const seen = draw.match(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g).filter(a => /hlinkClick/.test(a)).map(a => {
         const name = /textlink="([^"]+)"/.exec(a)[1];
-        const cell = new RegExp('<definedName name="' + name + '">\'Prospect Dashboard\'!\\$(A[A-F])\\$7<').exec(wb);
+        const cell = new RegExp('<definedName name="' + name + '">\'Prospect Dashboard\'!\\$(A[A-H])\\$7<').exec(wb);
         const c = cell && back.Sheets['Prospect Dashboard'][cell[1] + '7'];
         return [[...a.matchAll(/<a:t>([^<]*)/g)].map(m => m[1]).join('').replace(/\d+$/, ''),
                 +/type="TxLink">[\s\S]*?<a:t>(\d+)</.exec(a)[1], c && c.v, c && c.f, target(/hlinkClick [^>]*r:id="([^"]+)"/.exec(a)[1])];
     });
     const want = (label, tab) => [label, sheets[tab].length - 1, sheets[tab].length - 1, "COUNTA('" + tab + "'!$A$2:$A$1048576)", "#'" + tab + "'!A1"];
-    check('six circles: what each says, counts and opens', seen, [
+    check('a circle for every list: what each says, counts and opens', seen, [
         want('TotalProspects', 'All Prospects'), want('Renewal Prospects', 'Renewals'), want('Major Gift Prospects', 'Major Gift Prospects'),
         want('Lapsed Major Donors', 'Lapsed Major Donors'), want('Mid-Level Prospects', 'Mid-Level Giving Prospects'),
-        want('Planned Giving Prospects', 'Planned Giving Prospects')]);
+        want('Planned Giving Prospects', 'Planned Giving Prospects'),
+        want('DecreasedGiving Donors', 'Decreased Giving Donors'), want('ConsecutiveGiving Donors', 'Consecutive Giving Donors')]
+        .sort((a, b) => names.indexOf(a[4].slice(2, -4)) - names.indexOf(b[4].slice(2, -4))));
+    check('and no list without one', seen.map(s => s[4].slice(2, -4)).sort(), names.slice().sort());
     check('no count left unfilled', /\{\{/.test(draw), false);
     check('the logo is in it', [target(dash.imageRel), z['xl/media/image1.png'][1]], ['../media/image1.png', 80]);
     const none = Object.assign({}, sheets, { Renewals: sheets.Renewals.slice(0, 1) });
