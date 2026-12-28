@@ -30,9 +30,9 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   table start at its first year, with no blank years in front (the journey
   still shows from two years, as Duke decided); a January fiscal year reads
   2025 instead of FY25 everywhere; and the download panel lists her two
-  walkthrough videos. **The video URLs are placeholders** on example.com:
-  swap them in `HF_VIDEOS` in `mapper.js` when Mary sends the real ones, or
-  blank one to drop its line. Mary asked for them in "the email that sends
+  walkthrough videos. **Hidden since 28 Dec** at Duke's request, until he has
+  the real links: put them in `HF_VIDEOS` in `mapper.js` and the section comes
+  back. Mary asked for them in "the email that sends
   each client's deck"; there is no such email in this code, so they went in
   the panel instead, as Duke chose.
 

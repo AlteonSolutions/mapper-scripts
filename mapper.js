@@ -310,11 +310,11 @@
     // Mary's two walkthrough videos, listed under the files in Hey
     // Fundraiser!'s download panel. The one place the links live: change a
     // url here to swap it, and leave one blank ('') to drop its line. Both
-    // are placeholders until Mary sends the real ones. HF only - no other
-    // brand's panel shows them.
+    // are blank, so the section is hidden, until Duke has the real ones (28
+    // Dec 2026). HF only - no other brand's panel shows them.
     var HF_VIDEOS = [
-        { label: 'How to read your analytics', url: 'https://example.com/heyfundraiser/how-to-read-your-analytics' },
-        { label: 'How to read your money map', url: 'https://example.com/heyfundraiser/how-to-read-your-money-map' }
+        { label: 'How to read your analytics', url: '' },
+        { label: 'How to read your money map', url: '' }
     ];
 
     // Where the donor maps come from. There is deliberately no default: the
