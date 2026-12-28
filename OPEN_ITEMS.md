@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 24 Dec 2026, run monitor retention and an all-time dashboard, on `claude/nice-mendel-iws90c`.
+Last touched: 28 Dec 2026, HF's median label settled, on `claude/hf-label-settled`.
 
 ---
 
@@ -18,9 +18,6 @@ Merged and live behind `?clouddeck=1`, not yet piloted. Steps 1-6 of
   real mapper and checks the deck handed back. When a real HF upload exists,
   run `node test/alford/hfdeck.js <upload.xlsx> --event "<appeal>=<event>:Gift" ...`
   on it, and the deck its pilot run produced with `--deck`.
-- **"Donor Lifetime Value" was relabelled "Median Donor Lifetime Value"** on
-  the takeaways slide, because the figure is a median. A design decision made
-  in code; confirm with HF's designer.
 - **Donor Spotlight shows up to ten years** where the design shows five, and
   stays that way: Duke's decision, 23 Dec. It is the shared compute's
   behaviour, and matches the macro. HF now labels them
