@@ -43,6 +43,7 @@
     // profile's module against what its file actually sets.
     var GLOBALS = { alford_ppt_compute: 'AlfordPPTCompute', alford_deck: 'AlfordDeck',
                     alford_deck_fill: 'AlfordDeckFill', hf_deck_fill: 'HFDeckFill',
+                    hf_money_map: 'HFMoneyMap',
                     alford_workbooks: 'AlfordWorkbooks',
                     alford_modeling: 'AlfordModeling', alford_maps: 'AlfordMaps' };
 
@@ -76,7 +77,11 @@
             deck: 'templates/hf/HF_Analytics_Deck.pptx',
             macro: 'templates/hf/HF_Analytics_Macro.xlsm',
             fillModule: 'hf_deck_fill',
-            colour: '56153C'
+            colour: '56153C',
+            // HF calls the prospecting workbook its Money Map, and it opens on
+            // a dashboard of counts. A brand without this gets the lists alone.
+            dashboardModule: 'hf_money_map',
+            prospectingName: 'Money Map'
         }
     };
 
@@ -138,7 +143,7 @@
     var _ready = {};
     function ready(brand) {
         var profile = profileFor(brand);
-        var modules = SHARED.concat([profile.fillModule]);
+        var modules = SHARED.concat([profile.fillModule], profile.dashboardModule || []);
         if (_ready[profile.fillModule]) return _ready[profile.fillModule];
         _ready[profile.fillModule] = (function () {
             var chain = Promise.resolve();
@@ -201,10 +206,10 @@
             step('Working out the numbers', { stage: 'numbers' });
             var values = root.AlfordPPTCompute.compute(result.gift, result.constituent, params);
 
-            step('Building the prospecting workbook', { stage: 'prospecting' });
+            step(profile.prospectingName ? 'Building your ' + profile.prospectingName : 'Building the prospecting workbook', { stage: 'prospecting' });
             var prospectingSheets = root.AlfordWorkbooks.prospecting(result);
             var prospecting = root.AlfordWorkbooks.toBytes(prospectingSheets, XLSX, root.fflate,
-                { colour: profile.colour });
+                { colour: profile.colour, dashboard: profile.dashboardModule && root[GLOBALS[profile.dashboardModule]] });
 
             // Geocoding is minutes of waiting on someone else's service, and the
             // templates are a few megabytes off a CDN, so the two overlap rather

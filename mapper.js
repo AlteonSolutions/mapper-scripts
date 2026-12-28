@@ -856,7 +856,7 @@
             { id: 'entries',     label: 'Checking your entries',            est: 0.3 },
             { id: 'datafile',    label: 'Preparing the data file',          est: 2 },
             { id: 'numbers',     label: 'Working out the numbers',          est: 0.6 },
-            { id: 'prospecting', label: 'Building the prospecting workbook', est: 0.6 },
+            { id: 'prospecting', label: isHF ? 'Building your Money Map' : 'Building the prospecting workbook', est: 0.6 },
             { id: 'template',    label: 'Fetching the deck template',       est: 3 },
             { id: 'maps',        label: 'Making the donor maps',            est: null },
             { id: 'deck',        label: 'Filling the deck',                 est: 1.5 },
@@ -4732,8 +4732,9 @@
             out.files = [
                 { name: safe + ' Analytics.pptx', bytes: out.deck,
                   what: 'The deck' },
-                { name: safe + ' Prospecting.xlsx', bytes: out.prospecting,
-                  what: 'Donor and prospect lists' },
+                // Hey Fundraiser!'s name for it (Duke, 28 Dec 2026).
+                { name: safe + (isHF ? ' Money Map.xlsx' : ' Prospecting.xlsx'), bytes: out.prospecting,
+                  what: isHF ? 'Money Map' : 'Donor and prospect lists' },
                 { name: safe + ' Interactive Modeling.xlsx', bytes: out.modeling,
                   what: 'Giving targets and projections' },
             ];

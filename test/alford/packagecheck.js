@@ -91,6 +91,7 @@ function check(file) {
       const tg = /Target="([^"]+)"/.exec(r);
       if (id) declared[id[1]] = true;
       if (!tg || /TargetMode="External"/.test(r)) return;
+      if (tg[1][0] === '#' && /\/hyperlink"/.test(r)) return;   // a place in this workbook, which Excel writes with no mode
       const abs = resolve(owner || 'x', tg[1]);
       if (abs && !zip[abs]) problems.push('relationship points at nothing: ' + rp + ' -> ' + tg[1]);
     });
