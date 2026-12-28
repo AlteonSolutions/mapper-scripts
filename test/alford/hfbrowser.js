@@ -188,9 +188,12 @@ async function run(port) {
             page.locator('#mapperFiles .mf-row').nth(i).locator('.mf-btn').click()]);
         await dl.saveAs(path.join(OUT, names[i]));
     }
-    // Mary's two videos sit under the files, each a link out in a new tab
+    // Mary's videos sit under the files, each a link out in a new tab, once they
+    // have links; until then the section is not drawn, heading and all
     const videos = await page.$$eval('#mapperFiles .mf-video a', e => e.map(a =>
-        [a.textContent, /^https:\/\//.test(a.getAttribute('href')), a.target]));
+        [a.textContent, a.getAttribute('href'), a.target]));
+    const linked = [...fs.readFileSync(path.join(ROOT, 'mapper.js'), 'utf8').split('var HF_VIDEOS = [')[1].split('];')[0]
+        .matchAll(/label: '([^']+)', url: '([^']*)'/g)].filter(m => m[2]).map(m => [m[1], m[2], '_blank']);
     // Duke's rule for every brand, December 2026: the warning that the files go with the
     // page stays, as a small gray line under the list and never a yellow box.
     // The rule the mapper's own shell puts on this card, which the test page's lacks.
@@ -203,8 +206,9 @@ async function run(port) {
         const s = getComputedStyle(e);
         return [/only on this page/.test(e.textContent), s.fontSize, s.color, s.backgroundColor];
     }), [true, '12.5px', 'rgb(107, 114, 128)', 'rgba(0, 0, 0, 0)']);
-    check('the two walkthrough videos are linked', videos,
-        [['How to read your analytics', true, '_blank'], ['How to read your money map', true, '_blank']]);
+    check('the walkthrough videos that have a link are shown', videos, linked);
+    check('and with none, no section at all', await page.$$eval('#mapperFiles .mf-videos', e => e.length), linked.length ? 1 : 0);
+    check('no placeholder reaches a client', videos.filter(v => !/^https:\/\//.test(v[1]) || /example\.com/.test(v[1])), []);
     await page.locator('#mapperFiles').screenshot({ path: path.join(OUT, 'panel.png') });
     check('nothing went to the analytics flow', await page.evaluate(() => window.__submitted), null);
     const dataFile = await page.evaluate(() => {
