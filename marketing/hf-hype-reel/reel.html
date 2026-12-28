@@ -81,6 +81,14 @@
   .tabs { display:flex; gap:4px; padding:10px 12px; background:#f6f1f4; border-top:1px solid #e3dade; }
   .tab { font-size:16px; padding:7px 12px; border-radius:6px 6px 0 0; color:#6b5a63; background:#ece4e9; font-weight:600; white-space:nowrap; }
   .tab.on { background:var(--plum); color:#fff; }
+  .dash { position:relative; height:640px; background:#F8F1EA; }
+  .dash img { position:absolute; left:50%; top:26px; width:400px; margin-left:-200px; }
+  .circ:nth-child(4) { z-index:2; }
+  .circ { position:absolute; width:226px; height:226px; border-radius:50%; border:2px dashed #E5B8D4; }
+  .circ b { position:absolute; inset:7px; border-radius:50%; background:#EAC6C0; border:3px solid #BA2785; }
+  .circ div { position:absolute; left:0; right:0; text-align:center; color:var(--plum); }
+  .circ .cn { top:64px; font-size:52px; font-weight:700; line-height:1; }
+  .circ .ct { top:124px; font-size:19px; font-weight:500; line-height:1.25; }
   .side h2 { font-weight:700; font-size:68px; color:var(--plum); line-height:1.05; }
   .side p { font-weight:500; font-size:32px; color:#5a4650; line-height:1.4; margin-top:26px; }
   .chips { margin-top:30px; display:flex; flex-wrap:wrap; gap:12px; }
@@ -156,7 +164,7 @@
   <svg class="arrowsvg" width="1920" height="1080"><path id="D_ap" fill="none" stroke="#BBA16F" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/><path id="D_ah" fill="none" stroke="#BBA16F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <div class="abs win" id="D_win" style="left:800px; top:130px; width:1020px;">
     <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Money Map.xlsx</div></div>
-    <table id="D_tbl"></table>
+    <div class="dash" id="D_dash"><img src="assets/wordmark.png"></div>
     <div class="tabs" id="D_tabs"></div>
   </div>
 </div>
@@ -307,14 +315,16 @@ const backOut = (x, c = 1.3) => 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(
 
 const LISTS = ['Renewals', 'Major Gift', 'Lapsed Major', 'Mid-Level', 'Planned Giving'];
 $('D_chips').innerHTML = LISTS.map(l => '<span class="chip">' + l + '</span>').join('');
-$('D_tbl').innerHTML = '<tr><th>ID</th><th>Name</th>' + LISTS.map(l => '<th>' + l + '</th>').join('') + '</tr>'
-  + D.P.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td>' + r[2].map(v => '<td>' + (v === 'Yes' ? '<span class="yes">Yes</span>' : '') + '</td>').join('') + '</tr>').join('');
+// The Money Map's own first page: a circle for every list, in the file's order, its count from data.js
+const CIRC = ['Total<br>Prospects', 'Renewal<br>Prospects', 'Major Gift<br>Prospects', 'Lapsed Major<br>Donors',
+  'Mid-Level<br>Prospects', 'Planned Giving<br>Prospects', 'Decreased<br>Giving Donors', 'Consecutive<br>Giving Donors'];
+const circs = D.counts.map((c, i) => { const d = document.createElement('div'); d.className = 'circ';
+  d.style.left = (22 + (i % 4) * 250) + 'px'; d.style.top = (150 + Math.floor(i / 4) * 242) + 'px';
+  d.innerHTML = '<b></b><div class="cn"></div><div class="ct">' + CIRC[i] + '</div>'; $('D_dash').appendChild(d); return d; });
 const tabNames = { 'All Prospects': 'All', 'Major Gift Prospects': 'Major Gift', 'Lapsed Major Donors': 'Lapsed Major',
   'Mid-Level Giving Prospects': 'Mid-Level', 'Planned Giving Prospects': 'Planned Giving', 'Decreased Giving Donors': 'Decreased',
   'Consecutive Giving Donors': 'Consecutive', 'Renewals': 'Renewals' };
-$('D_tabs').innerHTML = D.counts.map((c, i) => '<span class="tab' + (i === 0 ? ' on' : '') + '">' + tabNames[c[0]] + ' · ' + c[1] + '</span>').join('');
-const dRows = [...$('D_tbl').querySelectorAll('tr')].slice(1);
-const pills = [...$('D_tbl').querySelectorAll('.yes')];
+$('D_tabs').innerHTML = '<span class="tab on">Prospect Dashboard</span>' + D.counts.map(c => '<span class="tab">' + tabNames[c[0]] + '</span>').join('');
 const chips = [...$('D_chips').children];
 
 $('E_tbl').innerHTML = '<tr><th>Source</th><th>Growth</th><th>FY24</th><th>FY25</th><th>FY26</th><th>Target FY27</th><th>Target FY28</th><th>Target FY29</th></tr>'
@@ -490,22 +500,20 @@ function render(T) {
   { const t = loc(T, 'D'), s = O.D;
     const w = eo(prog(t, s + 0.1, s + 0.7)); show($('D_win'), w, 0, 120 * (1 - w));
     const sd = eo(prog(t, s + 0.2, s + 0.8)); show($('D_side'), sd, -60 * (1 - sd), 0);
-    dRows.forEach((r, i) => { const p = eo(prog(t, s + 0.5 + i * 0.09, s + 0.8 + i * 0.09)); r.style.opacity = p; r.style.transform = 'translateX(' + (30 * (1 - p)) + 'px)'; });
-    pills.forEach((pl, i) => { const p = prog(t, s + 0.9 + i * 0.07, s + 1.2 + i * 0.07); pl.style.transform = 'scale(' + (p ? back(p) : 0) + ')'; });
+    circs.forEach((c, i) => { const p = prog(t, s + 0.5 + i * 0.09, s + 0.85 + i * 0.09); c.style.opacity = clamp(p * 3); c.style.transform = 'scale(' + (p ? backOut(p) : 0) + ')';
+      c.querySelector('.cn').textContent = Math.round(D.counts[i][1] * eo(prog(t, s + 0.55 + i * 0.09, s + 1.25 + i * 0.09))); });
     chips.forEach((c, i) => { const p = eo(prog(t, s + 0.8 + i * 0.12, s + 1.1 + i * 0.12)); c.style.opacity = p; c.style.transform = 'translateY(' + (16 * (1 - p)) + 'px)'; });
-    // the Major Gift column, bracketed, and the count of major gift prospects
-    { const r = T - SC.D[0], th = $('D_tbl').rows[0].cells[3], last = $('D_tbl').rows[$('D_tbl').rows.length - 1].cells[3];
-      const a = th.getBoundingClientRect(), b = last.getBoundingClientRect();
+    // the Major Gift circle lights up as its count lands beside it
+    { const r = T - SC.D[0];
       $('D_ring').style.opacity = 0;
       const big = $('D_big'), n = big.querySelector('.n'), q = eo(prog(r, 3.0, 3.5));
       big.style.opacity = q; big.style.transform = 'translateY(' + (40 * (1 - q)) + 'px)';
-      n.textContent = Math.round(55 * eo(prog(r, 3.0, 4.0)));
+      n.textContent = Math.round(D.counts[2][1] * eo(prog(r, 3.0, 4.0)));
       big.querySelector('.sw').style.strokeDashoffset = 340 * (1 - eio(prog(r, 3.3, 3.9)));
-      const nr = n.getBoundingClientRect();
-      // no arrow here: the workbook's own Major Gift tab lights up as the count lands
-      const tab = $('D_tabs').children[2], hk = eo(prog(r, 3.4, 3.8));
-      tab.style.background = hk ? 'rgba(186,39,133,' + hk + ')' : ''; tab.style.color = hk > 0.5 ? '#fff' : '';
-      tab.style.transform = 'scale(' + (1 + 0.25 * (hk ? Math.sin(Math.PI * hk) : 0)) + ')'; } }
+      const c = circs[2], hk = eo(prog(r, 3.4, 3.8)), mix = (a, b) => 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * hk)) + ')';
+      c.querySelector('b').style.background = mix([234, 198, 192], [186, 39, 133]);
+      c.querySelectorAll('div').forEach(d => d.style.color = mix([86, 21, 60], [255, 255, 255]));
+      if (hk) c.style.transform = 'scale(' + (1 + 0.05 * hk + 0.12 * Math.sin(Math.PI * hk)) + ')'; } }
 
   // E: Foundations' growth rate turned up from 2% to 5%, targets follow (last actual x (1+g)^k)
   { const t = loc(T, 'E'), s = O.E;

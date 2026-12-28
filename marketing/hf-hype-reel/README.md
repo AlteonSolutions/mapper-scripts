@@ -25,7 +25,7 @@ which is how to check a change without rendering all 2,457 frames.
 and nothing depends on wall-clock time. The timeline is at the top of the script:
 
 - `SC`: the start and end of each scene: A hook, B "yours", C the deck,
-  M map, D prospecting, E modeling, H how it works, F end card.
+  M map, D Money Map, E modeling, H how it works, F end card.
 - `WIPES`: the magenta and tan band wipes between scenes.
 - `SLIDES`: the five highlights, with the page image, the region the
   brackets go around, the call-out number and its two lines.
@@ -53,4 +53,6 @@ target at 2% and 5% growth. If the sample deck changes, update `SLIDES` and `dat
   The map tiles are fetched live, so a re-shoot can look slightly different.
 - `fonts/`: Montserrat and Playfair Display (SIL Open Font License), so it renders
   the same on any machine.
-- `data.js`: the prospecting and modeling rows shown in scenes D and E.
+- `data.js`: the Money Map's list counts (scene D's circles) and the modeling rows
+  (scene E). The counts are what the pipeline gives the sample client.
+- `assets/wordmark.png`: the logo on the Money Map's dashboard, from `hf_money_map.js`.
