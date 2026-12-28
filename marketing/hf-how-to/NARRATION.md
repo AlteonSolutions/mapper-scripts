@@ -18,7 +18,7 @@
 | `c4a` | Lifetime Giving is optional. If it's blank, we use the gifts in your file. |
 | `c4b` | For your board members, enter Yes. You can leave everyone else blank. |
 | `c5a` | Addresses power your donor maps, so include them if you have them. |
-| `c5b` | And if someone has passed away, enter Yes under Deceased. This one is optional. It keeps them off your prospecting list. |
+| `c5b` | And if someone has passed away, enter Yes under Deceased. This one is optional. It keeps them off your Money Map. |
 | `r1` | Before you upload, do a quick check. Keep the tab names as they are. Make sure every required column is filled in. Dates should be real dates, and amounts should be numbers. |
 | `s3` | Step three. Tell us about your organization. |
 | `s3a` | Choose the organization type that fits you best. This decides a few of the questions you'll see later. |
@@ -48,7 +48,7 @@
 | `b1` | You'll see how many gifts and constituents are ready to send. When it looks right, click Submit. |
 | `b2` | Your files are built right in your browser. Keep this page open until it's finished. It can take a few minutes. |
 | `b3` | And that's it. Your files are ready. |
-| `f1` | You get four files. First, your analytics deck. Next, your donor and prospect lists. Then, an interactive model for your giving targets. And finally, an interactive donor map. |
+| `f1` | You get four files. First, your analytics deck. Next, your Money Map, which shows who to ask next. Then, an interactive model for your giving targets. And finally, an interactive donor map. |
 | `f2` | Click Download All to get everything at once. |
 | `f3` | Be sure to download them before you close the page. These files are only on this page. |
 | `o1` | One file in, four files back. |

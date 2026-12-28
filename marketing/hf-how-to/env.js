@@ -1,7 +1,7 @@
 // Opens the real mapper as an HF cloud-deck client would see it, with every outside call that
 // could touch production answered locally: Power Automate and the maps service never see a request.
 const { chromium } = require('playwright'); const path = require('path'), fs = require('fs');
-const REPO = path.join(__dirname, '..', '..');
+const REPO = process.env.REPO || path.join(__dirname, '..', '..');   // or another checkout, to record a branch before it merges
 const ALLOW = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'storage.googleapis.com', 'assets.cdn.filesafe.space'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.xlsx': 'application/octet-stream', '.pptx': 'application/octet-stream', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 // a stand-in for the donor map, the size of a real one, because the download panel shows its size

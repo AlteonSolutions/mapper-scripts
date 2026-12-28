@@ -283,7 +283,7 @@ xlb({ step: 1, sheet: 'Constituent Data', head: 'Constituent Data:<br>one row pe
          [0, 'c4a', '<p><b>Lifetime Giving</b> is optional.</p><p class="tip">If it\'s blank, the gifts in your file are used.</p>'],
          [0, 'c4b', '<p>Enter <b>Yes</b> under <b>Board Member?</b> for your board members.</p><p class="tip">Leave everyone else blank.</p>'],
          [0, 'c5a', '<p><b>Addresses</b> power your donor maps.</p><p class="tip">It\'s fine if some are missing.</p>'],
-         [0, 'c5b', '<p>Enter <b>Yes</b> under <b>Deceased?</b> for anyone who has passed away.</p><p class="tip"><b>Optional.</b> It keeps them off your prospecting list.</p>']] });
+         [0, 'c5b', '<p>Enter <b>Yes</b> under <b>Deceased?</b> for anyone who has passed away.</p><p class="tip"><b>Optional.</b> It keeps them off your Money Map.</p>']] });
 card('c_rules', 'r1', 9, { step: 1 });
 
 // 3. your organization: its type, then its details, then its logo
@@ -366,7 +366,7 @@ sec(4, 's6');
 
 { const a = M('files') + 0.2, F = at('main', 'files'), d = C('downloadall').t, da = A('downloadall').t, rows = F.rows.map(r => r.box), o = OFF.f1;
   recb({ step: 4, a, b: M('zip') + 2.3, hold: 0.4, head: 'Download<br>your files',
-    cues: [[a + 0.2, 'f1', '<p>You get <b>four files</b>:</p><p><b>1.</b> Your analytics deck<br><b>2.</b> Donor and prospect lists<br><b>3.</b> An interactive giving model<br><b>4.</b> An interactive donor map</p>'],
+    cues: [[a + 0.2, 'f1', '<p>You get <b>four files</b>:</p><p><b>1.</b> Your analytics deck<br><b>2.</b> Your Money Map<br><b>3.</b> An interactive giving model<br><b>4.</b> An interactive donor map</p>'],
            [da - 0.5, 'f2', '<p>Click <b>Download all</b> to get everything in one .zip.</p><p class="tip">Or click <b>Just this one</b> for a single file.</p>'],
            [M('zip') + 0.9, 'f3', '<p class="tip" style="font-size:28px"><b>Download before you close the page.</b> These files are only on this page.</p>']],
     marks: [[cue(0, o[0]), cue(0, o[1] - 0.4), rows[0]], [cue(0, o[1]), cue(0, o[2] - 0.4), rows[1]], [cue(0, o[2]), cue(0, o[3] - 0.4), rows[2]], [cue(0, o[3]), cue(0, VO.f1 + 0.1), rows[3]],
@@ -411,7 +411,7 @@ $('r_list').innerHTML = [
   ['1', 'Keep the tab names as they are: <b>Gift Data</b> and <b>Constituent Data</b>.'],
   ['2', 'Fill in every required column: <b>IDs, dates, amounts and constituent types</b>.'],
   ['3', 'Dates are real dates, and amounts are numbers.']].map(r => '<div class="rule"><div class="k">' + r[0] + '</div><div class="x">' + r[1] + '</div></div>').join('');
-$('o_files').innerHTML = [['PPTX', 'The deck', 'Your 360° Analytics'], ['XLSX', 'Prospecting', 'Who to ask next'], ['XLSX', 'Interactive Modeling', 'Your giving targets'], ['HTML', 'Donor Map', 'Where your donors are']]
+$('o_files').innerHTML = [['PPTX', 'The deck', 'Your 360° Analytics'], ['XLSX', 'Money Map', 'Who to ask next'], ['XLSX', 'Interactive Modeling', 'Your giving targets'], ['HTML', 'Donor Map', 'Where your donors are']]
   .map(f => '<div class="of" style="width:340px;text-align:center"><div style="width:120px;height:146px;margin:0 auto;border-radius:12px;background:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16px;font-weight:700;font-size:24px;color:var(--plum);box-shadow:0 18px 40px rgba(0,0,0,.3)">' + f[0] + '</div>'
     + '<div style="margin-top:28px;font-weight:700;font-size:30px;text-transform:capitalize;color:#fff">' + f[1] + '</div><div style="margin-top:8px;font-size:25px;color:#f3dce9;font-weight:500">' + f[2] + '</div></div>').join('');
 

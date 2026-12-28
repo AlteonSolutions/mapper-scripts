@@ -146,7 +146,7 @@
 <div class="scene" id="D">
   <div class="abs side" id="D_side" style="left:110px; top:150px; width:600px;">
     <h2>Know who<br>to ask next.</h2>
-    <p>The Prospecting workbook sorts your donors into the lists that matter.</p>
+    <p>Your Money Map sorts your donors into the lists that matter.</p>
     <div class="chips" id="D_chips" style="display:none"></div>
     <div class="bigc" id="D_big" style="margin-top:34px"><div class="n" style="font-size:150px">55</div>
       <svg width="330" height="30" style="display:block;margin-top:6px"><path class="sw" d="M6 20 C 80 4, 180 30, 324 8" stroke="#BBA16F" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="340" stroke-dashoffset="340"/></svg>
@@ -155,7 +155,7 @@
   <div class="abs ring wb-ring" id="D_ring"><i></i><i></i><i></i><i></i></div>
   <svg class="arrowsvg" width="1920" height="1080"><path id="D_ap" fill="none" stroke="#BBA16F" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/><path id="D_ah" fill="none" stroke="#BBA16F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <div class="abs win" id="D_win" style="left:800px; top:130px; width:1020px;">
-    <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Prospecting.xlsx</div></div>
+    <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="fname">Money Map.xlsx</div></div>
     <table id="D_tbl"></table>
     <div class="tabs" id="D_tabs"></div>
   </div>
@@ -568,7 +568,7 @@ function bracket(ring, rect, k, pad = 14) {
   ring.style.width = (rect.width + 2 * pad) + 'px'; ring.style.height = (rect.height + 2 * pad) + 'px';
   ring.style.opacity = clamp(k * 3); ring.style.setProperty('--d', (k ? 60 * (1 - backOut(k, 2.2)) : 60) + 'px');
 }
-const HC = [['assets/big/b-10.png', '360° Analytics deck'], ['assets/thumb_D.png', 'Prospecting workbook'],
+const HC = [['assets/big/b-10.png', '360° Analytics deck'], ['assets/thumb_D.png', 'Money Map'],
             ['assets/thumb_E.png', 'Interactive Modeling'], ['assets/thumb_M.png', 'Interactive Donor Map']];
 const hcards = HC.map(([src, cap], i) => { const d = document.createElement('div'); d.className = 'hcard';
   d.innerHTML = '<div class="pic"><img src="' + src + '"></div><div class="cap">' + cap + '</div>'; $('H_cards').appendChild(d); return d; });
