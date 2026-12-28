@@ -13,7 +13,10 @@
  *   - each circle's cached number becomes a {{Name}} token, filled per client;
  *   - the logo, which is an uncompressed 1.2MB EMF bitmap that Excel for Mac
  *     and Google Sheets do not draw, becomes a PNG of the same pixels with the
- *     white knocked out (the sheet did that with a recolour, dropped here).
+ *     white knocked out (the sheet did that with a recolour, dropped here);
+ *   - two circles are added, for the two lists the design has none for. They
+ *     are copies of one of its own, and the eight stand in two rows of four,
+ *     in tab order and centred where the six were (Duke, 28 Dec 2026).
  *
  * It asserts the sheet is the one described and writes nothing if it is not.
  * Do not edit hf_money_map.js by hand; change the design and run this again.
@@ -40,6 +43,12 @@ const CIRCLES = [
     ['LapsedMajor', 'AD', 'Lapsed Major Donors', 'Lapsed Major Donors'],
     ['MidLevel', 'AE', 'Mid-Level Giving Prospects', 'Mid-Level Giving Prospects'],
     ['PlannedGiving', 'AF', 'Planned Giving Prospects', 'Planned Giving Prospects']
+];
+
+// The two the design lacks: [name, cell, tab, what the circle says, by line].
+const ADDED = [
+    ['DecreasedGiving', 'AG', 'Decreased Giving Donors', ['Decreased', 'Giving Donors']],
+    ['ConsecutiveGiving', 'AH', 'Consecutive Giving Donors', ['Consecutive', 'Giving Donors']]
 ];
 
 const must = (ok, msg) => { if (!ok) { console.error('  FAIL  ' + msg + '\nnothing written'); process.exit(1); } console.log('  ok    ' + msg); };
@@ -81,6 +90,47 @@ CIRCLES.forEach(([name, col, was, tab]) => {
     drawing = drawing.replace(mine[0], () => next);
     links[rid] = tab;
 });
+
+// ---- the two added circles, and the eight in two rows of four ----
+{
+    const all = () => drawing.match(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g).filter(a => /hlinkClick/.test(a));
+    const model = all().filter(a => a.includes('textlink="PlannedGiving"'))[0];
+    const label = /<a:p>(?:(?!<\/a:p>)[\s\S])*<a:t>Planned Giving Prospects<\/a:t>(?:(?!<\/a:p>)[\s\S])*<\/a:p>/;
+    must(label.test(model), 'the circle to copy says Planned Giving Prospects');
+    let nextId = Math.max(...[...drawing.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m => +m[1]));
+    ADDED.forEach(([name, , tab, lines], k) => {
+        const rid = 'rId' + (8 + k), para = label.exec(model)[0];
+        must(!dr[rid], rid + ' is free');
+        const copy = model.split('PlannedGiving').join(name)
+            .replace(label, () => lines.map(l => para.replace('Planned Giving Prospects', l)).join(''))
+            .replace(/(<a:hlinkClick [^>]*r:id=")[^"]+/, '$1' + rid)
+            // Excel wants an id of its own on every shape, and on every one of
+            // these markers; the markers are only tidied by a last digit.
+            .replace(/<xdr:cNvPr id="\d+" name="([A-Za-z ]+?) \d+"/g, (m, kind) => '<xdr:cNvPr id="' + (++nextId) + '" name="' + kind + ' ' + (nextId - 1) + '"')
+            .replace(/(id="\{[0-9A-F-]{35})([0-9A-F])\}/g, (m, a, d) => a + ((parseInt(d, 16) + k + 1) % 16).toString(16).toUpperCase() + '}');
+        drawing = drawing.replace('</xdr:wsDr>', () => copy + '</xdr:wsDr>');
+        links[rid] = tab;
+    });
+    // Where a circle stands is its anchor and, inside it, the group's offset.
+    const COL = 609600, SIZE = 2468880;
+    const at = (a, tag) => new RegExp('<xdr:' + tag + '><xdr:col>(\\d+)</xdr:col><xdr:colOff>(\\d+)</xdr:colOff>(<xdr:row>\\d+</xdr:row><xdr:rowOff>\\d+</xdr:rowOff>)').exec(a);
+    const left = a => at(a, 'from')[1] * COL + +at(a, 'from')[2];
+    const was = all(), by = n => was.filter(a => a.includes('textlink="' + n + '"'))[0];
+    const step = left(by('Renewals')) - left(by('TotalProspects')), mid = left(by('Renewals')) + SIZE / 2;
+    must(Math.abs(left(by('MajorGifts')) - left(by('Renewals')) - step) < 9525, 'the circles are evenly spaced');
+    const rowOf = [by('TotalProspects'), by('LapsedMajor')], offY = a => /<xdr:grpSpPr><a:xfrm><a:off x="\d+" y="(\d+)"/.exec(a)[1];
+    const order = CIRCLES.concat(ADDED).map(c => c[0]);
+    order.forEach((n, i) => {
+        const x = Math.round(mid - SIZE / 2 + (i % 4 - 1.5) * step), row = rowOf[i < 4 ? 0 : 1];
+        let a = by(n);
+        [['from', x], ['to', x + SIZE]].forEach(([tag, e]) => {
+            a = a.replace(at(a, tag)[0], '<xdr:' + tag + '><xdr:col>' + Math.floor(e / COL) + '</xdr:col><xdr:colOff>' + (e % COL) + '</xdr:colOff>' + at(row, tag)[3]);
+        });
+        a = a.replace(/(<xdr:grpSpPr><a:xfrm>)<a:off x="\d+" y="\d+"/, '$1<a:off x="' + x + '" y="' + offY(row) + '"');
+        drawing = drawing.replace(by(n), () => a);
+    });
+    must(all().length === 8 && new Set([...drawing.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m => m[1])).size === drawing.match(/<xdr:cNvPr /g).length, 'eight circles, every shape with its own id');
+}
 
 // ---- the logo ----
 const pic = anchors.filter(a => a.includes('<xdr:pic>'))[0];
@@ -137,7 +187,7 @@ fs.writeFileSync(OUT, `/*
         // Each count: the name its circle is linked to, the cell it is worked
         // out in, and the list it counts.
         counts: [
-${CIRCLES.map(c => '            ' + J({ name: c[0], cell: c[1] + '7', tab: c[3] })).join(',\n')}
+${CIRCLES.map(c => [c[0], c[1], c[3]]).concat(ADDED).map(c => '            ' + J({ name: c[0], cell: c[1] + '7', tab: c[2] })).join(',\n')}
         ],
         // The drawing's relationships: which tab each circle opens, and the logo.
         links: ${J(links)},
