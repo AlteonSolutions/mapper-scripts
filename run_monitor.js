@@ -144,7 +144,7 @@
                 .slice(0, 8).forEach(function (f) {
                     var b = f && f.bytes, nm = String(f && f.name || '');
                     var n = b ? (b.byteLength != null ? b.byteLength : b.size != null ? b.size : b.length) : 0;
-                    list.push({ kind: /\.pptx$/i.test(nm) ? 'deck' : / Prospecting\.xlsx$/.test(nm) ? 'prospecting'
+                    list.push({ kind: /\.pptx$/i.test(nm) ? 'deck' : / (?:Prospecting|Money Map)\.xlsx$/.test(nm) ? 'prospecting'
                                     : / Modeling\.xlsx$/.test(nm) ? 'modeling' : / Data File\.xlsx$/.test(nm) ? 'datafile'
                                     : 'map', bytes: num(n) || 0 });
                 });

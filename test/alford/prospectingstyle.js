@@ -15,7 +15,9 @@
  *   - columns are sized to what is in them, within bounds, and rows have a
  *     set height;
  *   - the file keeps the rules Office enforces (packagecheck.js);
- *   - a run with no brand colour stops rather than handing over a plain file.
+ *   - a run with no brand colour stops rather than handing over a plain file;
+ *   - Hey Fundraiser!'s opens on the Money Map dashboard: six circles, each
+ *     showing its list's count and opening that list; no other brand's does.
  *
  * --out keeps the files, to render and look at. A brand added to the pilot is
  * picked up from the profile registry; brandprofile.js checks it has a colour.
@@ -56,7 +58,7 @@ const ppl = Array.from({ length: 40 }, (_, i) => ['C' + (1000 + i), 'Donor Numbe
 result.allProspects = { columns: ['Constituent ID', 'Constituent Name', 'Renewals', 'Major Gift Prospect', 'Lapsed Major Donors', 'Mid-Level Giving Prospect', 'Planned Giving Prospect'],
                         rows: ppl.map(p => p.concat(['Yes', '', 'Yes', '', ''])) };
 ['renewals', 'majorGiftProspects', 'lapsedMajorDonors', 'midLevelProspects', 'plannedGivingProspects']
-    .forEach(k => { result[k] = { columns: ['Constituent ID', 'Constituent Name'], rows: ppl.slice(0, 12) }; });
+    .forEach((k, i) => { result[k] = { columns: ['Constituent ID', 'Constituent Name'], rows: ppl.slice(0, 12 + i) }; });   // a size each, so a crossed count shows
 result.decreasedGivingDonors = { columns: ['Constituent ID', 'Constituent Name', '2024 Giving', '2025 Giving', 'Loss'],
                                  rows: ppl.slice(0, 9).map((p, i) => p.concat([125000 + i, 1000, 124000 + i])) };
 result.consecutiveGivingDonors = { columns: ['Constituent ID', 'Constituent Name', '2021 Giving', '2022 Giving', '2023 Giving', '2024 Giving', '2025 Giving'],
@@ -67,18 +69,46 @@ const plain = XLSX.read(XLSX.write(W.toWorkbook(sheets, XLSX), { type: 'array', 
 const grid = (wb, n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: null, raw: true });
 const dec = new TextDecoder();
 
+// Each circle, read the way Excel does: the number it shows, the cell that
+// number is linked to, and the tab a click opens.
+function dashboard(z, dash, back) {
+    const draw = dec.decode(z['xl/drawings/drawing1.xml']), wb = dec.decode(z['xl/workbook.xml']).replace(/&apos;/g, "'");
+    const rels = dec.decode(z['xl/drawings/_rels/drawing1.xml.rels']);
+    const target = id => (new RegExp('Id="' + id + '"[^>]*Target="([^"]+)"').exec(rels) || [])[1];
+    const seen = draw.match(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g).filter(a => /hlinkClick/.test(a)).map(a => {
+        const name = /textlink="([^"]+)"/.exec(a)[1];
+        const cell = new RegExp('<definedName name="' + name + '">\'Prospect Dashboard\'!\\$(A[A-F])\\$7<').exec(wb);
+        const c = cell && back.Sheets['Prospect Dashboard'][cell[1] + '7'];
+        return [[...a.matchAll(/<a:t>([^<]*)/g)].map(m => m[1]).join('').replace(/\d+$/, ''),
+                +/type="TxLink">[\s\S]*?<a:t>(\d+)</.exec(a)[1], c && c.v, c && c.f, target(/hlinkClick [^>]*r:id="([^"]+)"/.exec(a)[1])];
+    });
+    const want = (label, tab) => [label, sheets[tab].length - 1, sheets[tab].length - 1, "COUNTA('" + tab + "'!$A$2:$A$1048576)", "#'" + tab + "'!A1"];
+    check('six circles: what each says, counts and opens', seen, [
+        want('TotalProspects', 'All Prospects'), want('Renewal Prospects', 'Renewals'), want('Major Gift Prospects', 'Major Gift Prospects'),
+        want('Lapsed Major Donors', 'Lapsed Major Donors'), want('Mid-Level Prospects', 'Mid-Level Giving Prospects'),
+        want('Planned Giving Prospects', 'Planned Giving Prospects')]);
+    check('no count left unfilled', /\{\{/.test(draw), false);
+    check('the logo is in it', [target(dash.imageRel), z['xl/media/image1.png'][1]], ['../media/image1.png', 80]);
+    const none = Object.assign({}, sheets, { Renewals: sheets.Renewals.slice(0, 1) });
+    const z0 = fflate.unzipSync(W.toBytes(none, XLSX, fflate, { colour: '56153C', dashboard: dash }));
+    check('a list with nobody on it shows 0', /textlink="Renewals"[\s\S]*?type="TxLink">[\s\S]*?<a:t>(\d+)</.exec(dec.decode(z0['xl/drawings/drawing1.xml']))[1], '0');
+}
+
 console.log('\na small client: ' + names.length + ' sheets');
 check('all eight sheets, in tab order', names, W.SHEETS.map(s => s[0]));
 
 pipeline.brands.forEach(b => {
     const p = pipeline.profileFor(b);
     console.log('\n' + p.label + ', in ' + p.colour);
-    const bytes = W.toBytes(sheets, XLSX, fflate, { colour: p.colour });
+    const dash = p.dashboardModule ? require(path.join(ROOT, p.dashboardModule)) : undefined;
+    check('only Hey Fundraiser! opens on a dashboard', !!dash, b === 'hf');
+    const bytes = W.toBytes(sheets, XLSX, fflate, { colour: p.colour, dashboard: dash });
+    const first = dash ? 1 : 0;
     const file = path.join(OUT, b + '-prospecting.xlsx');
     fs.writeFileSync(file, bytes);
 
     const back = XLSX.read(bytes, { type: 'array' });
-    check('the same sheets, in the same order', back.SheetNames, names);
+    check('the same sheets, in the same order', back.SheetNames, (dash ? [dash.sheet] : []).concat(names));
     check('every cell reads back as it was written', names.every(n => JSON.stringify(grid(back, n)) === JSON.stringify(grid(plain, n))), true);
 
     const z = fflate.unzipSync(bytes);
@@ -88,7 +118,7 @@ pipeline.brands.forEach(b => {
     check('wrapped and centred top to bottom', /<xf[^>]*fontId="1" fillId="2"[^>]*><alignment vertical="center" wrapText="1"\/>/.test(styles), true);
 
     const each = names.map((n, i) => {
-        const x = dec.decode(z['xl/worksheets/sheet' + (i + 1) + '.xml']);
+        const x = dec.decode(z['xl/worksheets/sheet' + (i + 1 + first) + '.xml']);
         const head = x.slice(x.indexOf('<row r="1"'), x.indexOf('</row>'));
         const cols = [...x.matchAll(/<col [^>]*width="([\d.]+)"/g)].map(m => +m[1]);
         return {
@@ -107,7 +137,9 @@ pipeline.brands.forEach(b => {
     check('every width between 10 and 50 characters', each.filter(e => e.cols.some(w => w < 10 || w > 52)).map(e => e.n), []);
     const ap = each[0];
     check('names get more room than IDs', ap.cols[1] > ap.cols[0], true);
-    check('the first tab is the one that opens', /tabSelected="1"/.test(each[0].x) && !each.slice(1).some(e => /tabSelected/.test(e.x)), true);
+    check('the first tab is the one that opens', [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => /tabSelected="1"/.test(dec.decode(z['xl/worksheets/sheet' + i + '.xml'] || new Uint8Array()))), [1]);
+    if (dash) dashboard(z, dash, back);
+    else check('nothing of a dashboard in it', Object.keys(z).filter(n => /drawing|media/.test(n)), []);
 
     let pc = '';
     try { pc = execFileSync('node', [path.join(__dirname, 'packagecheck.js'), file], { encoding: 'utf8' }); check('packagecheck: Office opens it without a repair', true, true); }

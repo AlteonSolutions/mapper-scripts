@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
 });
 
 const ALL_STEPS = ['Checking your entries', 'Preparing the data file', 'Working out the numbers',
-    'Building the prospecting workbook', 'Fetching the deck template', 'Making the donor maps',
+    'Building your Money Map', 'Fetching the deck template', 'Making the donor maps',
     'Filling the deck', 'Building the modeling workbook', 'Ready to download'];
 
 // One run. Returns what the reel and the bar did, sampled every 100 ms.

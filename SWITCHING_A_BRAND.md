@@ -103,6 +103,13 @@ brand's `PROFILES` entry: its deck theme's accent 1, six hex digits.
 colour, frozen - and sizes the columns and rows; `brandprofile.js` fails a
 profile without one, or with one that is not its deck's accent 1.
 
+Hey Fundraiser! alone calls that workbook its Money Map (Duke, 28 Dec 2026)
+and opens it on a Prospect Dashboard: six circles, each a list's count that
+links to the list. The look is the designer's, taken from their workbook by
+`tools/build_hf_money_map.js` into `hf_money_map.js`; the profile's
+`dashboardModule` and `prospectingName` turn it on, and `mapper.js` names the
+file. The lists themselves are the same as every brand's.
+
 The modeling workbook takes more: no client opens a modeling file in Alford
 teal.
 `tools/build_hf_macro.js` is the pattern. It copies Alford's macro to

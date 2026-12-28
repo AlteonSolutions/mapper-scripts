@@ -181,7 +181,8 @@ async function run(port) {
     console.log('\nwhat the page hands over');
     const names = await page.$$eval('#mapperFiles .mf-name', e => e.map(x => x.textContent));
     check('a deck and two workbooks', names.map(n => n.replace('Synthetic Arts Center ', '')).sort(),
-        ['Analytics.pptx', 'Interactive Modeling.xlsx', 'Prospecting.xlsx']);
+        ['Analytics.pptx', 'Interactive Modeling.xlsx', 'Money Map.xlsx']);
+    check('called what Hey Fundraiser! calls them', await page.$$eval('#mapperFiles .mf-row', e => e.map(x => /Money Map|prospect/i.exec(x.textContent)).filter(Boolean).map(m => m[0])), ['Money Map']);
     for (let i = 0; i < names.length; i++) {
         const [dl] = await Promise.all([page.waitForEvent('download'),
             page.locator('#mapperFiles .mf-row').nth(i).locator('.mf-btn').click()]);
