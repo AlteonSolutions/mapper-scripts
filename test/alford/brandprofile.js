@@ -130,9 +130,11 @@ function dashboardProblems(b, p) {
     const g = ((fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').match(/root\.(\w+)\s*=\s*factory/) || [])[1];
     return [
         [!why, b + ': ' + (why ? 'its dashboard cannot be built - ' + why
-            : 'a dashboard in ' + Object.values(d.colours).join(', ') + ', ' + d.font.typeface + ', its logo from ' + d.logo)],
+            : 'a dashboard in ' + Object.values(d.colours).filter(Boolean).join(', ') + ', ' + d.font.typeface + ', its logo from ' + d.logo)],
         [!!g && pipeline.globals[d.logo] === g, b + ': the pipeline looks for the global its logo module sets (' + g + ')'],
-        [require(path.join(ROOT, 'tools/served_files.js')).indexOf(d.logo + '.js') >= 0, b + ': and the serial moves when its logo changes']
+        [require(path.join(ROOT, 'tools/served_files.js')).indexOf(d.logo + '.js') >= 0, b + ': and the serial moves when its logo changes'],
+        // The dashed ring round the circles is HF's design element only.
+        [(b === 'hf') === !!(d.colours && d.colours.dash), b + (b === 'hf' ? ': the dashed ring round its circles, its own design element' : ': no dashed ring round its circles - that is Hey Fundraiser!\'s alone')]
     ];
 }
 
@@ -143,7 +145,9 @@ check('is refused', dashboardProblems('alford', without).some(r => !r[0]), true)
 const noInk = Object.assign({}, alf, { dashboard: Object.assign({}, alf.dashboard, { colours: Object.assign({}, alf.dashboard.colours, { ink: '' }) }) });
 check('a colour missing is refused', dashboardProblems('alford', noInk)[0], [false, 'alford: its dashboard cannot be built - prospect dashboard: no ink colour, got ""']);
 const noLogo = Object.assign({}, alf, { dashboard: Object.assign({}, alf.dashboard, { logo: 'nobody_dashboard_logo' }) });
-check('a logo that is not there is refused', dashboardProblems('alford', noLogo).every(r => !r[0]), true);
+const ringed = Object.assign({}, alf, { dashboard: Object.assign({}, alf.dashboard, { colours: Object.assign({}, alf.dashboard.colours, { dash: 'B6E6D5' }) }) });
+check('a dashed ring on a brand that is not HF is refused', dashboardProblems('alford', ringed).some(r => !r[0]), true);
+check('a logo that is not there is refused', dashboardProblems('alford', noLogo).slice(0, 3).every(r => !r[0]), true);
 
 console.log('\n%d checked, %d failing', pass + fail, fail);
 process.exit(fail ? 1 : 0);

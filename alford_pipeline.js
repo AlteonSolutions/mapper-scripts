@@ -72,14 +72,14 @@
             // design every brand shares (prospect_dashboard.js), in this
             // brand's colours, typeface and logo. Ink and ring are the deck's
             // The circle is Alford's dark green (accent 1, its brand colour),
-            // with accent 2 as its line and the words and numbers in accent 2
-            // at 35% on white, which reads at 4.7:1 on the dark green (Duke,
-            // 29 Dec 2026). The dashed outer ring is that same light green;
-            // the page is white, as the deck's slides are. The typeface is
-            // the one the deck's slides are set in.
+            // outlined in a darker shade of it (65%), with the words and
+            // numbers in accent 2 at 35% on white, which reads at 4.7:1 on the
+            // dark green (Duke, 29 Dec 2026). No dashed ring: that is HF's. The
+            // page is white, as the deck's slides are. The typeface is the one
+            // the deck's slides are set in.
             // The logo is the deck cover's, made by tools/build_dashboard_logo.js.
             dashboard: {
-                colours: { page: 'FFFFFF', ink: 'B6E6D5', ring: '2FB886', fill: '006D63', dash: 'B6E6D5' },
+                colours: { page: 'FFFFFF', ink: 'B6E6D5', ring: '00473F', fill: '006D63' },
                 font: { typeface: 'Avenir Next LT Pro', panose: '020B0504020202020204', pitchFamily: 34 },
                 logo: 'alford_dashboard_logo'
             }
@@ -96,7 +96,8 @@
             colour: '56153C',
             // The designer's own colours and typeface for the dashboard, which
             // was drawn for HF (tools/build_prospect_dashboard.js checks these
-            // give back their drawing exactly), and HF's logo.
+            // give back their drawing exactly), and HF's logo. The dashed ring
+            // round the circles (dash) is an HF design element only.
             dashboard: {
                 colours: { page: 'F8F1EA', ink: '56153C', ring: 'BA2785', fill: 'EAC6C0', dash: 'E5B8D4' },
                 font: { typeface: 'Montserrat', panose: '00000500000000000000', pitchFamily: 2 },

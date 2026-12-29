@@ -101,16 +101,17 @@ function dashboard(z, dash, back, b, p) {
     // its page colour behind the cells, and no colour another brand's
     // dashboard uses, even one copied into its own profile (white aside: every file's headers
     // are white type).
-    const own = Object.values(p.dashboard.colours);
+    const own = Object.values(p.dashboard.colours).filter(Boolean);
     const drawn = [...new Set([...draw.matchAll(/<a:srgbClr val="([0-9A-F]{6})"/g)].map(m => m[1]))].sort();
     check('drawn in its own colours', drawn, [...new Set(own.concat('FFFFFF'))].sort());
+    check(p.dashboard.colours.dash ? 'a dashed ring round each circle' : 'no dashed ring round the circles', (draw.match(/prstDash val="sysDash"/g) || []).length, p.dashboard.colours.dash ? 8 : 0);
     check('in its own typeface', [...new Set([...draw.matchAll(/<a:latin typeface="([^"]+)"/g)].map(m => m[1]))], [p.dashboard.font.typeface]);
     check('with its own logo', Buffer.from(z['xl/media/image1.png']).toString('base64'), require(path.join(ROOT, p.dashboard.logo)).png);
     check('on its own page colour', /<fill><patternFill patternType="solid"><fgColor rgb="FF([0-9A-F]{6})"\/><bgColor indexed="64"\/><\/patternFill><\/fill><\/fills>/.exec(dec.decode(z['xl/styles.xml']))[1], p.dashboard.colours.page);
     const theirs = pipeline.brands.filter(o => o !== b).map(o => pipeline.profileFor(o));
     const file = Object.keys(z).map(k => /\.(xml|rels)$/.test(k) ? dec.decode(z[k]) : '').join('');
     check('nothing of another brand\'s: colours, typeface or logo',
-        theirs.flatMap(o => Object.values(o.dashboard.colours).filter(c => c !== 'FFFFFF' && file.indexOf(c) >= 0)
+        theirs.flatMap(o => Object.values(o.dashboard.colours).filter(Boolean).filter(c => c !== 'FFFFFF' && file.indexOf(c) >= 0)
             .concat(file.indexOf('typeface="' + o.dashboard.font.typeface + '"') >= 0 && o.dashboard.font.typeface !== p.dashboard.font.typeface ? [o.dashboard.font.typeface] : [])
             .concat(Buffer.from(z['xl/media/image1.png']).toString('base64') === require(path.join(ROOT, o.dashboard.logo)).png ? [o.dashboard.logo] : [])), []);
     check('a list with nobody on it shows 0', /textlink="Renewals"[\s\S]*?type="TxLink">[\s\S]*?<a:t>(\d+)</.exec(dec.decode(z0['xl/drawings/drawing1.xml']))[1], '0');
