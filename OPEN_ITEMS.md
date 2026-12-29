@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 28 Dec 2026, HF's median label settled, on `claude/hf-label-settled`.
+Last touched: 29 Dec 2026, benchmark pools per brand.
 
 ---
 
@@ -97,6 +97,13 @@ since s513 every cloud run that hands its files over sends its record
 (`benchmarkrecord.js`). Still to do: a real pilot run to watch it arrive in the
 portal's Benchmarks tab, and, once peer groups reach 10, a slide in each
 brand's deck.
+
+**Pools are per brand (Duke, 29 Dec 2026; decision 7 in `BENCHMARKING.md`).**
+For the portal thread: `aggregate` in `monitor/server/lib/bench.js` pools
+every brand together today. It should group within each brand only, with the
+brand on every group in `benchmarks.json`, a brand filter on the Benchmarks
+tab, and `benchmarks.json`'s test holding it to that. Whether a cross-brand
+pool is allowed at all is still Duke's to decide; until then there is none.
 
 ## One Power Automate change, waiting on Duke
 

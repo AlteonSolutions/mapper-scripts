@@ -70,7 +70,7 @@ runs every year counts once per year and can be followed over time.
 | organisation budget band | a new optional intake field | the file sees only donated revenue |
 | years of history | the file | at least two, as the run already requires |
 | fiscal year end | the intake | so years line up across clients |
-| brand | the page | Alford, HF, later others |
+| brand | the page | Alford, HF, later others. Every peer group is within one brand (decision 7) |
 | data system | a new optional intake field (Raiser's Edge, Bloomerang, ...) | lets a skewed export be spotted |
 | recorded | the run | month only, and the mapper serial |
 
@@ -132,10 +132,22 @@ the percentiles of each figure, and writes **only those** to a small published
 file, `benchmarks.json`. A deck reads that file; no deck ever queries the
 store, and nothing in the file belongs to one organisation.
 
-- **Peer groups narrow until they are too small.** Sector × size band × region,
-  then sector × size band, then sector, then everyone. The deck uses the
-  narrowest with at least 10 organisations, and says which it used ("among
-  arts and culture organisations raising $1–5M").
+- **Every peer group is within one brand** (decision 7). A brand's deck
+  benchmarks its client only against that brand's own clients, because the
+  consultant presenting it has to be able to speak to every organisation in
+  the comparison. If a slide says "arts organisations like you" and 14 of the
+  15 were another firm's, the first question ("how did you help them?") has
+  no answer.
+- **Peer groups narrow until they are too small.** Within the brand: sector ×
+  size band × region, then sector × size band, then sector, then all of the
+  brand's clients. The deck uses the narrowest with at least 10
+  organisations. Below 10 even across all of the brand's clients, the deck
+  shows no benchmark; it never borrows another brand's clients to make up
+  the number.
+- **It always says where the figures come from, and how many.** "Among 14
+  arts and culture organisations Alford has worked with", never an unsourced
+  "organisations like you". The count is what lets the consultant stand
+  behind it.
 - **Wording from the percentile**: top 10%, top 25%, above the middle, and so
   on. Below the middle is shown as room to grow, not as a ranking.
 - **A slide or callout per brand** is the brand threads' work, once groups are
@@ -144,7 +156,11 @@ store, and nothing in the file belongs to one organisation.
 ## Backfill
 
 The archive in SharePoint holds every past upload. Running the record over
-those would give a starting sample now rather than in a year. It is the same
+those would give a starting sample now rather than in a year. With pools per
+brand it matters more: a brand reaching 10 clients in a sector from new
+runs alone could take years. The archive is filed by brand
+(`Analytics/<brand>/<client>/...`), so each record gets its brand from where
+the upload sits. It is the same
 consent question as above, and it would be a one-off script Duke runs, not
 part of the site.
 
@@ -174,6 +190,28 @@ part of the site.
 5. **Minimum group size:** 10.
 6. **Order:** deploy the run monitor and set `RUN_MONITOR_URL` first, then
    build benchmarks on it.
+
+## Decided 29 Dec 2026
+
+7. **Pools are per brand.** Percentiles are worked out within each brand only,
+   and a brand's deck compares its client with that brand's clients alone,
+   naming the source and the count. A brand without 10 clients in any group
+   shows no benchmark. Nothing changes in what is collected: every record
+   already carries its brand.
+
+   **Still open, for Duke: a pool across brands.** Collecting the data is
+   covered (decision 1). Using one firm's clients' figures to benchmark a
+   different firm's clients is a separate question, even unattributed, and
+   one for Duke or a lawyer. Until it is settled there is no cross-brand
+   group anywhere: not in `benchmarks.json`, and not in any deck. If it is
+   allowed later, it is shown only as its own thing ("across N organisations
+   analysed on our platform"), never as a firm's clients.
+
+   **What changes in code:** the portal thread's `aggregate` in
+   `monitor/server/lib/bench.js` groups by brand first, so every group in
+   `benchmarks.json` names its brand and no group mixes brands; the
+   Benchmarks tab filters by brand; `test/alford/benchmarks.js` holds it to
+   that. The sender (`run_monitor.js`, `mapper.js`) is unchanged.
 
 ---
 
