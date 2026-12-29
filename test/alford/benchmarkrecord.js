@@ -164,6 +164,26 @@ async function pilotRun() {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } });
         const errors = [];
         page.on('pageerror', e => errors.push(e.message));
+        // The order the page sends them in. The finished event and the record
+        // go back to back as two beacons, which can reach the stub in either
+        // order, so their order is taken where they leave the page.
+        await page.addInitScript(() => {
+            window.__sent = [];
+            const note = (url, body) => {
+                if (!/\/__monitor\/ingest/.test(String(url))) return;
+                if (/\/benchmark$/.test(String(url))) return window.__sent.push('benchmark');
+                // A beacon's body is read later, so its place is kept now.
+                const at = window.__sent.push('?') - 1;
+                Promise.resolve(typeof body === 'string' ? body : body && body.text ? body.text() : '')
+                    .then(t => { try { window.__sent[at] = JSON.parse(t).type; } catch (e) {} });
+            };
+            if (navigator.sendBeacon) {
+                const beacon = navigator.sendBeacon.bind(navigator);
+                navigator.sendBeacon = (url, body) => { note(url, body); return beacon(url, body); };
+            }
+            const real = window.fetch.bind(window);
+            window.fetch = (url, opts) => { note(url && url.url ? url.url : url, opts && opts.body); return real(url, opts); };
+        });
         await page.route(u => u.hostname.endsWith('powerplatform.com'), route => route.fulfill({ status: 202, body: '{}' }));
         await page.route('**/api/generate', route => route.fulfill({ status: 503, body: 'no maps here' }));
         await page.route('https://getdatabasey.com/**', route => route.abort());
@@ -184,9 +204,12 @@ async function pilotRun() {
         await page.waitForSelector('#mapperFiles', { state: 'visible', timeout: 300000 });
         await page.waitForTimeout(1500);
         check('no page errors', errors, []);
+        seen.sent = await page.evaluate(() => window.__sent);
     } finally { await browser.close(); }
 
-    check('one record, sent after the run\'s finished event', seen.bench.map(b => b.after.includes('finished')), [true]);
+    check('one record, sent after the run\'s finished event',
+        [seen.bench.length, seen.sent.filter(t => t === 'benchmark').length, seen.sent.indexOf('finished') >= 0 && seen.sent.indexOf('finished') < seen.sent.indexOf('benchmark')],
+        [1, 1, true]);
     if (!seen.bench.length) return null;
     const body = seen.bench[0].body, rec = JSON.parse(body);
     check('nothing from the file, and not the client\'s name, email or file name',
