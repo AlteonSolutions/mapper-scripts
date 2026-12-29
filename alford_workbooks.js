@@ -15,8 +15,10 @@
  * The two donor sheets computeAnalytics also builds, All Donors and Major
  * Donors, are not in this file: they feed the donor maps, not prospecting.
  *
- * Hey Fundraiser! calls this file its Money Map and opens it on a dashboard of
- * counts (hf_money_map.js). A brand whose profile names no dashboard gets the
+ * Every cloud deck brand's file opens on the Prospect Dashboard, a count of
+ * each list that opens the list: one design (prospect_dashboard.js) in the
+ * brand's colours and logo, from its profile's `dashboard`. Hey Fundraiser!
+ * calls the file its Money Map. Called with no dashboard, this writes the
  * eight lists and nothing else.
  */
 'use strict';
