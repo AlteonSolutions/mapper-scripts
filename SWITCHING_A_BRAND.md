@@ -103,12 +103,31 @@ brand's `PROFILES` entry: its deck theme's accent 1, six hex digits.
 colour, frozen - and sizes the columns and rows; `brandprofile.js` fails a
 profile without one, or with one that is not its deck's accent 1.
 
-Hey Fundraiser! alone calls that workbook its Money Map (Duke, 28 Dec 2026)
-and opens it on a Prospect Dashboard: eight circles, each a list's count
-that links to the list. The look is the designer's (who drew six), taken from their workbook by
-`tools/build_hf_money_map.js` into `hf_money_map.js`; the profile's
-`dashboardModule` and `prospectingName` turn it on, and `mapper.js` names the
-file. The lists themselves are the same as every brand's.
+Every cloud deck brand's prospecting workbook opens on the Prospect
+Dashboard (Duke, 29 Dec 2026): eight circles, each a list's count that links to
+the list, under the brand's logo. There is one design, `prospect_dashboard.js`,
+the designer's (who drew it for Hey Fundraiser!), made from `hf_money_map.js`
+by `tools/build_prospect_dashboard.js`. Layout, circles, order and links are
+the same for every brand. A brand supplies a `dashboard` in its `PROFILES`
+entry, and `brandprofile.js` fails a profile without one:
+
+- `colours`: six hex digits each for `page` (behind everything), `ink` (every
+  word and number), `ring` (the circle's line), `fill` (the circle) and `dash`
+  (the dashed outer ring). Take them from the deck design, as Alford's are:
+  accents 1 and 2 for ink and ring, with accent 2 at 18% and 35% on white for
+  fill and dash.
+- `font`: the deck's typeface, with its `panose` and `pitchFamily` copied from
+  a `<a:latin>` in the deck's slides.
+- `logo`: the name of a module holding the logo as a PNG, written by
+  `tools/build_dashboard_logo.js <brand>` from the logo in the brand's deck.
+  Add the brand there (where its logo is in the deck), add the module to
+  `GLOBALS` in `alford_pipeline.js` and to `tools/served_files.js`.
+
+Then render it and look, and check that `prospectingstyle.js` finds nothing of
+another brand's in it. The lists themselves are the same for every brand, and
+`prospectlists.js` holds them to that. Hey Fundraiser! alone calls the
+workbook its Money Map (`prospectingName`, and `mapper.js` names the file);
+every other brand keeps the prospecting name.
 
 The modeling workbook takes more: no client opens a modeling file in Alford
 teal.

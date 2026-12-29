@@ -211,7 +211,7 @@ pipeline.brands.forEach(b => {
     check('no FY26 label in the deck or its charts\' workbooks', scan(bytes, OPEN_LABEL), []);
     check('but FY25 is there', scan(bytes, /FY ?(?:20)?25\b/).length > 0, true);
 
-    const prosp = W.toBytes(W.prospecting(withOpen.result), XLSX, fflate, { colour: p.colour, dashboard: p.dashboardModule && require(path.join(ROOT, p.dashboardModule)) });
+    const prosp = W.toBytes(W.prospecting(withOpen.result), XLSX, fflate, { colour: p.colour, dashboard: p.dashboard && require(path.join(ROOT, 'prospect_dashboard')).forBrand(p.dashboard, require(path.join(ROOT, p.dashboard.logo))) });
     fs.writeFileSync(path.join(OUT, b + '-prospecting.xlsx'), prosp);
     check('no FY26 label in the prospecting workbook', scan(prosp, OPEN_LABEL), []);
     const model = Modeling.build(new Uint8Array(fs.readFileSync(path.join(ROOT, p.macro))), v, withOpen.result.constituent);

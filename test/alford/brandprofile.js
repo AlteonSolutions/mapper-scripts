@@ -110,7 +110,40 @@ pipeline.brands.forEach(function (b) {
                 + ' but ' + p.fillModule + '.js sets ' + JSON.stringify(global_));
         }
     }
+
+    dashboardProblems(b, p).forEach(r => { if (r[0]) { pass++; console.log('  ok   ' + r[1]); } else { fail++; console.log('  FAIL ' + r[1]); } });
 });
+
+// Every cloud deck brand's prospecting workbook opens on the Prospect
+// Dashboard (Duke, 29 Dec 2026): the one design, in the brand's colours,
+// typeface and logo. A profile without them stops here, not at a client.
+// Each line: [whether it holds, what was checked].
+function dashboardProblems(b, p) {
+    const d = p.dashboard;
+    if (!d) return [[false, b + ': no dashboard in its profile - see SWITCHING_A_BRAND.md for what a brand supplies']];
+    let why = '';
+    try { require(path.join(ROOT, 'prospect_dashboard')).forBrand(d, require(path.join(ROOT, String(d.logo)))); }
+    catch (e) { why = e.message; }
+    // Its logo module is loaded like a fill module: by the global it sets,
+    // from a file the build serial moves for.
+    const file = path.join(ROOT, d.logo + '.js');
+    const g = ((fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').match(/root\.(\w+)\s*=\s*factory/) || [])[1];
+    return [
+        [!why, b + ': ' + (why ? 'its dashboard cannot be built - ' + why
+            : 'a dashboard in ' + Object.values(d.colours).join(', ') + ', ' + d.font.typeface + ', its logo from ' + d.logo)],
+        [!!g && pipeline.globals[d.logo] === g, b + ': the pipeline looks for the global its logo module sets (' + g + ')'],
+        [require(path.join(ROOT, 'tools/served_files.js')).indexOf(d.logo + '.js') >= 0, b + ': and the serial moves when its logo changes']
+    ];
+}
+
+console.log('\na profile without a dashboard, or with half of one');
+const alf = pipeline.profileFor('alford');
+const without = Object.assign({}, alf); delete without.dashboard;
+check('is refused', dashboardProblems('alford', without).some(r => !r[0]), true);
+const noInk = Object.assign({}, alf, { dashboard: Object.assign({}, alf.dashboard, { colours: Object.assign({}, alf.dashboard.colours, { ink: '' }) }) });
+check('a colour missing is refused', dashboardProblems('alford', noInk)[0], [false, 'alford: its dashboard cannot be built - prospect dashboard: no ink colour, got ""']);
+const noLogo = Object.assign({}, alf, { dashboard: Object.assign({}, alf.dashboard, { logo: 'nobody_dashboard_logo' }) });
+check('a logo that is not there is refused', dashboardProblems('alford', noLogo).every(r => !r[0]), true);
 
 console.log('\n%d checked, %d failing', pass + fail, fail);
 process.exit(fail ? 1 : 0);

@@ -43,7 +43,8 @@
     // profile's module against what its file actually sets.
     var GLOBALS = { alford_ppt_compute: 'AlfordPPTCompute', alford_deck: 'AlfordDeck',
                     alford_deck_fill: 'AlfordDeckFill', hf_deck_fill: 'HFDeckFill',
-                    hf_money_map: 'HFMoneyMap',
+                    prospect_dashboard: 'ProspectDashboard',
+                    alford_dashboard_logo: 'AlfordDashboardLogo', hf_dashboard_logo: 'HFDashboardLogo',
                     alford_workbooks: 'AlfordWorkbooks',
                     alford_modeling: 'AlfordModeling', alford_maps: 'AlfordMaps' };
 
@@ -66,7 +67,20 @@
             fillModule: 'alford_deck_fill',
             // The brand colour the workbooks are styled in: the deck theme's
             // accent 1, which the modeling file's colours come from as well.
-            colour: '006D63'
+            colour: '006D63',
+            // The Prospect Dashboard its prospecting workbook opens on: the one
+            // design every brand shares (prospect_dashboard.js), in this
+            // brand's colours, typeface and logo. Ink and ring are the deck's
+            // accents 1 and 2; the circle's fill and dashed ring are accent 2
+            // at 18% and 35% on white (HF's dashed ring is its ring at about
+            // 35%); the page is white, as the deck's slides are. The typeface
+            // is the one the deck's slides are set in.
+            // The logo is the deck cover's, made by tools/build_dashboard_logo.js.
+            dashboard: {
+                colours: { page: 'FFFFFF', ink: '006D63', ring: '2FB886', fill: 'DAF2E9', dash: 'B6E6D5' },
+                font: { typeface: 'Avenir Next LT Pro', panose: '020B0504020202020204', pitchFamily: 34 },
+                logo: 'alford_dashboard_logo'
+            }
         },
         // Hey Fundraiser!'s 360° Analytics. Its own deck and fill map, and its
         // own macro file for the modeling workbook: Alford's model with HF's
@@ -78,9 +92,16 @@
             macro: 'templates/hf/HF_Analytics_Macro.xlsm',
             fillModule: 'hf_deck_fill',
             colour: '56153C',
-            // HF calls the prospecting workbook its Money Map, and it opens on
-            // a dashboard of counts. A brand without this gets the lists alone.
-            dashboardModule: 'hf_money_map',
+            // The designer's own colours and typeface for the dashboard, which
+            // was drawn for HF (tools/build_prospect_dashboard.js checks these
+            // give back their drawing exactly), and HF's logo.
+            dashboard: {
+                colours: { page: 'F8F1EA', ink: '56153C', ring: 'BA2785', fill: 'EAC6C0', dash: 'E5B8D4' },
+                font: { typeface: 'Montserrat', panose: '00000500000000000000', pitchFamily: 2 },
+                logo: 'hf_dashboard_logo'
+            },
+            // HF calls the prospecting workbook its Money Map. Every other
+            // brand keeps the prospecting name.
             prospectingName: 'Money Map'
         }
     };
@@ -143,7 +164,7 @@
     var _ready = {};
     function ready(brand) {
         var profile = profileFor(brand);
-        var modules = SHARED.concat([profile.fillModule], profile.dashboardModule || []);
+        var modules = SHARED.concat([profile.fillModule], profile.dashboard ? ['prospect_dashboard', profile.dashboard.logo] : []);
         if (_ready[profile.fillModule]) return _ready[profile.fillModule];
         _ready[profile.fillModule] = (function () {
             var chain = Promise.resolve();
@@ -209,7 +230,8 @@
             step(profile.prospectingName ? 'Building your ' + profile.prospectingName : 'Building the prospecting workbook', { stage: 'prospecting' });
             var prospectingSheets = root.AlfordWorkbooks.prospecting(result);
             var prospecting = root.AlfordWorkbooks.toBytes(prospectingSheets, XLSX, root.fflate,
-                { colour: profile.colour, dashboard: profile.dashboardModule && root[GLOBALS[profile.dashboardModule]] });
+                { colour: profile.colour, dashboard: profile.dashboard
+                    && root.ProspectDashboard.forBrand(profile.dashboard, root[GLOBALS[profile.dashboard.logo]]) });
 
             // Geocoding is minutes of waiting on someone else's service, and the
             // templates are a few megabytes off a CDN, so the two overlap rather

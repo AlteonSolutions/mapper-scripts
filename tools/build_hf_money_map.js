@@ -172,8 +172,8 @@ fs.writeFileSync(OUT, `/*
  * Map: a count for each prospect list, linked to the list.
  *
  * Written by tools/build_hf_money_map.js from the designer's workbook. Do not
- * edit it here. alford_workbooks.js puts it in the file; the hf profile in
- * alford_pipeline.js is what asks for it.
+ * edit it here. It is not served: tools/build_prospect_dashboard.js makes the
+ * design every brand's dashboard shares from it (prospect_dashboard.js).
  */
 'use strict';
 

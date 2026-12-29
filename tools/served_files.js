@@ -13,7 +13,8 @@
 // drift apart and disagree about what counts as served.
 module.exports = ['mapper.js', 'sector-selection.js', 'analytics_compute.js', 'alford_pipeline.js',
                   'alford_ppt_compute.js', 'alford_deck.js',
-                  'alford_deck_fill.js', 'hf_deck_fill.js', 'hf_money_map.js',
+                  'alford_deck_fill.js', 'hf_deck_fill.js',
+                  'prospect_dashboard.js', 'alford_dashboard_logo.js', 'hf_dashboard_logo.js',
                   'alford_workbooks.js', 'alford_modeling.js', 'alford_maps.js',
                   'run_monitor.js',
                   'templates/'];

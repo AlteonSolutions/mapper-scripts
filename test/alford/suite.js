@@ -20,7 +20,7 @@ const STANDALONE = [
     'alfordfill', 'brandprofile', 'branches', 'computemirror', 'giftlevels',
     'giftpair', 'hfdeck', 'journey', 'mapsconfig', 'shapenames',
     'downloadpanel', 'hfbrowser', 'managerstep', 'pilotgating', 'mappingclicks', 'deckchecks',
-    'chartworkbook', 'firstyear', 'cloudprogress', 'modelingbrand', 'hftheatre', 'prospectingstyle', 'lastfullyear', 'shorthistory', 'averagegifts',
+    'chartworkbook', 'firstyear', 'cloudprogress', 'modelingbrand', 'hftheatre', 'prospectingstyle', 'lastfullyear', 'shorthistory', 'averagegifts', 'prospectlists',
     'runmonitor', 'runmonitorserver', 'benchmarks', 'benchmarkrecord',
 ];
 

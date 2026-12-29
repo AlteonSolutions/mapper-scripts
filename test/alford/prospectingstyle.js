@@ -16,8 +16,10 @@
  *     set height;
  *   - the file keeps the rules Office enforces (packagecheck.js);
  *   - a run with no brand colour stops rather than handing over a plain file;
- *   - Hey Fundraiser!'s opens on the Money Map dashboard: a circle per list, each
- *     showing its list's count and opening that list; no other brand's does.
+ *   - every brand's opens on the Prospect Dashboard (Duke, 29 Dec 2026): a
+ *     circle per list, in the same order, each showing its list's count and
+ *     opening that list; in the brand's own colours, typeface and logo, and
+ *     nothing of another brand's.
  *
  * --out keeps the files, to render and look at. A brand added to the pilot is
  * picked up from the profile registry; brandprofile.js checks it has a colour.
@@ -71,7 +73,7 @@ const dec = new TextDecoder();
 
 // Each circle, read the way Excel does: the number it shows, the cell that
 // number is linked to, and the tab a click opens.
-function dashboard(z, dash, back) {
+function dashboard(z, dash, back, b, p) {
     const draw = dec.decode(z['xl/drawings/drawing1.xml']), wb = dec.decode(z['xl/workbook.xml']).replace(/&apos;/g, "'");
     const rels = dec.decode(z['xl/drawings/_rels/drawing1.xml.rels']);
     const target = id => (new RegExp('Id="' + id + '"[^>]*Target="([^"]+)"').exec(rels) || [])[1];
@@ -93,7 +95,24 @@ function dashboard(z, dash, back) {
     check('no count left unfilled', /\{\{/.test(draw), false);
     check('the logo is in it', [target(dash.imageRel), z['xl/media/image1.png'][1]], ['../media/image1.png', 80]);
     const none = Object.assign({}, sheets, { Renewals: sheets.Renewals.slice(0, 1) });
-    const z0 = fflate.unzipSync(W.toBytes(none, XLSX, fflate, { colour: '56153C', dashboard: dash }));
+    const z0 = fflate.unzipSync(W.toBytes(none, XLSX, fflate, { colour: p.colour, dashboard: dash }));
+    // The brand's own looks, and nobody else's: every colour drawn is one of
+    // its own (or the logo's hidden white), its typeface throughout, its logo,
+    // its page colour behind the cells, and no colour another brand's
+    // dashboard uses, even one copied into its own profile (white aside: every file's headers
+    // are white type).
+    const own = Object.values(p.dashboard.colours);
+    const drawn = [...new Set([...draw.matchAll(/<a:srgbClr val="([0-9A-F]{6})"/g)].map(m => m[1]))].sort();
+    check('drawn in its own colours', drawn, [...new Set(own.concat('FFFFFF'))].sort());
+    check('in its own typeface', [...new Set([...draw.matchAll(/<a:latin typeface="([^"]+)"/g)].map(m => m[1]))], [p.dashboard.font.typeface]);
+    check('with its own logo', Buffer.from(z['xl/media/image1.png']).toString('base64'), require(path.join(ROOT, p.dashboard.logo)).png);
+    check('on its own page colour', /<fill><patternFill patternType="solid"><fgColor rgb="FF([0-9A-F]{6})"\/><bgColor indexed="64"\/><\/patternFill><\/fill><\/fills>/.exec(dec.decode(z['xl/styles.xml']))[1], p.dashboard.colours.page);
+    const theirs = pipeline.brands.filter(o => o !== b).map(o => pipeline.profileFor(o));
+    const file = Object.keys(z).map(k => /\.(xml|rels)$/.test(k) ? dec.decode(z[k]) : '').join('');
+    check('nothing of another brand\'s: colours, typeface or logo',
+        theirs.flatMap(o => Object.values(o.dashboard.colours).filter(c => c !== 'FFFFFF' && file.indexOf(c) >= 0)
+            .concat(file.indexOf('typeface="' + o.dashboard.font.typeface + '"') >= 0 && o.dashboard.font.typeface !== p.dashboard.font.typeface ? [o.dashboard.font.typeface] : [])
+            .concat(Buffer.from(z['xl/media/image1.png']).toString('base64') === require(path.join(ROOT, o.dashboard.logo)).png ? [o.dashboard.logo] : [])), []);
     check('a list with nobody on it shows 0', /textlink="Renewals"[\s\S]*?type="TxLink">[\s\S]*?<a:t>(\d+)</.exec(dec.decode(z0['xl/drawings/drawing1.xml']))[1], '0');
 }
 
@@ -103,8 +122,8 @@ check('all eight sheets, in tab order', names, W.SHEETS.map(s => s[0]));
 pipeline.brands.forEach(b => {
     const p = pipeline.profileFor(b);
     console.log('\n' + p.label + ', in ' + p.colour);
-    const dash = p.dashboardModule ? require(path.join(ROOT, p.dashboardModule)) : undefined;
-    check('only Hey Fundraiser! opens on a dashboard', !!dash, b === 'hf');
+    const dash = p.dashboard && require(path.join(ROOT, 'prospect_dashboard')).forBrand(p.dashboard, require(path.join(ROOT, p.dashboard.logo)));
+    check('opens on the Prospect Dashboard', !!dash, true);
     const bytes = W.toBytes(sheets, XLSX, fflate, { colour: p.colour, dashboard: dash });
     const first = dash ? 1 : 0;
     const file = path.join(OUT, b + '-prospecting.xlsx');
@@ -141,7 +160,7 @@ pipeline.brands.forEach(b => {
     const ap = each[0];
     check('names get more room than IDs', ap.cols[1] > ap.cols[0], true);
     check('the first tab is the one that opens', [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => /tabSelected="1"/.test(dec.decode(z['xl/worksheets/sheet' + i + '.xml'] || new Uint8Array()))), [1]);
-    if (dash) dashboard(z, dash, back);
+    if (dash) dashboard(z, dash, back, b, p);
     else check('nothing of a dashboard in it', Object.keys(z).filter(n => /drawing|media/.test(n)), []);
 
     let pc = '';
