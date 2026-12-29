@@ -17,7 +17,9 @@
  *   - records wait 12 hours and move together; a rerun under a differently
  *     typed name replaces the organisation's rows;
  *   - percentiles are published only for groups of 10 or more, and only
- *     /benchmarks.json is open: the portal's view and export need sign-in.
+ *     /benchmarks.json is open: the portal's view and export need sign-in;
+ *   - every group is within one brand (decision 7): a brand under 10 shows
+ *     nothing, and no group mixes brands or counts them together.
  */
 'use strict';
 
@@ -188,9 +190,9 @@ function record(id, over = {}) {
         clock += 11 * 60e3;   // past the published file's 10-minute cache
         const res = await req(port, 'GET', '/benchmarks.json');
         pub = JSON.parse(res.body);
-        const g = pub.groups.map(x => [x.fy, x.level, x.sector, x.size, x.region, x.orgs]);
-        check('the tenth makes FY2026 everyone, arts, and arts $1-5M', g, [[2026, 'all', '', '', '', 10], [2026, 'sector', 'arts_culture', '', '', 10], [2026, 'sector_size', 'arts_culture', '1m_5m', '', 10]]);
-        check('...not arts $1-5M in the northeast: nine there', g.some(x => x[4] === 'northeast'), false);
+        const g = pub.groups.map(x => [x.brand, x.fy, x.level, x.sector, x.size, x.region, x.orgs]);
+        check('the tenth makes FY2026 all of HF\'s clients, HF arts, and HF arts $1-5M', g, [['hf', 2026, 'brand', '', '', '', 10], ['hf', 2026, 'sector', 'arts_culture', '', '', 10], ['hf', 2026, 'sector_size', 'arts_culture', '1m_5m', '', 10]]);
+        check('...not arts $1-5M in the northeast: nine there', g.some(x => x[5] === 'northeast'), false);
         const r = pub.groups[0].figures.retentionRate;
         check('the median retention, worked out a second way', r.p50, [0.4, 0.42, 0.44, 0.46, 0.48, 0.5, 0.52, 0.54, 0.55, 0.6].sort((a, b) => a - b).slice(4, 6).reduce((a, b) => a + b) / 2);
         check('a figure only ten have is given; one only one has is not', [!!pub.groups[0].figures.donors, !!pub.groups[0].figures.medianGift], [true, false]);
@@ -199,6 +201,64 @@ function record(id, over = {}) {
         const csv = await req(port, 'GET', '/api/benchmarks.csv', undefined, DUKE);
         check('the export needs sign-in', (await req(port, 'GET', '/api/benchmarks.csv')).status, 403);
         check('the export: a row per organisation-year, no names or emails', [csv.body.trim().split('\r\n').length - 1, /Riverside|Arts Org|@/.test(csv.body)], [12, false]);
+    } finally { srv.close(); }
+
+    // Decision 7 (29 Dec 2026): each brand is compared only with its own
+    // clients. No group mixes brands, and there is no group across brands.
+    console.log('\nper brand: no group mixes brands');
+    const mixed = bench.aggregate(
+        Array.from({ length: 12 }, (_, i) => ({ orgKey: 'k' + i, brand: i < 6 ? 'alford' : 'hf', sector: 'arts_culture', region: 'northeast' })),
+        Array.from({ length: 12 }, (_, i) => ({ orgKey: 'k' + i, fy: 2026, revenue: 2e6, donors: 1000 })));
+    check('6 Alford and 6 HF organisations in one sector publish nothing: no group of 12', mixed.groups.length, 0);
+    check('...and an organisation with no brand is in no group',
+        bench.aggregate(Array.from({ length: 10 }, (_, i) => ({ orgKey: 'k' + i, brand: '', sector: 'arts_culture' })),
+            Array.from({ length: 10 }, (_, i) => ({ orgKey: 'k' + i, fy: 2026, revenue: 2e6 }))).groups.length, 0);
+
+    ({ srv, store, port } = await start({ BENCH_KEY: KEY }));
+    try {
+        const send = async (name, brand, sector, i) => {
+            const id = await run(port, name, { brand });
+            return (await post(port, '/ingest/benchmark', record(id, { brand, sector, state: 'CA',
+                years: [{ fy: 2026, revenue: 1.5e6 + i * 1e5, donors: 900 + i * 20, gifts: 1800, retentionRate: 0.4 + i * 0.01 }] }))).status;
+        };
+        const sent = [];
+        for (let i = 0; i < 10; i++) sent.push(await send('Alford Arts ' + i, 'alford', 'arts_culture', i));
+        for (let i = 0; i < 5; i++) sent.push(await send('HF Arts ' + i, 'hf', 'arts_culture', i));
+        check('15 records taken, 10 Alford and 5 HF, all arts', sent.every(x => x === 204), true);
+        clock += 13 * 3600e3;
+        await req(port, 'GET', '/api/benchmarks', undefined, DUKE);
+        clock += 11 * 60e3;
+        let pub = JSON.parse((await req(port, 'GET', '/benchmarks.json')).body);
+        check('every published group names one brand', pub.groups.every(x => typeof x.brand === 'string' && ['alford', 'hf'].includes(x.brand)), true);
+        check('10 Alford arts organisations publish Alford groups', pub.groups.filter(x => x.brand === 'alford').map(x => [x.level, x.sector, x.size, x.orgs]),
+            [['brand', '', '', 10], ['sector', 'arts_culture', '', 10], ['sector_size', 'arts_culture', '1m_5m', 10], ['sector_size_region', 'arts_culture', '1m_5m', 10]]);
+        check('...5 HF ones publish no HF group', pub.groups.some(x => x.brand === 'hf'), false);
+        check('...and no group counts all 15', pub.groups.some(x => x.orgs >= 15), false);
+        check('the Alford groups\' figures come from Alford alone: median retention of 0.40-0.49', pub.groups[0].figures.retentionRate.p50, 0.445);
+
+        let sum = JSON.parse((await req(port, 'GET', '/api/benchmarks', undefined, DUKE)).body);
+        check('the portal lists both brands, and progress per brand and sector', [sum.brands, sum.sectors.map(x => [x.brand, x.sector, x.orgs])],
+            [['alford', 'hf'], [['alford', 'arts_culture', 10], ['hf', 'arts_culture', 5]]]);
+        check('...and the latest published groups, each with its brand', sum.published.latest.map(x => x.brand), ['alford', 'alford', 'alford', 'alford']);
+        const hf = JSON.parse((await req(port, 'GET', '/api/benchmarks?brand=hf', undefined, DUKE)).body);
+        check('filtered to HF: 5 organisations, nothing published', [hf.orgs.length, hf.published.groups, hf.orgs.every(o => o.brand === 'hf')], [5, 0, true]);
+        const csv = await req(port, 'GET', '/api/benchmarks.csv?brand=alford', undefined, DUKE);
+        check('the Alford export holds Alford rows only', csv.body.trim().split('\r\n').slice(1).map(r => r.split(',')[1]).filter(b => b !== 'alford').length, 0);
+
+        // A brand still under 10 overall publishes nothing; at 10 its
+        // all-clients group appears, still with no sector group under 10.
+        for (let i = 0; i < 4; i++) await send('HF School ' + i, 'hf', 'education', i);
+        clock += 13 * 3600e3;
+        await req(port, 'GET', '/api/benchmarks', undefined, DUKE);
+        clock += 11 * 60e3;
+        pub = JSON.parse((await req(port, 'GET', '/benchmarks.json')).body);
+        check('HF at 9 organisations across two sectors: still nothing', pub.groups.some(x => x.brand === 'hf'), false);
+        await send('HF School 4', 'hf', 'education', 4);
+        clock += 13 * 3600e3;
+        await req(port, 'GET', '/api/benchmarks', undefined, DUKE);
+        clock += 11 * 60e3;
+        pub = JSON.parse((await req(port, 'GET', '/benchmarks.json')).body);
+        check('HF at 10: its all-clients group of 10, and no HF sector group', pub.groups.filter(x => x.brand === 'hf').map(x => [x.level, x.orgs]), [['brand', 10]]);
     } finally { srv.close(); }
 
     console.log('\n' + pass + ' passed, ' + fail + ' failed');

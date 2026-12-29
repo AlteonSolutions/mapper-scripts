@@ -438,32 +438,47 @@
         for (var i = 0; i < min; i++) el.appendChild(h('i', i < n ? { class: n >= min ? 'd full' : 'd' } : null));
         return el;
     }
+    var benchBrand = '';
+    var LEVEL = { brand: 'All clients', sector: 'Sector', sector_size: 'Sector and size', sector_size_region: 'Sector, size and region' };
+    var REGION_NAME = { northeast: 'Northeast', midwest: 'Midwest', south: 'South', west: 'West' };
     function benchmarksView() {
         var gen = viewGen;
         main.classList.add('loading');
-        get('/api/benchmarks').then(function (b) {
+        get('/api/benchmarks' + (benchBrand ? '?brand=' + encodeURIComponent(benchBrand) : '')).then(function (b) {
             if (!current(gen)) return;
             main.classList.remove('loading');
             main.textContent = '';
             var min = b.minGroup, ready = b.sectors.filter(function (x) { return x.orgs >= min; }).length;
+            var bn = function (k) { return BRAND[k] || k; };
             add(main, h('div', { class: 'headrow' }, h('h1', { text: 'Benchmarks' }),
-                h('a', { class: 'btn', href: '/api/benchmarks.csv', download: '' }, 'Download CSV')));
+                h('a', { class: 'btn', href: '/api/benchmarks.csv' + (benchBrand ? '?brand=' + encodeURIComponent(benchBrand) : ''), download: '' },
+                    benchBrand ? 'Download ' + bn(benchBrand) + ' CSV' : 'Download CSV')));
+            if (b.brands.length) add(main, h('div', { class: 'section brandpick' }, range([['', 'All brands']].concat(b.brands.map(function (k) { return [k, bn(k)]; })),
+                benchBrand, function (k) { benchBrand = k; benchmarksView(); })));
             add(main, h('div', { class: 'lede', text: b.orgs.length
-                ? 'Top-level figures from every cloud run, with no name, email or run attached. A peer group shows in a deck once ' + min + ' organisations are in it.'
+                ? 'Top-level figures from every cloud run, with no name, email or run attached. Each brand is compared only with its own clients: a peer group shows in a deck once ' + min + ' of that brand\u2019s organisations are in it.'
                 : 'No records yet. They arrive once a cloud run sends one, after its files are handed over.' }));
             add(main, h('div', { class: 'figs four section' },
                 fig(String(b.orgs.length), 'organisations', b.yearRows + ' fiscal years between them'),
-                fig(String(ready), 'sectors ready', ready ? 'with ' + min + ' or more organisations' : 'none has ' + min + ' yet'),
-                fig(String(b.published.groups), 'peer groups published', b.published.generated ? 'as of ' + b.published.generated : 'nothing published yet'),
+                fig(String(ready), 'sectors ready', ready ? 'brand and sector, with ' + min + ' or more' : 'none has ' + min + ' yet'),
+                fig(String(b.published.groups), 'peer groups published', b.published.generated ? 'every year, as of ' + b.published.generated : 'nothing published yet'),
                 fig(String(b.staged), 'waiting', b.staged ? 'move in within a day of arriving' : 'nothing waiting')));
             add(main, h('div', { class: 'section' }, h('h2', { text: 'How close each sector is' }),
                 b.sectors.length ? h('div', { class: 'list goals' }, b.sectors.map(function (x) {
                     return h('div', { class: 'r g' },
-                        h('span', { class: 'c' }, h('b', { text: SECTOR[x.sector] || x.sector }),
+                        h('span', { class: 'c' }, h('b', { text: bn(x.brand) + ' \u00b7 ' + (SECTOR[x.sector] || x.sector) }),
                             h('small', { text: SIZE_ORDER.filter(function (k) { return x.sizes[k]; }).map(function (k) { return SIZE[k] + ' ' + x.sizes[k]; }).join(' \u00b7 ') || ' ' })),
                         goal(Math.min(x.orgs, min), min),
                         h('span', { class: 'd', text: x.orgs >= min ? x.orgs + ', ready' : x.orgs + ' of ' + min }));
                 })) : h('div', { class: 'empty', text: 'No sector has an organisation yet.' })));
+            var lg = b.published.latest || [];
+            add(main, h('div', { class: 'section' }, h('h2', { text: 'Peer groups, latest year' }),
+                lg.length ? h('div', { class: 'list pgroups' }, lg.map(function (g) {
+                    var what = [g.sector ? SECTOR[g.sector] || g.sector : 'All ' + bn(g.brand) + ' clients', g.size ? SIZE[g.size] : '', g.region ? REGION_NAME[g.region] || g.region : '']
+                        .filter(Boolean).join(', ');
+                    return h('div', { class: 'r' }, h('span', { class: 'c' }, h('b', { text: what }), h('small', { text: bn(g.brand) + ' \u00b7 ' + LEVEL[g.level] + ' \u00b7 FY' + g.fy })),
+                        h('span', { class: 'sub', text: g.figures + ' figures' }), h('span', { class: 'd', text: g.orgs + ' orgs' }));
+                })) : h('div', { class: 'empty', text: 'None yet: no brand has ' + min + ' organisations in a group.' })));
             add(main, h('div', { class: 'section' }, h('h2', { text: 'Organisations' }),
                 b.orgs.length ? h('div', { class: 'list orgs' }, [h('div', { class: 'r hd' }, ['Key', 'Sector', 'Where', 'Latest year', 'Raised', 'Donors', 'Retention'].map(function (t) { return h('span', { text: t }); }))]
                     .concat(b.orgs.map(function (o) {

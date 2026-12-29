@@ -290,11 +290,23 @@ function createApp(cfg, store = makeStore(cfg), opts = {}) {
         }
         if (u.pathname === '/api/benchmarks' || u.pathname === '/api/benchmarks.csv') {
             await maybeSettle();
-            const [orgs, years, staged] = await Promise.all([store.listOrgs(), store.listYears(), store.listStaged()]);
+            let [orgs, years, staged] = await Promise.all([store.listOrgs(), store.listYears(), store.listStaged()]);
+            let published = await publishedFile();
+            const allBrands = Array.from(new Set(orgs.map(o => o.brand).filter(Boolean))).sort();
+            // ?brand= narrows everything to one brand's organisations and groups.
+            const brand = (u.searchParams.get('brand') || '').slice(0, 40);
+            if (brand) {
+                orgs = orgs.filter(o => o.brand === brand);
+                const keys = new Set(orgs.map(o => o.orgKey));
+                years = years.filter(y => keys.has(y.orgKey));
+                staged = staged.filter(r => r.brand === brand);
+                published = Object.assign({}, published, { groups: published.groups.filter(g => g.brand === brand) });
+            }
             if (u.pathname.endsWith('.csv')) return send(res, 200, benchCsv(orgs, years), Object.assign({
                 'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': 'attachment; filename="benchmarks-' + new Date(now()).toISOString().slice(0, 10) + '.csv"' }, noStore));
-            return send(res, 200, benchSummary(orgs, years, staged, await publishedFile()), noStore);
+                'Content-Disposition': 'attachment; filename="benchmarks-' + (brand ? brand.replace(/[^a-z0-9]/gi, '') + '-' : '')
+                    + new Date(now()).toISOString().slice(0, 10) + '.csv"' }, noStore));
+            return send(res, 200, Object.assign(benchSummary(orgs, years, staged, published), { brands: allBrands, brand }), noStore);
         }
         if (u.pathname === '/api/dashboard') {
             const all = u.searchParams.get('days') === 'all';
@@ -347,15 +359,29 @@ function benchSummary(orgs, years, staged, published) {
                  revenue: l.revenue === undefined ? null : l.revenue, donors: l.donors === undefined ? null : l.donors,
                  retentionRate: l.retentionRate === undefined ? null : l.retentionRate, updated: o.updated };
     }).sort((a, b) => a.sector.localeCompare(b.sector) || (b.revenue || 0) - (a.revenue || 0));
+    // Progress toward 10 is per brand and sector: a group never mixes brands.
     const bySector = {};
     for (const o of list) {
-        const s = bySector[o.sector] || (bySector[o.sector] = { sector: o.sector, orgs: 0, sizes: {} });
+        const id = o.brand + '|' + o.sector;
+        const s = bySector[id] || (bySector[id] = { brand: o.brand, sector: o.sector, orgs: 0, sizes: {} });
         s.orgs++;
         if (o.size) s.sizes[o.size] = (s.sizes[o.size] || 0) + 1;
     }
+    const perBrand = {};
+    for (const g of published.groups) perBrand[g.brand] = (perBrand[g.brand] || 0) + 1;
     return { minGroup: bench.MIN_GROUP, orgs: list, yearRows: years.length, staged: staged.length,
-             sectors: Object.values(bySector).sort((a, b) => b.orgs - a.orgs),
-             published: { generated: published.generated, groups: published.groups.length } };
+             brands: Array.from(new Set(list.map(o => o.brand))).sort(),
+             sectors: Object.values(bySector).sort((a, b) => b.orgs - a.orgs || a.brand.localeCompare(b.brand)),
+             published: { generated: published.generated, groups: published.groups.length, byBrand: perBrand,
+                          // The latest year's groups, each with its brand: what a deck could be shown now.
+                          latest: latestGroups(published.groups) } };
+}
+function latestGroups(groups) {
+    const top = {};
+    for (const g of groups) top[g.brand] = Math.max(top[g.brand] || 0, g.fy);
+    return groups.filter(g => g.fy === top[g.brand])
+        .map(g => ({ brand: g.brand, fy: g.fy, level: g.level, sector: g.sector, size: g.size, region: g.region, orgs: g.orgs,
+                     figures: Object.keys(g.figures).length }));
 }
 function benchCsv(orgs, years) {
     const byKey = new Map(orgs.map(o => [o.orgKey, o]));
