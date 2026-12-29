@@ -71,13 +71,15 @@
             // The Prospect Dashboard its prospecting workbook opens on: the one
             // design every brand shares (prospect_dashboard.js), in this
             // brand's colours, typeface and logo. Ink and ring are the deck's
-            // accents 1 and 2; the circle's fill and dashed ring are accent 2
-            // at 18% and 35% on white (HF's dashed ring is its ring at about
-            // 35%); the page is white, as the deck's slides are. The typeface
-            // is the one the deck's slides are set in.
+            // The circle is Alford's dark green (accent 1, its brand colour),
+            // with accent 2 as its line and the words and numbers in accent 2
+            // at 35% on white, which reads at 4.7:1 on the dark green (Duke,
+            // 29 Dec 2026). The dashed outer ring is that same light green;
+            // the page is white, as the deck's slides are. The typeface is
+            // the one the deck's slides are set in.
             // The logo is the deck cover's, made by tools/build_dashboard_logo.js.
             dashboard: {
-                colours: { page: 'FFFFFF', ink: '006D63', ring: '2FB886', fill: 'DAF2E9', dash: 'B6E6D5' },
+                colours: { page: 'FFFFFF', ink: 'B6E6D5', ring: '2FB886', fill: '006D63', dash: 'B6E6D5' },
                 font: { typeface: 'Avenir Next LT Pro', panose: '020B0504020202020204', pitchFamily: 34 },
                 logo: 'alford_dashboard_logo'
             }
