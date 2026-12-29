@@ -4,8 +4,8 @@
     // Same scheme as mapper.js, and bumped with it. The two files are served and
     // cached separately, so the pair a visitor ends up with is not guaranteed to be
     // the pair that was deployed - see the check at the end of this file.
-    var VERSION = 'STANDALONE s519';
-    var BUILD   = '2026-12-28 19:49 UTC';
+    var VERSION = 'STANDALONE s520';
+    var BUILD   = '2026-12-29 00:49 UTC';
     window.SECTOR_SELECTION_VERSION = VERSION;
 
     // ── BRAND CONFIG ─────────────────────────────────────────────────────────
