@@ -291,5 +291,7 @@ major donor revenue over revenue).
                   "figures": { "retentionRate": { "n": 14, "p10": .., "p25": ..,
                                "p50": .., "p75": .., "p90": .. }, ... } } ] }
   ``` Size bands are by the year's revenue:
-  under $250K, $250K–1M, $1–5M, $5–25M, $25M and up. `costToRaiseDollar`
-  (expenses over revenue) is worked out here, not sent.
+  under $250K, $250K–1M, $1–5M, $5–25M, $25M and up. Two figures are
+  worked out here, not sent: `costToRaiseDollar` (expenses over revenue) and
+  `newDonorShare` (new donors over donors), because a count of new donors
+  can't be compared between organisations of different sizes.

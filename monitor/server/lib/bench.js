@@ -51,7 +51,10 @@ const FIGURES = {
     fundraisingExpenses: 'amount',
 };
 // Worked out by the nightly job, not sent.
-const DERIVED = { costToRaiseDollar: 'rate' };
+// Worked out here from what is sent, not sent themselves. A count such as
+// newDonors can't be compared across organisations of different sizes, so
+// its share of donors is published beside it.
+const DERIVED = { costToRaiseDollar: 'rate', newDonorShare: 'rate' };
 
 function num(v, kind, field) {
     if (v === undefined || v === null) return undefined;
@@ -143,6 +146,7 @@ function pct(sorted, p) {
 function withDerived(y) {
     const out = Object.assign({}, y);
     if (y.fundraisingExpenses !== undefined && y.revenue) out.costToRaiseDollar = Math.min(1, y.fundraisingExpenses / y.revenue);
+    if (y.newDonors !== undefined && y.donors) out.newDonorShare = Math.min(1, y.newDonors / y.donors);
     return out;
 }
 

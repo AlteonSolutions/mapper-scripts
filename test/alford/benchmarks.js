@@ -219,7 +219,7 @@ function record(id, over = {}) {
         const send = async (name, brand, sector, i) => {
             const id = await run(port, name, { brand });
             return (await post(port, '/ingest/benchmark', record(id, { brand, sector, state: 'CA',
-                years: [{ fy: 2026, revenue: 1.5e6 + i * 1e5, donors: 900 + i * 20, gifts: 1800, retentionRate: 0.4 + i * 0.01 }] }))).status;
+                years: [{ fy: 2026, revenue: 1.5e6 + i * 1e5, donors: 900 + i * 20, gifts: 1800, retentionRate: 0.4 + i * 0.01, newDonors: 100 + i * 10 }] }))).status;
         };
         const sent = [];
         for (let i = 0; i < 10; i++) sent.push(await send('Alford Arts ' + i, 'alford', 'arts_culture', i));
@@ -235,6 +235,12 @@ function record(id, over = {}) {
         check('...5 HF ones publish no HF group', pub.groups.some(x => x.brand === 'hf'), false);
         check('...and no group counts all 15', pub.groups.some(x => x.orgs >= 15), false);
         check('the Alford groups\' figures come from Alford alone: median retention of 0.40-0.49', pub.groups[0].figures.retentionRate.p50, 0.445);
+        const shares = Array.from({ length: 10 }, (_, i) => (100 + i * 10) / (900 + i * 20)).sort((x, y) => x - y);
+        check('new donors as a share of donors, worked out here: the median, a second way',
+            pub.groups[0].figures.newDonorShare.p50, Math.round((shares[4] + shares[5]) / 2 * 10000) / 10000);
+        check('...and an organisation with no donors gives no share', bench.aggregate(
+            Array.from({ length: 10 }, (_, i) => ({ orgKey: 'k' + i, brand: 'hf', sector: 'arts_culture' })),
+            Array.from({ length: 10 }, (_, i) => ({ orgKey: 'k' + i, fy: 2026, revenue: 2e6, newDonors: 5, donors: i ? 50 : 0 }))).groups[0].figures.newDonorShare, undefined);
 
         let sum = JSON.parse((await req(port, 'GET', '/api/benchmarks', undefined, DUKE)).body);
         check('the portal lists both brands, and progress per brand and sector', [sum.brands, sum.sectors.map(x => [x.brand, x.sector, x.orgs])],
