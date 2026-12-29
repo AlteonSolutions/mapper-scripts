@@ -150,21 +150,27 @@ function withDerived(y) {
 // everyone; sector; sector × size band; sector × size band × region. Only
 // these leave the store, and nothing in them belongs to one organisation.
 // A figure is given only where MIN_GROUP organisations have it.
+// Every group is within one brand (BENCHMARKING.md, decision 7): the brand's
+// clients; then a sector of them; then sector and size band; then sector,
+// size band and region. No group mixes brands, and there is no group across
+// brands at all - whether one may exist is still Duke's decision. An
+// organisation with no brand is left out rather than put in a group.
+const LEVELS = ['brand', 'sector', 'sector_size', 'sector_size_region'];
 function aggregate(orgs, years, opts = {}) {
     const min = opts.minGroup || MIN_GROUP;
     const byKey = new Map(orgs.map(o => [o.orgKey, o]));
     const groups = new Map();
     for (const y of years) {
         const o = byKey.get(y.orgKey);
-        if (!o) continue;
+        if (!o || !o.brand) continue;
         const band = sizeBand(y.revenue), row = withDerived(y);
-        const keys = [['all', '', '', '']];
+        const keys = [['brand', '', '', '']];
         keys.push(['sector', o.sector, '', '']);
         if (band) keys.push(['sector_size', o.sector, band, '']);
         if (band && o.region) keys.push(['sector_size_region', o.sector, band, o.region]);
         for (const [level, sector, size, region] of keys) {
-            const id = [y.fy, level, sector, size, region].join('|');
-            if (!groups.has(id)) groups.set(id, { fy: y.fy, level, sector, size, region, rows: [] });
+            const id = [o.brand, y.fy, level, sector, size, region].join('|');
+            if (!groups.has(id)) groups.set(id, { brand: o.brand, fy: y.fy, level, sector, size, region, rows: [] });
             groups.get(id).rows.push(row);
         }
     }
@@ -179,14 +185,14 @@ function aggregate(orgs, years, opts = {}) {
             figures[k] = { n: vals.length };
             for (const p of PCTS) figures[k]['p' + p] = Math.round(pct(vals, p) * 10000) / 10000;
         }
-        out.push({ fy: g.fy, level: g.level, sector: g.sector, size: g.size, region: g.region, orgs: g.rows.length, figures });
+        out.push({ brand: g.brand, fy: g.fy, level: g.level, sector: g.sector, size: g.size, region: g.region, orgs: g.rows.length, figures });
     }
-    const order = { all: 0, sector: 1, sector_size: 2, sector_size_region: 3 };
-    out.sort((a, b) => b.fy - a.fy || order[a.level] - order[b.level] || (a.sector + a.size + a.region).localeCompare(b.sector + b.size + b.region));
+    out.sort((a, b) => a.brand.localeCompare(b.brand) || b.fy - a.fy || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)
+        || (a.sector + a.size + a.region).localeCompare(b.sector + b.size + b.region));
     return { minGroup: min, sizeBands: BANDS.map(b => b[1]), groups: out };
 }
 
 module.exports = {
     Invalid, SECTORS, REGION, FIGURES, MIN_GROUP, validateBenchmark, lastFullYear, normaliseName, orgKey, ipTag,
-    isTestClient, sizeBand, aggregate,
+    isTestClient, sizeBand, aggregate, LEVELS,
 };

@@ -275,10 +275,21 @@ major donor revenue over revenue).
   region, year end, brand, serial, month updated) and `benchYears` (a row
   per fiscal year). Done by the app when anything uses it, at most every
   four hours.
-- **Published**: `GET /benchmarks.json`, open to any page, holds, per fiscal year,
-  the 10th, 25th, 50th, 75th and 90th percentile of each figure for every
-  peer group of at least 10 organisations: everyone; sector; sector and size
-  band; sector, size band and Census region. A figure is given only where 10
-  organisations in the group have it. Size bands are by the year's revenue:
+- **Published**: `GET /benchmarks.json`, open to any page, holds, per brand
+  and fiscal year, the 10th, 25th, 50th, 75th and 90th percentile of each
+  figure for every peer group of at least 10 of that brand's organisations
+  (`BENCHMARKING.md`, decision 7). The levels, each within one brand: `brand`
+  (all its clients); `sector`; `sector_size`; `sector_size_region` (Census
+  region). Every group carries its `brand`; no group mixes brands, and there
+  is no group across brands. A figure is given only where 10 organisations
+  in the group have it.
+
+  ```
+  { "v": 1, "generated": "2026-12-29", "minGroup": 10, "sizeBands": [...],
+    "groups": [ { "brand": "alford", "fy": 2026, "level": "sector",
+                  "sector": "arts_culture", "size": "", "region": "", "orgs": 14,
+                  "figures": { "retentionRate": { "n": 14, "p10": .., "p25": ..,
+                               "p50": .., "p75": .., "p90": .. }, ... } } ] }
+  ``` Size bands are by the year's revenue:
   under $250K, $250K–1M, $1–5M, $5–25M, $25M and up. `costToRaiseDollar`
   (expenses over revenue) is worked out here, not sent.
