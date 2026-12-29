@@ -27,13 +27,17 @@
     };
 
     // brand: a profile's dashboard - { colours: {page, ink, ring, fill, dash} as
-    //        six hex digits, font: {typeface, panose, pitchFamily} }
+    //        six hex digits, font: {typeface, panose, pitchFamily} }. The dashed
+    //        ring round each circle is Hey Fundraiser!'s alone (Duke, 29 Dec
+    //        2026): a brand without a dash colour gets none.
+    var RING = '<a:ln w="28575"><a:solidFill><a:srgbClr val="{{dash}}"/></a:solidFill><a:prstDash val="sysDash"/></a:ln>';
     // logo:  the brand's logo module - { png: base64, crop: '<a:srcRect .../>' }
     // Returns what alford_workbooks.js puts in the file. Anything missing
     // stops here rather than handing over a dashboard in half a brand.
     function forBrand(brand, logo) {
         var c = (brand && brand.colours) || {}, f = (brand && brand.font) || {};
         SLOTS.forEach(function (k) {
+            if (k === 'dash' && c[k] == null) return;
             if (!/^[0-9A-F]{6}$/.test(c[k] || '')) throw new Error('prospect dashboard: no ' + k + ' colour, got "' + c[k] + '"');
         });
         if (!f.typeface || !/^[0-9A-F]{20}$/.test(f.panose || '') || !/^\d+$/.test(String(f.pitchFamily))) {
@@ -42,6 +46,7 @@
         if (!logo || !logo.png || !/^<a:srcRect[^>]*\/>$/.test(logo.crop || '')) throw new Error('prospect dashboard: no logo');
         var x = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
         var drawing = design.drawing;
+        if (c.dash == null) drawing = drawing.split(RING).join('<a:ln><a:noFill/></a:ln>');
         SLOTS.forEach(function (k) { drawing = drawing.split('{{' + k + '}}').join(c[k]); });
         drawing = drawing.split('<a:latin typeface="{{font}}"/>').join('<a:latin typeface="' + x(f.typeface)
             + '" panose="' + f.panose + '" pitchFamily="' + f.pitchFamily + '" charset="0"/>');
