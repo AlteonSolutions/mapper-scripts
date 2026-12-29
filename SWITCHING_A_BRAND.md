@@ -114,8 +114,9 @@ entry, and `brandprofile.js` fails a profile without one:
 - `colours`: six hex digits each for `page` (behind everything), `ink` (every
   word and number), `ring` (the circle's line), `fill` (the circle) and `dash`
   (the dashed outer ring). Take them from the deck design, as Alford's are:
-  accents 1 and 2 for ink and ring, with accent 2 at 18% and 35% on white for
-  fill and dash.
+  the circle in its brand colour (accent 1), accent 2 for the ring, and
+  accent 2 at 35% on white for the words and the dashed ring. Words on the
+  circle should read at 4.5:1 or better.
 - `font`: the deck's typeface, with its `panose` and `pitchFamily` copied from
   a `<a:latin>` in the deck's slides.
 - `logo`: the name of a module holding the logo as a PNG, written by
