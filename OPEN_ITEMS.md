@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 30 Dec 2026, where the comparison slide goes.
+Last touched: 30 Dec 2026, Hey Fundraiser!'s comparison slide built.
 
 ---
 
@@ -107,8 +107,10 @@ chose this layout from three mockups; he has the mockup image (it is not in
 the repo, because Pages would publish it). Three threads, **in this order**:
 
 1. **Shared layer, first.** Done, s526 (see below).
-2. **Alford** and **Hey Fundraiser!**, each its own deck, once step 1 is on
-   main. Until then, build against a fixture of `values.benchmark`.
+2. **Hey Fundraiser!**: done. `comparisonOps` in `hf_deck_fill.js`, the slide
+   itself at the end of `tools/build_hf_deck.js`, checks in
+   `test/alford/hfcompare.js`.
+3. **Alford**, its own deck: still to do, below.
 
 Each thread deletes its part below when it is merged.
 
@@ -136,10 +138,14 @@ monitor does. `level` is `sector_size_region`, `sector_size`, `sector` or
 page has no run monitor, so its runs get `null` unless the test names one
 with `?runmonitor=`.
 
-#### 2. Alford and Hey Fundraiser!: the slide
+#### 3. Alford: the slide
 
-The same slide in each deck, in that brand's own palette and type. Each brand
-thread builds its own, in its own files.
+The same slide as Hey Fundraiser!'s, in Alford's own palette and type, built
+by Alford's thread in Alford's files. Three things settled in building HF's:
+the footer says "in the same sector and size" only at that level (region added
+or size left off to match, nothing at `brand`); past p10 or p90 the verdict is
+"Ahead of" or "Behind more than 90% of peers"; and the slide spells it
+"organizations", as the rest of the deck does.
 
 - **Title:** "How [client] compares".
 - **Subtitle, always naming the source and the count:** "FY2026, among 14
@@ -189,10 +195,6 @@ thread builds its own, in its own files.
   `tools/build_deck_2_0.js` or a new script on its pattern; the fill in
   `alford_deck_fill.js`. Six fixed rows of named shapes; rows not shown are
   hidden and the rest reflowed, as `reflow()` does on the retention slide.
-- **Hey Fundraiser!:** through `tools/build_hf_deck.js`, naming the new
-  shapes explicitly with their text asserted, as it does for every redrawn
-  slide; the fill in `hf_deck_fill.js`, hiding and closing gaps the way it
-  already does.
 - Never hand-edit the template in PowerPoint (CLAUDE.md).
 
 **Tests and checks, per brand:**

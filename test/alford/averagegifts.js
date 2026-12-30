@@ -3,7 +3,7 @@
  *
  *   node test/alford/averagegifts.js
  *
- * Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 23)
+ * Analysis of New, Retained and Recovered Donors (Alford slide 25, HF 24)
  * has a panel of three figures for the last full fiscal year: what a New,
  * a Retained and a Recovered donor gave, on average. The template's were the
  * designer's samples ($88, $250, $500), and until the compute worked them out

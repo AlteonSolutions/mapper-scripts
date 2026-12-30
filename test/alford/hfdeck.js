@@ -634,7 +634,7 @@ check('series order', (D.xml(D.chartPartFor(partWith(D, 'RetentionByAmount'), 'R
     });
 })();
 
-console.log('\nslide 23 - new, retained and recovered');
+console.log('\nslide 24 - new, retained and recovered');
 (function () {
     const p = partWith(D, 'AnalysisofDonors');
     const got = Object.fromEntries((D.xml(D.chartPartFor(p, 'AnalysisofDonors')).match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map(s => {
@@ -676,7 +676,7 @@ console.log('\nslide 23 - new, retained and recovered');
         [/2\+ years/.test(x), x.includes('Recovered donors lapsed for a year or more and came back to give.')], [false, true]);
 })();
 
-console.log('\nslide 24 - board giving');
+console.log('\nslide 25 - board giving');
 (function () {
     const lyBoard = ly.filter(([id]) => boardOf.get(id));
     const total = lyBoard.reduce((a, [, v]) => a + v, 0);
@@ -694,7 +694,7 @@ console.log('\nslide 24 - board giving');
     check('the years under them', s ? Object.values(s.cats) : null, three.map(fy2));
 })();
 
-console.log('\nslides 25-27 - event spotlights');
+console.log('\nslides 26-28 - event spotlights');
 const evNames = eventOrder.slice(0, 3);
 evNames.forEach((name, i) => {
     const P = 'S' + (18 + i) + '_';
