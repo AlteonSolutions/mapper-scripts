@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 29 Dec 2026, benchmark pools per brand.
+Last touched: 30 Dec 2026, the benchmark comparison slide.
 
 ---
 
@@ -90,20 +90,149 @@ expires in two years (re-run step 5 of `deploy.sh` to renew it).
 
 `BENCHMARKING.md` (23 Dec 2026): storing each cloud run's top-level figures,
 unattributed, so a deck can say where a client stands among organisations
-like it. Duke decided its six questions on 23 Dec 2026, and it has a review from the portal
-thread (open writes, joinability, the organisation key, Table Storage or
-Azure SQL). The receiver, store, percentiles and portal tab are built, and
-since s513 every cloud run that hands its files over sends its record
+like it. Duke decided its six questions on 23 Dec 2026, and decision 7 (pools
+are per brand) on 29 Dec. The receiver, store, percentiles and portal tab are
+built, the percentiles are worked out within each brand only, and since s513
+every cloud run that hands its files over sends its record
 (`benchmarkrecord.js`). Still to do: a real pilot run to watch it arrive in the
-portal's Benchmarks tab, and, once peer groups reach 10, a slide in each
-brand's deck.
+portal's Benchmarks tab, and the comparison slide below. Whether a
+cross-brand pool is allowed at all is still Duke's to decide; until then there
+is none, anywhere.
 
-**Pools are per brand (Duke, 29 Dec 2026; decision 7 in `BENCHMARKING.md`).**
-For the portal thread: `aggregate` in `monitor/server/lib/bench.js` pools
-every brand together today. It should group within each brand only, with the
-brand on every group in `benchmarks.json`, a brand filter on the Benchmarks
-tab, and `benchmarks.json`'s test holding it to that. Whether a cross-brand
-pool is allowed at all is still Duke's to decide; until then there is none.
+### The comparison slide (Duke, 29 Dec 2026)
+
+One new slide in each brand's cloud deck, "How [client] compares": the
+client's key figures against its peers, that brand's own clients only. Duke
+chose this layout from three mockups; he has the mockup image (it is not in
+the repo, because Pages would publish it). Three threads, **in this order**:
+
+1. **Shared layer, first.** Both slides depend on it.
+2. **Alford** and **Hey Fundraiser!**, each its own deck, once step 1 is on
+   main. Until then, build against a fixture of `values.benchmark`.
+
+Each thread deletes its part below when it is merged.
+
+#### 1. Shared layer: hand the decks their peer group
+
+Read `BENCHMARKING.md` (decision 7) and "Benchmark records" → "Published" in
+`monitor/EVENTS.md` for the file's shape. Where the deck values are put
+together (`alford_pipeline.js` or `mapper.js`), **for cloud runs only, behind
+`CLOUD_DECK`**:
+
+- **Fetch** `RUN_MONITOR_URL + '/benchmarks.json'` once per run, before the
+  deck is filled, with a 5-second timeout. Any failure (timeout, non-200,
+  bad JSON) means no benchmark and the run carries on exactly as before.
+  Never fail a deck over this.
+- **Choose the group:**
+  - Only groups whose `brand` is this run's brand, never another brand's,
+    even as a fallback.
+  - `fy` is the client's last full fiscal year, the same year the benchmark
+    record's latest row uses.
+  - Narrowest first: `sector_size_region`, then `sector_size`, then
+    `sector`, then `brand`. Sector is the run's sector picker. Size band is
+    that year's revenue, with the cut-offs in `bench.js` `BANDS` (under
+    $250K, $250K–1M, $1–5M, $5–25M, $25M and up). Region is the record's
+    `state` through the Census map in `bench.js` `REGION`; an unknown state
+    skips the region level.
+  - Take the first group that exists: every published group already has at
+    least 10 organisations. If none exists for that year, try the year
+    before once, and say which year was used. Still none: no benchmark.
+- **Hand it to the fill** as `values.benchmark`, or `null`:
+
+  ```js
+  { brand: 'alford', fy: 2026, level: 'sector_size', sector: 'arts_culture',
+    size: '1m_5m', region: '', orgs: 14,
+    figures: { retentionRate: { n, p10, p25, p50, p75, p90 }, ... },  // from the file
+    client: { retentionRate: 0.58, medianGift: 118, ... } }           // the client's own, that fy
+  ```
+
+  `client` is the same figures as the record's row for that `fy` (from
+  `benchmarkYears`), plus `newDonorShare` (new donors ÷ donors) and
+  `costToRaiseDollar` (fundraising expenses ÷ revenue, only when entered),
+  worked out the way `bench.js` `withDerived` does, so the slide and the
+  store agree.
+- **Production safety:** a brand not in `CLOUD_DECK` never fetches the file
+  and never gets `values.benchmark`; add that to `pilotgating.js` for every
+  brand. Stamp last.
+- **Tests:** a standalone test in `STANDALONE`, against a made-up
+  `benchmarks.json` with groups for two brands: the narrowest matching group
+  is chosen, falling back level by level; another brand's group is never
+  chosen, even when it is the only one in the client's sector; the
+  year-before fallback works once and no further; a failed or slow fetch
+  gives `null` and the run carries on.
+
+#### 2. Alford and Hey Fundraiser!: the slide
+
+The same slide in each deck, in that brand's own palette and type. Each brand
+thread builds its own, in its own files.
+
+- **Title:** "How [client] compares".
+- **Subtitle, always naming the source and the count:** "FY2026, among 14
+  arts and culture organisations raising $1–5M that [Alford / Hey
+  Fundraiser!] has worked with". The wording follows the group's level:
+  `sector_size_region` adds "in the West" (or the region);
+  `sector_size` names the size; `sector` names only the sector; `brand` is
+  "among 31 organisations [brand] has worked with". Never "organisations
+  like you" without the source.
+- **Up to six rows,** in this order, each shown only when the group has the
+  figure (`values.benchmark.figures[key]`) **and** the client has it:
+
+  | row | figure key | better is |
+  | --- | --- | --- |
+  | Donor retention | `retentionRate` | higher |
+  | Median gift | `medianGift` | higher |
+  | New donors (share of donors) | `newDonorShare` | higher |
+  | Revenue per donor | `avgGiftPerDonor` | higher |
+  | Top 1% share | `top1PctShare` | lower (less concentrated) |
+  | Cost to raise $1 | `costToRaiseDollar` | lower |
+
+- **Each row:**
+  - a track, with the middle 80% of peers (p10–p90) in a light tint, the
+    middle half (p25–p75) darker, and a tick at the median (p50);
+  - the client as a dot, with its value;
+  - on the right, the value and a verdict: "Ahead of N% of peers" when
+    outside the middle half on the better side, "Behind N% of peers" on the
+    worse side, otherwise "In line with peers". N is interpolated between
+    the published percentiles, and capped at "more than 90%" or "fewer
+    than 10%" past p10 and p90: the file holds nothing beyond them.
+- **Footer:** "Peers are other organisations [brand] has worked with in the
+  same sector and size. None is named or identifiable; a group is shown
+  only with 10 or more."
+- **Left out:** with `values.benchmark` `null`, or fewer than three rows to
+  show, the slide is deleted, never left empty, through the existing
+  `deleteSlides` pass.
+- **Where it goes in the deck is Duke's call.** Ask him; the mockup assumed
+  right after the retention slides.
+- **Every figure is the client's last full fiscal year,** the same `fy` as
+  the group's.
+
+**How, per brand:**
+
+- **Alford:** the slide goes into the template through
+  `tools/build_deck_2_0.js` or a new script on its pattern; the fill in
+  `alford_deck_fill.js`. Six fixed rows of named shapes; rows not shown are
+  hidden and the rest reflowed, as `reflow()` does on the retention slide.
+- **Hey Fundraiser!:** through `tools/build_hf_deck.js`, naming the new
+  shapes explicitly with their text asserted, as it does for every redrawn
+  slide; the fill in `hf_deck_fill.js`, hiding and closing gaps the way it
+  already does.
+- Never hand-edit the template in PowerPoint (CLAUDE.md).
+
+**Tests and checks, per brand:**
+
+- `shapenames.js` covers the new shapes.
+- A fill test with three fixtures: a full group, where every row, verdict
+  and dot position is checked against numbers worked out by hand; a group
+  with only three figures (three rows); and `null` (slide deleted).
+- `firstyear.js` / `shorthistory.js`: a one-year client still gets a correct
+  slide. The slide is single-year, so `leadYears` does not apply; say so in
+  the test rather than leaving it out.
+- `pilotgating.js` stays green.
+- Render it and look, for each fixture: LibreOffice to PDF, `pdftoppm` to
+  PNG.
+- Stamp last.
+- A fault found in both brands' slides: fix your own and add it under
+  "Found in one brand, needs the other".
 
 ## One Power Automate change, waiting on Duke
 
