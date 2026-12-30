@@ -199,13 +199,12 @@ part of the site.
    shows no benchmark. Nothing changes in what is collected: every record
    already carries its brand.
 
-   **Still open, for Duke: a pool across brands.** Collecting the data is
-   covered (decision 1). Using one firm's clients' figures to benchmark a
-   different firm's clients is a separate question, even unattributed, and
-   one for Duke or a lawyer. Until it is settled there is no cross-brand
-   group anywhere: not in `benchmarks.json`, and not in any deck. If it is
-   allowed later, it is shown only as its own thing ("across N organisations
-   analysed on our platform"), never as a firm's clients.
+   **Never a pool across brands** (Duke, 30 Dec 2026). One firm's clients'
+   figures never benchmark another firm's clients, even unattributed: no
+   group mixes brands, there is no all-brands group, and nothing falls back
+   to another brand's group, even for a brand too small to have any group of
+   its own. Not in `benchmarks.json`, not in any deck, and not for a brand
+   added later.
 
    **What changes in code:** the portal thread's `aggregate` in
    `monitor/server/lib/bench.js` groups by brand first, so every group in
