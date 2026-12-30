@@ -26,6 +26,7 @@ const BUILDS = [
     { brand: 'Hey Fundraiser!', script: 'hfdeck.js', decks: 2 },
     { brand: 'Hey Fundraiser!, compared with peers', script: 'hfcompare.js', decks: 5 },
     { brand: 'Alford', script: 'alfordfill.js', decks: 4 },
+    { brand: 'Alford, compared with peers', script: 'alfordcompare.js', decks: 5 },
 ];
 const CHECKS = ['packagecheck.js', 'charthygiene.js'];
 

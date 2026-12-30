@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 30 Dec 2026, Hey Fundraiser!'s comparison slide built.
+Last touched: 30 Dec 2026, Alford's comparison slide, on `claude/alford-comparison-slide`.
 
 ---
 
@@ -95,123 +95,25 @@ are per brand) on 29 Dec. The receiver, store, percentiles and portal tab are
 built, the percentiles are worked out within each brand only, and since s513
 every cloud run that hands its files over sends its record
 (`benchmarkrecord.js`). Still to do: a real pilot run to watch it arrive in the
-portal's Benchmarks tab, and the comparison slide below. Whether a
+portal's Benchmarks tab. The comparison slide is built, below. Whether a
 cross-brand pool is allowed at all is still Duke's to decide; until then there
 is none, anywhere.
 
-### The comparison slide (Duke, 29 Dec 2026)
+### The comparison slide: built in both decks (30 Dec 2026)
 
-One new slide in each brand's cloud deck, "How [client] compares": the
-client's key figures against its peers, that brand's own clients only. Duke
-chose this layout from three mockups; he has the mockup image (it is not in
-the repo, because Pages would publish it). Three threads, **in this order**:
+"How [client] compares", Duke's layout of 29 Dec, right after the retention
+slides in both decks, comparing a client only with its own brand's clients.
+The shared layer hands every cloud run `values.benchmark` (`alford_pipeline.js`,
+checked in `benchmarkchoice.js`); each brand draws it in its own files:
 
-1. **Shared layer, first.** Done, s526 (see below).
-2. **Hey Fundraiser!**: done. `comparisonOps` in `hf_deck_fill.js`, the slide
-   itself at the end of `tools/build_hf_deck.js`, checks in
-   `test/alford/hfcompare.js`.
-3. **Alford**, its own deck: still to do, below.
+- **Hey Fundraiser!:** slide 23, made by `tools/build_hf_deck.js`, filled by
+  `comparisonOps` in `hf_deck_fill.js`, checked in `hfcompare.js`.
+- **Alford:** slide 25, made by `tools/build_deck_2_0.js`, filled by
+  `comparisonOps` in `alford_deck_fill.js`, checked in `alfordcompare.js`.
 
-Each thread deletes its part below when it is merged.
-
-#### 1. Shared layer: done
-
-Every cloud run's deck values now carry `values.benchmark`: the narrowest of
-the brand's own groups for the client's last full fiscal year (or the year
-before, once), or `null`. `alford_pipeline.js` fetches `/benchmarks.json`
-from the run monitor once per run, with a 5-second limit, and a failure is
-`null`, never a failed run. The shape:
-
-```js
-{ brand: 'alford', fy: 2026, level: 'sector_size', sector: 'arts_culture',
-  size: '1m_5m', region: '', orgs: 14,
-  figures: { retentionRate: { n, p10, p25, p50, p75, p90 }, ... },  // from the file
-  client: { retentionRate: 0.58, medianGift: 118, newDonorShare: 0.21,
-            costToRaiseDollar: 0.15, ... } }                          // the client's own, that fy
-```
-
-`client` is `benchmarkYears`' row for that `fy`, with `newDonorShare` and
-`costToRaiseDollar` (only where expenses were entered) worked out as the
-monitor does. `level` is `sector_size_region`, `sector_size`, `sector` or
-`brand`. A brand thread can build against a fixture of it;
-`test/alford/benchmarkchoice.js` has a made-up file to copy. A local test
-page has no run monitor, so its runs get `null` unless the test names one
-with `?runmonitor=`.
-
-#### 3. Alford: the slide
-
-The same slide as Hey Fundraiser!'s, in Alford's own palette and type, built
-by Alford's thread in Alford's files. Three things settled in building HF's:
-the footer says "in the same sector and size" only at that level (region added
-or size left off to match, nothing at `brand`); past p10 or p90 the verdict is
-"Ahead of" or "Behind more than 90% of peers"; and the slide spells it
-"organizations", as the rest of the deck does.
-
-- **Title:** "How [client] compares".
-- **Subtitle, always naming the source and the count:** "FY2026, among 14
-  arts and culture organisations raising $1–5M that [Alford / Hey
-  Fundraiser!] has worked with". The wording follows the group's level:
-  `sector_size_region` adds "in the West" (or the region);
-  `sector_size` names the size; `sector` names only the sector; `brand` is
-  "among 31 organisations [brand] has worked with". Never "organisations
-  like you" without the source.
-- **Up to six rows,** in this order, each shown only when the group has the
-  figure (`values.benchmark.figures[key]`) **and** the client has it:
-
-  | row | figure key | better is |
-  | --- | --- | --- |
-  | Donor retention | `retentionRate` | higher |
-  | Median gift | `medianGift` | higher |
-  | New donors (share of donors) | `newDonorShare` | higher |
-  | Revenue per donor | `avgGiftPerDonor` | higher |
-  | Top 1% share | `top1PctShare` | lower (less concentrated) |
-  | Cost to raise $1 | `costToRaiseDollar` | lower |
-
-- **Each row:**
-  - a track, with the middle 80% of peers (p10–p90) in a light tint, the
-    middle half (p25–p75) darker, and a tick at the median (p50);
-  - the client as a dot, with its value;
-  - on the right, the value and a verdict: "Ahead of N% of peers" when
-    outside the middle half on the better side, "Behind N% of peers" on the
-    worse side, otherwise "In line with peers". N is interpolated between
-    the published percentiles, and capped at "more than 90%" or "fewer
-    than 10%" past p10 and p90: the file holds nothing beyond them.
-- **Footer:** "Peers are other organisations [brand] has worked with in the
-  same sector and size. None is named or identifiable; a group is shown
-  only with 10 or more."
-- **Left out:** with `values.benchmark` `null`, or fewer than three rows to
-  show, the slide is deleted, never left empty, through the existing
-  `deleteSlides` pass.
-- **Where it goes: right after the retention slides** (Duke, 30 Dec 2026),
-  in both decks. That is after the deck's last slide about donor retention
-  (retention rate by year, and retention by gift level). If it is unclear
-  which slide that is in your deck, ask Duke rather than guess.
-- **Every figure is the client's last full fiscal year,** the same `fy` as
-  the group's.
-
-**How, per brand:**
-
-- **Alford:** the slide goes into the template through
-  `tools/build_deck_2_0.js` or a new script on its pattern; the fill in
-  `alford_deck_fill.js`. Six fixed rows of named shapes; rows not shown are
-  hidden and the rest reflowed, as `reflow()` does on the retention slide.
-- Never hand-edit the template in PowerPoint (CLAUDE.md).
-
-**Tests and checks, per brand:**
-
-- `shapenames.js` covers the new shapes.
-- A fill test with three fixtures: a full group, where every row, verdict
-  and dot position is checked against numbers worked out by hand; a group
-  with only three figures (three rows); and `null` (slide deleted).
-- `firstyear.js` / `shorthistory.js`: a one-year client still gets a correct
-  slide. The slide is single-year, so `leadYears` does not apply; say so in
-  the test rather than leaving it out.
-- `pilotgating.js` stays green.
-- Render it and look, for each fixture: LibreOffice to PDF, `pdftoppm` to
-  PNG.
-- Stamp last.
-- A fault found in both brands' slides: fix your own and add it under
-  "Found in one brand, needs the other".
+The slide comes out with no group or fewer than three figures, so it shows on
+no real deck until ten clients of a brand share a group. The first deck that
+carries it is worth rendering and looking at with real figures.
 
 ## One Power Automate change, waiting on Duke
 

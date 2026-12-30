@@ -63,6 +63,11 @@ function part(n) {
     if (!p) throw new Error('no slide ' + n);
     return p;
 }
+// The one slide carrying a shape of this name, or 0.
+function slideWith(name) {
+    const hits = deck.slideParts().map((p, i) => deck.findShapes(p, name).length ? i + 1 : 0).filter(Boolean);
+    return hits.length === 1 ? hits[0] : 0;
+}
 function textOf(sh) {
     return (sh.xml.match(/<a:t>[^<]*<\/a:t>/g) || [])
         .map(t => t.replace(/<\/?a:t>/g, '')).join('').trim();
@@ -142,7 +147,7 @@ function renameOnly(slide, name, newName) {
 
 // Steps that hold on the designed deck and on the built template alike. See
 // the head of the file; each is defined with the rest of its kind below.
-const PATCH_STEPS = [estateFormats, foldColours, closingSlides];
+const PATCH_STEPS = [estateFormats, foldColours, closingSlides, comparisonSlide];
 if (PATCH) {
     console.log('patch - only the steps that hold on a built template');
     PATCH_STEPS.forEach(step => step());
@@ -578,6 +583,10 @@ function foldColours() {
 console.log('\nslides 35 and 36 - readable ATTENTION pills, unbroken numbers');
 closingSlides();
 function closingSlides() {
+    // By what is on them rather than by number: the comparison slide, added
+    // after this, moves both one further on (35 and 36 in the designed deck).
+    const FINDINGS = slideWith('S_F1_Pill_BG'), TAKEAWAYS = slideWith('S_KT1_Bg');
+    if (!FINDINGS || !TAKEAWAYS) return fail('no findings or takeaways slide');
     const DARK = '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="75000"/><a:lumOff val="25000"/></a:schemeClr></a:solidFill>';
     const one = (slide, name) => {
         const all = deck.findShapes(part(slide), name);
@@ -589,16 +598,16 @@ function closingSlides() {
         deck.setXml(part(slide), xml.slice(0, sh.start) + body + xml.slice(sh.end));
     };
     ['S_F1_Pill_BG', 'S_F3_Pill_BG'].forEach(name => {
-        const sh = one(35, name);
+        const sh = one(FINDINGS, name);
         if (!sh) return;
-        if (textOf(sh) !== 'ATTENTION') return fail(`slide 35: ${name} reads ${JSON.stringify(textOf(sh))}, not ATTENTION`);
+        if (textOf(sh) !== 'ATTENTION') return fail(`slide ${FINDINGS}: ${name} reads ${JSON.stringify(textOf(sh))}, not ATTENTION`);
         if (!/<\/a:prstGeom><a:solidFill><a:schemeClr val="accent5"\/><\/a:solidFill>/.test(sh.xml)) {
-            return fail(`slide 35: ${name} is no longer the pale yellow pill`);
+            return fail(`slide ${FINDINGS}: ${name} is no longer the pale yellow pill`);
         }
         const runs = sh.xml.match(/<a:(rPr|endParaRPr)\b[^>]*?(\/>|>[\s\S]*?<\/a:\1>)/g) || [];
-        if (!runs.length) return fail(`slide 35: ${name} has no run properties`);
-        if (runs.every(r => r.indexOf(DARK) >= 0)) return did(`slide 35: ${name} already dark`);
-        if (runs.some(r => /<a:solidFill>/.test(r))) return fail(`slide 35: ${name} has a text colour of its own already`);
+        if (!runs.length) return fail(`slide ${FINDINGS}: ${name} has no run properties`);
+        if (runs.every(r => r.indexOf(DARK) >= 0)) return did(`slide ${FINDINGS}: ${name} already dark`);
+        if (runs.some(r => /<a:solidFill>/.test(r))) return fail(`slide ${FINDINGS}: ${name} has a text colour of its own already`);
         // the fill goes after <a:ln> and before the fonts, where CT_TextCharacterProperties has it
         const body = sh.xml.replace(/<a:(rPr|endParaRPr)\b([^>]*?)(\/>|>([\s\S]*?)<\/a:\1>)/g, (m, tag, attrs, close, inner) => {
             if (close === '/>') return '<a:' + tag + attrs + '>' + DARK + '</a:' + tag + '>';
@@ -606,18 +615,18 @@ function closingSlides() {
             const at = ln ? ln[0].length : 0;
             return '<a:' + tag + attrs + '>' + inner.slice(0, at) + DARK + inner.slice(at) + '</a:' + tag + '>';
         });
-        put(35, sh, body);
-        did(`slide 35: ${name} text white -> dark grey`);
+        put(FINDINGS, sh, body);
+        did(`slide ${FINDINGS}: ${name} text white -> dark grey`);
     });
     const PLAIN = '<a:bodyPr rtlCol="0" anchor="ctr"/>', FIXED = '<a:bodyPr wrap="none" lIns="0" rIns="0" rtlCol="0" anchor="ctr"/>';
     [['S_KT1_Bg', '01'], ['S_KT2_Bg', '02'], ['S_KT3_Bg', '03']].forEach(([name, num]) => {
-        const sh = one(36, name);
+        const sh = one(TAKEAWAYS, name);
         if (!sh) return;
-        if (textOf(sh) !== num) return fail(`slide 36: ${name} reads ${JSON.stringify(textOf(sh))}, not ${num}`);
-        if (sh.xml.indexOf(FIXED) >= 0) return did(`slide 36: ${name} already unbroken`);
-        if (sh.xml.indexOf(PLAIN) < 0) return fail(`slide 36: ${name}'s text box is not the designed one`);
-        put(36, sh, sh.xml.replace(PLAIN, FIXED));
-        did(`slide 36: ${name} "${num}" no wrap, no side insets`);
+        if (textOf(sh) !== num) return fail(`slide ${TAKEAWAYS}: ${name} reads ${JSON.stringify(textOf(sh))}, not ${num}`);
+        if (sh.xml.indexOf(FIXED) >= 0) return did(`slide ${TAKEAWAYS}: ${name} already unbroken`);
+        if (sh.xml.indexOf(PLAIN) < 0) return fail(`slide ${TAKEAWAYS}: ${name}'s text box is not the designed one`);
+        put(TAKEAWAYS, sh, sh.xml.replace(PLAIN, FIXED));
+        did(`slide ${TAKEAWAYS}: ${name} "${num}" no wrap, no side insets`);
     });
 }
 
@@ -814,11 +823,136 @@ console.log('\nnotes and comments');
     did(`${notes} notes pages and ${comments} comment threads detached`);
 })();
 
+// ------------------------------------------------------------- slide 25
+// "How [client] compares" (Duke, 29 Dec 2026; OPEN_ITEMS.md): the client's
+// figures for its last full year against other Alford clients like it. The
+// designed deck has no such slide, so it is made here from Retention by Gift
+// Level (24) - its title placeholder, page numbers and layout, without its
+// chart - and goes right after it, after the retention slides (Duke, 30 Dec).
+// Last of all, so every number above is the deck's before it; every slide
+// from 25 on is one further on, which is how alford_deck_fill.js counts them.
+//
+// Six rows, each a group, so a row the client cannot fill comes off whole and
+// the rest close up. A group's own coordinates are the slide's, so the fill
+// places a band or a dot inside it without converting anything. The sample
+// text is what the fill replaces: a figure that survives reads as a sample.
+// A PATCH step: on a deck that has the slide already it checks and stops.
+console.log('\nslide 25 - how the client compares');
+comparisonSlide();
+function comparisonSlide() {
+    const ROWS = [['Donor retention', 'share who gave again'], ['Median gift', 'per donor'],
+                  ['New donors', 'share of donors'], ['Revenue per donor', 'average for the year'],
+                  ['Top 1% share', 'of revenue; lower is better'], ['Cost to raise $1', 'lower is better']];
+    const EXPECT = [['CompareTitle', 'How Client Name compares'], ['CompareSubtitle', /^FY26, among 14 /],
+                    ['CompareFooter', /^Peers are other organizations Alford/]]
+        .concat(ROWS.map(([label], i) => ['Compare' + (i + 1) + '_Label', label]));
+    function verify(p, n) {
+        EXPECT.forEach(([name, want]) => {
+            const all = deck.findShapes(p, name), t = all.length === 1 ? textOf(all[0]) : null;
+            if (t === null || !(want instanceof RegExp ? want.test(t) : t === want)) fail(`slide ${n}: ${name} reads ${JSON.stringify(t)}, found ${all.length}`);
+            else did(`slide ${n}: ${name} (${JSON.stringify(t)})`);
+        });
+    }
+    const already = slideWith('CompareTitle');
+    if (already) {
+        if (already !== 25) return fail('the comparison slide is slide ' + already + ', expected 25');
+        did('slide 25 already the comparison slide');
+        return verify(part(25), 25);
+    }
+    const src = part(24);
+    if (!deck.chartPartFor(src, 'RetentionByAmount')) return fail('slide 24: no RetentionByAmount chart; is it still Retention by Gift Level?');
+    const was = deck.findShapes(src, 'Text Placeholder 86');
+    if (was.length !== 1 || textOf(was[0]) !== 'Retention by Gift Level') {
+        return fail('slide 24: expected one "Text Placeholder 86" reading "Retention by Gift Level"');
+    }
+    const added = deck.cloneSlideAfter(24);
+    if (added !== 25) return fail('cloning slide 24 put the copy at ' + added + ', expected 25');
+    const p = part(25);
+    deck.removeShape(p, 'RetentionByAmount');
+    // the chart's own parts go when the deck is saved, once nothing points at them
+    const relsPart = 'ppt/slides/_rels/' + p.split('/').pop() + '.rels';
+    const rels = deck.xml(relsPart);
+    const cut = rels.replace(/<Relationship\b[^>]*Type="[^"]*\/chart"[^>]*\/>/g, '');
+    if (cut === rels) return fail('slide 25: no chart relationship to take off');
+    deck.setXml(relsPart, cut);
+    if (!deck.renameShapeAt(p, 'Text Placeholder 86', 0, 'CompareTitle')) return fail('slide 25: rename title failed');
+    deck.setText(p, 'CompareTitle', 'How Client Name compares');
+
+    // Alford's own: the dark teal of its titles and figures, its green, its
+    // orange for the client, and the slate of the average gift heading.
+    const TEAL = '006E63', ORANGE = 'F99E33', SLATE = '34505E', GREY = '595959';
+    // Alford's green (2FB886) at about a fifth and at about a half
+    const WIDE = 'D5F1E6', MIDDLE = '97DCC2';
+    let id = Math.max(...[...deck.xml(p).matchAll(/<p:cNvPr id="(\d+)"/g)].map(m => Number(m[1])));
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const box = (x, y, cx, cy) => `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
+    const face = '<a:latin typeface="Avenir Next LT Pro" panose="020B0504020202020204" pitchFamily="34" charset="0"/>';
+    function words(name, x, y, cx, cy, s, o) {
+        const props = `lang="en-US" sz="${o.size}"${o.bold ? ' b="1"' : ''}${o.italic ? ' i="1"' : ''} dirty="0"`;
+        return `<p:sp><p:nvSpPr><p:cNvPr id="${++id}" name="${name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
+            + `<p:spPr>${box(x, y, cx, cy)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>`
+            + `<p:txBody><a:bodyPr wrap="${o.wrap || 'square'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${o.anchor || 'ctr'}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>`
+            + `<a:p><a:pPr marL="0" indent="0" algn="${o.align || 'l'}"><a:spcBef><a:spcPts val="0"/></a:spcBef><a:buNone/></a:pPr>`
+            + `<a:r><a:rPr ${props}><a:solidFill><a:srgbClr val="${o.color}"/></a:solidFill>${face}</a:rPr><a:t>${esc(s)}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    }
+    function solid(name, prst, x, y, cx, cy, fill, line) {
+        return `<p:sp><p:nvSpPr><p:cNvPr id="${++id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
+            + `<p:spPr>${box(x, y, cx, cy)}<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>`
+            + (line ? `<a:ln w="15875"><a:solidFill><a:srgbClr val="${line}"/></a:solidFill></a:ln>` : '<a:ln><a:noFill/></a:ln>')
+            + '</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>';
+    }
+
+    const LEFT = 609600, WIDTH = 7924800;
+    const out = [words('CompareSubtitle', LEFT, 1260000, WIDTH, 300000,
+        'FY26, among 14 organizations that Alford has worked with', { size: 1100, color: GREY, anchor: 't' })];
+
+    // The key: what a band, a tick and a dot are.
+    const KY = 1790000;
+    out.push(solid('CompareKeyDot', 'ellipse', 2480000, KY - 62000, 124000, 124000, ORANGE),
+        words('CompareKeyClient', 2650000, KY - 90000, 950000, 180000, 'Your figure', { size: 800, color: GREY }),
+        solid('CompareKeyTick', 'rect', 3560000, KY - 75000, 25400, 150000, TEAL),
+        words('CompareKeyMedian', 3640000, KY - 90000, 1000000, 180000, 'Peer median', { size: 800, color: GREY }),
+        solid('CompareKeyMiddle', 'rect', 4590000, KY - 50000, 230000, 100000, MIDDLE),
+        words('CompareKeyHalf', 4870000, KY - 90000, 1200000, 180000, 'Middle half of peers', { size: 800, color: GREY }),
+        solid('CompareKeyWide', 'rect', 6190000, KY - 50000, 230000, 100000, WIDE),
+        words('CompareKeyEighty', 6470000, KY - 90000, 1500000, 180000, 'Middle 80% of peers', { size: 800, color: GREY }));
+
+    // Rows are drawn evenly down the slide; the fill spaces the ones it keeps.
+    const TOP = 2020000, PITCH = 620000, TALL = 560000;
+    const TRACK = { x: 2480000, cx: 3360000 };
+    ROWS.forEach(([label, note], i) => {
+        const n = 'Compare' + (i + 1), y = TOP + PITCH * i, mid = y + TALL / 2;
+        const at = f => Math.round(TRACK.x + TRACK.cx * f);
+        out.push(`<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${++id}" name="${n}_Row"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`
+            + `<p:grpSpPr><a:xfrm><a:off x="${LEFT}" y="${y}"/><a:ext cx="${WIDTH}" cy="${TALL}"/>`
+            + `<a:chOff x="${LEFT}" y="${y}"/><a:chExt cx="${WIDTH}" cy="${TALL}"/></a:xfrm></p:grpSpPr>`
+            + words(n + '_Label', LEFT, mid - 200000, 1780000, 220000, label, { size: 1200, bold: true, color: TEAL, anchor: 'b' })
+            + words(n + '_Note', LEFT, mid + 35000, 1780000, 160000, note, { size: 800, color: GREY, anchor: 't' })
+            + solid(n + '_Track', 'rect', TRACK.x, mid - 6350, TRACK.cx, 12700, 'D9D9D9')
+            + solid(n + '_Wide', 'rect', at(0.12), mid - 75000, at(0.88) - at(0.12), 150000, WIDE)
+            + solid(n + '_Middle', 'rect', at(0.3), mid - 75000, at(0.7) - at(0.3), 150000, MIDDLE)
+            + solid(n + '_Median', 'rect', at(0.5) - 12700, mid - 110000, 25400, 220000, TEAL)
+            + solid(n + '_Dot', 'ellipse', at(0.6) - 95000, mid - 95000, 190000, 190000, ORANGE, 'FFFFFF')
+            + words(n + '_DotValue', at(0.6) - 400000, mid - 265000, 800000, 150000, '000', { size: 900, bold: true, color: SLATE, align: 'ctr' })
+            + words(n + '_MedianValue', at(0.5) - 400000, mid + 125000, 800000, 140000, '000', { size: 800, color: GREY, align: 'ctr' })
+            + words(n + '_Value', 6200000, mid - 130000, 860000, 260000, '000', { size: 1400, bold: true, color: TEAL, wrap: 'none' })
+            + words(n + '_Verdict', 7080000, mid - 200000, 1454400, 400000, 'In line with peers', { size: 1000, color: SLATE })
+            + '</p:grpSp>');
+    });
+    out.push(words('CompareFooter', LEFT, 5800000, WIDTH, 320000,
+        'Peers are other organizations Alford has worked with.', { size: 800, italic: true, color: GREY, anchor: 't' }));
+
+    const xml = deck.xml(p);
+    deck.setXml(p, xml.replace('</p:spTree>', () => out.join('') + '</p:spTree>'));
+    did('slide 24 cloned to slide 25, chart off, six rows on');
+    verify(p, 25);
+}
+
 // ------------------------------------------------------------------ check
 // Nothing we fill may carry a name twice. Slides past the last automated one
 // are the static closing slides - Key Findings, Takeaways, Thank You - and are
 // left exactly as designed. The four map slides are the last ones filled.
-const LAST_AUTOMATED = 33;
+const LAST_AUTOMATED = 35;   // the four maps, 32-35
 console.log('\nremaining duplicate names on automated slides');
 let dupes = 0;
 deck.slideParts().forEach((p, i) => {
