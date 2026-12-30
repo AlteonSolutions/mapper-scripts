@@ -16,6 +16,7 @@
  *     HF's
  *   - Board Giving is four lines of findings and one bar chart
  *   - retention by gift level plots its years newest first
+ *   - "How [client] compares" is built by the template build, in HF's look
  *   - the title slide has no date or contact, and its "Confidentially
  *     Provided For:" label goes with the client's logo
  *
@@ -57,11 +58,12 @@
         journey:        [15, 16, 17, 18, 19, 20],
         retention:       21,
         retentionByLevel: 22,
-        analysisOfDonors: 23,
-        board:           24,
-        events:         [25, 26, 27],   // 27 is cloned in by the template build
-        spotlights:      28,
-        maps: { all: 29, major: 30, regional: 31, local: 32 }
+        comparison:      23,            // added by the template build
+        analysisOfDonors: 24,
+        board:           25,
+        events:         [26, 27, 28],   // 28 is cloned in by the template build
+        spotlights:      29,
+        maps: { all: 30, major: 31, regional: 32, local: 33 }
     };
 
     // HF's order, top to bottom on the table and through each stack: the
@@ -610,6 +612,7 @@
         if (!v.S19_EventName) out.push(S.events[1]);
         if (!v.S18_EventName) out.push(S.events[0]);
         if (v.BoDCheck === 'Skip') out.push(S.board);
+        if (comparisonRows(v).length < COMPARE_MIN_ROWS) out.push(S.comparison);
         var years = Math.min(num(v.DataYears) || 0, S.journey.length);
         out.push.apply(out, S.journey.slice(years < 2 ? 0 : years));
         if (opts && opts.maps === false) out.push(S.maps.all, S.maps.major, S.maps.regional, S.maps.local);
@@ -898,6 +901,157 @@
                 free.push(box.y);
                 free.sort(function (a, b) { return a - b; });
             }
+        });
+        return log;
+    }
+
+    // ---- how the client compares --------------------------------------------
+    // values.benchmark is the client's peer group, chosen by alford_pipeline.js
+    // from what the run monitor publishes, or null (OPEN_ITEMS.md, "The
+    // comparison slide"). One year, the group's own: there is no window of
+    // years here for leadYears to trim. A row needs the figure from the group
+    // and from the client; with fewer than three the slide comes out.
+    var COMPARE_MIN_ROWS = 3;
+    var COMPARE_ROWS = [
+        { key: 'retentionRate',     lower: false, text: function (x) { return pct(x, 0); } },
+        { key: 'medianGift',        lower: false, text: cur },
+        { key: 'newDonorShare',     lower: false, text: function (x) { return pct(x, 0); } },
+        { key: 'avgGiftPerDonor',   lower: false, text: cur },
+        { key: 'top1PctShare',      lower: true,  text: function (x) { return pct(x, 0); } },
+        { key: 'costToRaiseDollar', lower: true,  text: money2 }
+    ];
+    // Where p10 and p90 sit along a row's track, the same on every row. What
+    // lies beyond them has the last eighth at each end; a client further out
+    // still sits at the end of the track.
+    var COMPARE_LOW = 0.12, COMPARE_HIGH = 0.88;
+    var PCTS = [10, 25, 50, 75, 90];
+    var COMPARE_SECTOR = {
+        arts_culture: 'arts and culture organizations', education: 'education organizations',
+        healthcare: 'healthcare organizations', human_services: 'human services organizations',
+        environmental: 'environmental organizations', religion: 'religious organizations',
+        associations: 'associations and national organizations', family_foundation: 'community foundations'
+    };
+    var COMPARE_SIZE = {
+        under_250k: 'under $250K', '250k_1m': '$250K\u20131M', '1m_5m': '$1\u20135M',
+        '5m_25m': '$5\u201325M', '25m_plus': '$25M or more'
+    };
+    var COMPARE_REGION = { northeast: 'Northeast', midwest: 'Midwest', south: 'South', west: 'West' };
+
+    function finite(x) { return typeof x === 'number' && isFinite(x); }
+    function comparisonRows(v) {
+        var b = v.benchmark;
+        if (!b || !b.figures || !b.client) return [];
+        var out = [];
+        COMPARE_ROWS.forEach(function (r, i) {
+            var f = b.figures[r.key], x = b.client[r.key];
+            if (!f || !finite(x) || !PCTS.every(function (p) { return finite(f['p' + p]); })) return;
+            out.push({ index: i + 1, row: r, peers: f, client: x });
+        });
+        return out;
+    }
+    // The share of peers below x, between two published percentiles. Only
+    // asked outside the middle half and inside the middle 80%.
+    function percentileOf(f, x) {
+        for (var i = 1; i < PCTS.length; i++) {
+            var a = f['p' + PCTS[i - 1]], b = f['p' + PCTS[i]];
+            if (x <= b) return b === a ? PCTS[i] : PCTS[i - 1] + (PCTS[i] - PCTS[i - 1]) * (x - a) / (b - a);
+        }
+        return 90;
+    }
+    function verdict(f, x, lowerIsBetter) {
+        if (x >= f.p25 && x <= f.p75) return 'In line with peers';
+        var high = x > f.p75;
+        var word = high === !lowerIsBetter ? 'Ahead of ' : 'Behind ';
+        if (x < f.p10 || x > f.p90) return word + 'more than 90% of peers';
+        var below = percentileOf(f, x);
+        return word + round(high ? below : 100 - below, 0) + '% of peers';
+    }
+    function trackPosition(f, x) {
+        if (f.p90 === f.p10) return x < f.p10 ? 0 : x > f.p90 ? 1 : 0.5;
+        var at = COMPARE_LOW + (COMPARE_HIGH - COMPARE_LOW) * (x - f.p10) / (f.p90 - f.p10);
+        return Math.max(0, Math.min(1, at));
+    }
+    // Who the peers are, in the words the group's level allows and no others.
+    function peerWords(b) {
+        var s = 'organizations';
+        if (b.level !== 'brand') s = COMPARE_SECTOR[b.sector] || s;
+        if (b.level === 'sector_size_region') s += ' in the ' + (COMPARE_REGION[b.region] || b.region);
+        if (/size/.test(b.level)) s += ' raising ' + (COMPARE_SIZE[b.size] || b.size);
+        return s;
+    }
+    function comparisonSubtitle(b) {
+        // A January client's years are plain, as everywhere in its deck.
+        return (FULL_YEARS ? '' : 'FY') + b.fy + ', among ' + b.orgs + ' ' + peerWords(b)
+            + ' that Hey Fundraiser! has worked with';
+    }
+    function comparisonFooter(b) {
+        var same = { sector_size_region: ' in the same sector, size and region',
+                     sector_size: ' in the same sector and size', sector: ' in the same sector' }[b.level] || '';
+        return 'Peers are other organizations Hey Fundraiser! has worked with' + same
+            + '. None is named or identifiable; a group is shown only with 10 or more.';
+    }
+    // The rows kept share the space the six were drawn in, no further apart
+    // than half as much again.
+    var COMPARE_SPREAD = 1.5;
+    // A long client name takes a smaller size rather than a second line, which
+    // would run into the subtitle: [longest title in characters, size].
+    var COMPARE_TITLE_SIZES = [[50, 0], [64, 1400], [Infinity, 1100]];
+
+    function comparisonOps(deck, part, values) {
+        var log = { written: 0, removed: 0, missing: [] };
+        var rows = comparisonRows(values);
+        if (!part || rows.length < COMPARE_MIN_ROWS) return log;
+        var b = values.benchmark;
+        function write(name, s) {
+            if (deck.setText(part, name, s)) log.written++; else log.missing.push(name);
+        }
+        var title = 'How ' + values.ClientName + ' compares';
+        write('CompareTitle', title);
+        var size = COMPARE_TITLE_SIZES.filter(function (t) { return title.length <= t[0]; })[0][1];
+        if (size) {
+            var sh = deck.findShapes(part, 'CompareTitle')[0], xml = deck.xml(part);
+            deck.setXml(part, xml.slice(0, sh.start) + sh.xml.replace(/<a:rPr\b/, '<a:rPr sz="' + size + '"') + xml.slice(sh.end));
+        }
+        write('CompareSubtitle', comparisonSubtitle(b));
+        write('CompareFooter', comparisonFooter(b));
+
+        var first = deck.shapeBox(part, 'Compare1_Row'), last = deck.shapeBox(part, 'Compare' + COMPARE_ROWS.length + '_Row');
+        if (!first || !last) { log.missing.push('Compare1_Row'); return log; }
+        var drawn = (last.y - first.y) / (COMPARE_ROWS.length - 1);
+        var pitch = Math.min(drawn * COMPARE_SPREAD, (last.y - first.y + drawn) / rows.length);
+        var kept = {};
+        rows.forEach(function (r, place) {
+            var n = 'Compare' + r.index + '_', f = r.peers, track = deck.shapeBox(part, n + 'Track');
+            kept[r.index] = true;
+            if (!track) { log.missing.push(n + 'Track'); return; }
+            function at(x) { return track.x + track.cx * trackPosition(f, x); }
+            // one shape across, height and row unchanged
+            function span(name, x, cx) {
+                var box = deck.shapeBox(part, n + name);
+                if (!box) { log.missing.push(n + name); return; }
+                deck.setShapeBox(part, n + name, { x: x, y: box.y, cx: cx === undefined ? box.cx : cx, cy: box.cy });
+            }
+            function centre(name, x) {
+                var box = deck.shapeBox(part, n + name);
+                if (!box) { log.missing.push(n + name); return; }
+                span(name, x - box.cx / 2);
+            }
+            span('Wide', at(f.p10), at(f.p90) - at(f.p10));
+            span('Middle', at(f.p25), at(f.p75) - at(f.p25));
+            centre('Median', at(f.p50));
+            centre('MedianValue', at(f.p50));
+            centre('Dot', at(r.client));
+            centre('DotValue', at(r.client));
+            write(n + 'MedianValue', r.row.text(f.p50));
+            write(n + 'DotValue', r.row.text(r.client));
+            write(n + 'Value', r.row.text(r.client));
+            write(n + 'Verdict', verdict(f, r.client, r.row.lower));
+            deck.moveShape(part, n + 'Row', null, first.y + pitch * place + (pitch - drawn) / 2);
+        });
+        COMPARE_ROWS.forEach(function (r, i) {
+            if (kept[i + 1]) return;
+            if (deck.removeShape(part, 'Compare' + (i + 1) + '_Row')) log.removed++;
+            else log.missing.push('Compare' + (i + 1) + '_Row');
         });
         return log;
     }
@@ -1335,6 +1489,11 @@
             btt.missing.forEach(function (m) { log.missing.push(S.takeaways + ':' + m); });
         }
 
+        var cmp = comparisonOps(deck, partFor(S.comparison), values);
+        if (cmp.written) log.comparison = cmp.written;
+        if (cmp.removed) log.comparisonRowsRemoved = cmp.removed;
+        cmp.missing.forEach(function (m) { log.missing.push(S.comparison + ':' + m); });
+
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
         // Last, once nothing else will change a chart: each chart's embedded
         // workbook is written from the chart itself, so Edit Data in
@@ -1398,6 +1557,12 @@
         [[S.maps.all, 'AllDonors'], [S.maps.major, 'MajorDonors'],
          [S.maps.regional, 'RegionalDonors'], [S.maps.local, 'LocalDonors']]
             .forEach(function (m) { need(m[0], m[1], 'image'); });
+        ['CompareTitle', 'CompareSubtitle', 'CompareFooter'].forEach(function (n) { need(S.comparison, n, 'text'); });
+        COMPARE_ROWS.forEach(function (r, i) {
+            var n = 'Compare' + (i + 1) + '_';
+            ['Row', 'Track', 'Wide', 'Middle', 'Median', 'Dot'].forEach(function (x) { need(S.comparison, n + x, 'geometry'); });
+            ['Label', 'DotValue', 'MedianValue', 'Value', 'Verdict'].forEach(function (x) { need(S.comparison, n + x, 'text'); });
+        });
         need(S.retention, 'ChartFrame', 'geometry');
         RETENTION_SHAPES.forEach(function (n) { need(S.retention, n, 'geometry'); });
         return out;
@@ -1407,6 +1572,7 @@
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
              tableOps: tableOps, boardOps: boardOps, journeyOps: journeyOps,
              journeySentence: journeySentence, emphasise: emphasise,
+             comparisonRows: comparisonRows, comparisonOps: comparisonOps,
              beyondTheTotals: beyondTheTotals, beyondTheTotalsMetrics: BEYOND_THE_TOTALS,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
              _format: { n0: n0, money0: money0, cur: cur, pct: pct, fy: fy, round: round } };
