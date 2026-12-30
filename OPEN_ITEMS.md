@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 30 Dec 2026, the comparison slide's peer group handed to the decks.
+Last touched: 30 Dec 2026, where the comparison slide goes.
 
 ---
 
@@ -176,8 +176,10 @@ thread builds its own, in its own files.
 - **Left out:** with `values.benchmark` `null`, or fewer than three rows to
   show, the slide is deleted, never left empty, through the existing
   `deleteSlides` pass.
-- **Where it goes in the deck is Duke's call.** Ask him; the mockup assumed
-  right after the retention slides.
+- **Where it goes: right after the retention slides** (Duke, 30 Dec 2026),
+  in both decks. That is after the deck's last slide about donor retention
+  (retention rate by year, and retention by gift level). If it is unclear
+  which slide that is in your deck, ask Duke rather than guess.
 - **Every figure is the client's last full fiscal year,** the same `fy` as
   the group's.
 
