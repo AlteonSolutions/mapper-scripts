@@ -95,9 +95,8 @@ are per brand) on 29 Dec. The receiver, store, percentiles and portal tab are
 built, the percentiles are worked out within each brand only, and since s513
 every cloud run that hands its files over sends its record
 (`benchmarkrecord.js`). Still to do: a real pilot run to watch it arrive in the
-portal's Benchmarks tab. The comparison slide is built, below. Whether a
-cross-brand pool is allowed at all is still Duke's to decide; until then there
-is none, anywhere.
+portal's Benchmarks tab. The comparison slide is built, below. There is
+never a pool across brands (Duke, 30 Dec 2026; `BENCHMARKING.md`, decision 7).
 
 ### The comparison slide: built in both decks (30 Dec 2026)
 
