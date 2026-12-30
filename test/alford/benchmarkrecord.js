@@ -136,9 +136,32 @@ function upload() {
 const FROM_THE_FILE = /Qorvandel|Brindlemoor|Madison|53703|Zephyrine/;
 
 const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css' };
-const seen = { events: [], bench: [] };
+const seen = { events: [], bench: [], published: 0 };
+// The percentiles the run fetches for its comparison slide: a group of Hey
+// Fundraiser!'s arts and culture clients for every year, and Alford's at
+// every level, size and region, which fit the client better and must never be
+// chosen for an HF run (BENCHMARKING.md, decision 7).
+const PUBLISHED = (() => {
+    const groups = [], fig = { retentionRate: { n: 12, p10: 0.3, p25: 0.4, p50: 0.5, p75: 0.6, p90: 0.7 } };
+    for (let fy = 2010; fy <= 2030; fy++) {
+        groups.push({ brand: 'hf', fy, level: 'sector', sector: 'arts_culture', size: '', region: '', orgs: 12, figures: fig });
+        groups.push({ brand: 'alford', fy, level: 'brand', sector: '', size: '', region: '', orgs: 50, figures: fig });
+        groups.push({ brand: 'alford', fy, level: 'sector', sector: 'arts_culture', size: '', region: '', orgs: 30, figures: fig });
+        for (const size of ['under_250k', '250k_1m', '1m_5m', '5m_25m', '25m_plus']) {
+            groups.push({ brand: 'alford', fy, level: 'sector_size', sector: 'arts_culture', size, region: '', orgs: 20, figures: fig });
+            for (const region of ['northeast', 'midwest', 'south', 'west'])
+                groups.push({ brand: 'alford', fy, level: 'sector_size_region', sector: 'arts_culture', size, region, orgs: 11, figures: fig });
+        }
+    }
+    return JSON.stringify({ v: 1, minGroup: 10, groups });
+})();
 const pages = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
+    if (url === '/__monitor/benchmarks.json') {
+        seen.published++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(PUBLISHED);
+    }
     if (url === '/__monitor/ingest' || url === '/__monitor/ingest/benchmark') {
         let b = ''; req.on('data', c => b += c);
         req.on('end', () => {
@@ -205,6 +228,9 @@ async function pilotRun() {
         await page.waitForTimeout(1500);
         check('no page errors', errors, []);
         seen.sent = await page.evaluate(() => window.__sent);
+        // A cloud run keeps its diagnostics panel shut; the report it keeps
+        // once the files are handed over has every step.
+        seen.diag = await page.evaluate(() => sessionStorage.getItem('mapperDiagReport') || '');
     } finally { await browser.close(); }
 
     check('one record, sent after the run\'s finished event',
@@ -212,6 +238,13 @@ async function pilotRun() {
         [1, 1, true]);
     if (!seen.bench.length) return null;
     const body = seen.bench[0].body, rec = JSON.parse(body);
+    // The peer group for the comparison slide: fetched once, and the client's
+    // own brand's group for its last full year, though Alford's fit it better.
+    const lastFy = rec.years[rec.years.length - 1].fy;
+    check('the published percentiles fetched once', seen.published, 1);
+    check('the deck is handed Hey Fundraiser!\'s group for FY' + lastFy + ', not Alford\'s',
+        (/Benchmark: [^\n]*/.exec(seen.diag || '') || [''])[0].replace(/\s+-?\s*$/, '').slice(0, 80),
+        'Benchmark: FY' + lastFy + ', sector group of 12, arts_culture');
     check('nothing from the file, and not the client\'s name, email or file name',
         [FROM_THE_FILE.test(body), /larkspur/i.test(body), /@/.test(body)], [false, false, false]);
     check('its run\'s id and brand, and flagged a test (a driven browser)',

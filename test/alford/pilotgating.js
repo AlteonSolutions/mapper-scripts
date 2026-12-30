@@ -59,10 +59,15 @@ const TYPES = { '.js': 'application/javascript', '.html': 'text/html', '.css': '
 // What reached the run monitor: the page is pointed at this server for it
 // (?runmonitor=), on every case, so a production run that so much as loads
 // the reporting script is seen doing it.
-const monitor = { script: 0, events: 0, bench: [] };
+const monitor = { script: 0, events: 0, bench: [], published: 0 };
 const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
     if (url === '/run_monitor.js') monitor.script++;
+    if (url === '/__monitor/benchmarks.json') {
+        monitor.published++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ v: 1, minGroup: 10, groups: [] }));
+    }
     if (url === '/__monitor/ingest') { monitor.events++; req.resume(); res.writeHead(204); return res.end(); }
     if (url === '/__monitor/ingest/benchmark') {
         let b = ''; req.on('data', c => b += c);
@@ -120,7 +125,7 @@ async function run(c, port) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    monitor.script = 0; monitor.events = 0; monitor.bench = [];
+    monitor.script = 0; monitor.events = 0; monitor.bench = []; monitor.published = 0;
     await page.goto('http://localhost:' + port + '/test-upload-local.html?' + c.q
                     + '&runmonitor=' + encodeURIComponent('http://localhost:' + port + '/__monitor'),
                     { waitUntil: 'load' });
@@ -319,6 +324,10 @@ async function run(c, port) {
     // files over, none from production. And never the client's name or email.
     check(says(c, 'no benchmark record is sent', 'one benchmark record is sent'),
         monitor.bench.length, c.pilot ? 1 : 0);
+    // The peer group for the comparison slide, the same: the published
+    // percentiles are fetched once by a pilot run, and never by production.
+    check(says(c, 'the benchmark percentiles are not fetched', 'the benchmark percentiles are fetched once'),
+        monitor.published, c.pilot ? 1 : 0);
     if (c.pilot && monitor.bench.length) {
         const body = monitor.bench[0];
         check('...flagged a test, and with neither the client\'s name nor email in it',

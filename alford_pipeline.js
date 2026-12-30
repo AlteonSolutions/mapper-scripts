@@ -196,6 +196,88 @@
         return _ready[profile.fillModule];
     }
 
+    // ---- the client's benchmark peer group ---------------------------------
+    // A cloud run's deck compares the client with its peers (BENCHMARKING.md,
+    // decision 7; the comparison slide in OPEN_ITEMS.md): a group of that
+    // brand's own clients, from the percentiles the run monitor publishes at
+    // /benchmarks.json (monitor/EVENTS.md, "Published"). The size bands and
+    // regions are the monitor's own (monitor/server/lib/bench.js), copied
+    // because that file runs on the server; benchmarkchoice.js holds the two
+    // copies together.
+    var BENCH_BANDS = [[0, 'under_250k'], [250e3, '250k_1m'], [1e6, '1m_5m'], [5e6, '5m_25m'], [25e6, '25m_plus']];
+    var BENCH_REGION = {};
+    [['northeast', 'CT ME MA NH RI VT NJ NY PA'], ['midwest', 'IL IN MI OH WI IA KS MN MO NE ND SD'],
+     ['south', 'DE DC FL GA MD NC SC VA WV AL KY MS TN AR LA OK TX'],
+     ['west', 'AZ CO ID MT NV NM UT WY AK CA HI OR WA']].forEach(function (r) {
+        r[1].split(' ').forEach(function (st) { BENCH_REGION[st] = r[0]; });
+    });
+    var BENCH_LEVELS = ['sector_size_region', 'sector_size', 'sector', 'brand'];
+    var BENCH_TIMEOUT = 5000;
+    function benchSizeBand(revenue) {
+        if (typeof revenue !== 'number') return '';
+        var b = BENCH_BANDS[0][1];
+        BENCH_BANDS.forEach(function (x) { if (revenue >= x[0]) b = x[1]; });
+        return b;
+    }
+    // The two figures the monitor works out rather than being sent, the way
+    // its withDerived does, so the slide and the store agree.
+    function benchClient(row) {
+        var out = {};
+        Object.keys(row).forEach(function (k) { if (k !== 'fy') out[k] = row[k]; });
+        if (row.fundraisingExpenses !== undefined && row.revenue) out.costToRaiseDollar = Math.min(1, row.fundraisingExpenses / row.revenue);
+        if (row.newDonors !== undefined && row.donors) out.newDonorShare = Math.min(1, row.newDonors / row.donors);
+        return out;
+    }
+
+    // file: the published file, or null. ctx: { brand, sector, state, years },
+    // years being benchmarkYears' rows. The narrowest of this brand's groups
+    // that exists for the client's last full fiscal year, or failing that the
+    // year before; never another brand's, even when it is the only one. Every
+    // published group already has the minimum of organisations.
+    function chooseBenchmark(file, ctx) {
+        var groups = file && Array.isArray(file.groups) ? file.groups : null;
+        var years = (ctx && ctx.years) || [];
+        if (!groups || !years.length || !ctx.brand) return null;
+        var region = BENCH_REGION[String(ctx.state || '').toUpperCase()] || '';
+        for (var back = 0; back < 2 && back < years.length; back++) {
+            var row = years[years.length - 1 - back], size = benchSizeBand(row.revenue);
+            for (var i = 0; i < BENCH_LEVELS.length; i++) {
+                var level = BENCH_LEVELS[i];
+                var want = {
+                    sector: level === 'brand' ? '' : ctx.sector || '',
+                    size: /size/.test(level) ? size : '',
+                    region: level === 'sector_size_region' ? region : ''
+                };
+                // A level whose key is unknown is skipped, not matched on ''.
+                if (level !== 'brand' && !want.sector) continue;
+                if (/size/.test(level) && !want.size) continue;
+                if (level === 'sector_size_region' && !want.region) continue;
+                for (var j = 0; j < groups.length; j++) {
+                    var g = groups[j];
+                    if (!g || g.brand !== ctx.brand || g.fy !== row.fy || g.level !== level) continue;
+                    if ((g.sector || '') !== want.sector || (g.size || '') !== want.size || (g.region || '') !== want.region) continue;
+                    return { brand: g.brand, fy: g.fy, level: g.level, sector: g.sector || '', size: g.size || '',
+                             region: g.region || '', orgs: g.orgs, figures: g.figures || {}, client: benchClient(row) };
+                }
+            }
+        }
+        return null;
+    }
+
+    // The published file, or null: a run never waits more than BENCH_TIMEOUT
+    // for it and never fails over it.
+    function fetchBenchmarks(url, ms) {
+        if (!url || typeof fetch !== 'function') return Promise.resolve(null);
+        return new Promise(function (resolve) {
+            var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+            var timer = setTimeout(function () { if (ctl) ctl.abort(); resolve(null); }, ms || BENCH_TIMEOUT);
+            fetch(url, ctl ? { signal: ctl.signal, credentials: 'omit' } : { credentials: 'omit' })
+                .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+                .then(function (j) { clearTimeout(timer); resolve(j && Array.isArray(j.groups) ? j : null); },
+                      function () { clearTimeout(timer); resolve(null); });
+        });
+    }
+
     function fetchBytes(url) {
         return fetch(url).then(function (r) {
             if (!r.ok) throw new Error('could not fetch ' + url + ' (' + r.status + ')');
@@ -229,6 +311,9 @@
 
             step('Working out the numbers', { stage: 'numbers' });
             var values = root.AlfordPPTCompute.compute(result.gift, result.constituent, params);
+            // Fetched alongside the templates; only a run the caller gave a
+            // place to fetch from (a cloud run with a run monitor) asks.
+            var benchJob = fetchBenchmarks(params.benchmarks && params.benchmarks.url, BENCH_TIMEOUT);
 
             step(profile.prospectingName ? 'Building your ' + profile.prospectingName : 'Building the prospecting workbook', { stage: 'prospecting' });
             var prospectingSheets = root.AlfordWorkbooks.prospecting(result);
@@ -256,7 +341,8 @@
                     return b;
                 }),
                 fetchBytes(asset(profile.macro)),
-                mapsJob
+                mapsJob,
+                benchJob
             ]).then(function (got) {
                 var templates = got;
                 var mapResult = got[2];
@@ -271,6 +357,30 @@
                 } else if (mapResult && mapResult.error) {
                     mapError = mapResult.error;
                     step('No maps: ' + mapError + ' - the four map slides come out', { stage: 'maps-none' });
+                }
+
+                // The client's figures by fiscal year: the benchmark record a
+                // cloud run sends once its files are handed over, and the
+                // client's side of its peer group. A fault in either costs
+                // the benchmark, never the files.
+                var benchYears = null;
+                try { benchYears = root.AlfordPPTCompute.benchmarkYears(result.gift, result.constituent, params); }
+                catch (e) { benchYears = null; }
+                values.benchmark = null;
+                try {
+                    values.benchmark = chooseBenchmark(got[3], {
+                        brand: String(params.brand || 'alford').toLowerCase(),
+                        sector: params.benchmarks && params.benchmarks.sector,
+                        state: params.benchmarks && params.benchmarks.state,
+                        years: benchYears || []
+                    });
+                } catch (e) { values.benchmark = null; }
+                if (params.benchmarks && params.benchmarks.url) {
+                    var b = values.benchmark;
+                    step(b ? 'Benchmark: FY' + b.fy + ', ' + b.level + ' group of ' + b.orgs
+                             + (b.sector ? ', ' + b.sector : '') + (b.size ? ', ' + b.size : '') + (b.region ? ', ' + b.region : '')
+                           : got[3] ? 'Benchmark: no group of this brand\'s clients for this client yet'
+                           : 'Benchmark: the published file could not be read - none this run');
                 }
 
                 step('Filling the deck', { stage: 'deck' });
@@ -309,13 +419,7 @@
                     if (mapResult.maps.files.interactive) out.interactive = mapResult.maps.files.interactive;
                 }
                 if (mapError) out.mapError = mapError;
-                // The client's figures by fiscal year, for the benchmark record
-                // a cloud run sends once its files are handed over. Worked out
-                // here because the tables are here; a fault in it costs the
-                // record, never the files.
-                try {
-                    out.benchmarkYears = root.AlfordPPTCompute.benchmarkYears(result.gift, result.constituent, params);
-                } catch (e) { out.benchmarkYears = null; }
+                out.benchmarkYears = benchYears;
                 // Handed back rather than only logged, so the caller can raise
                 // it as a warning: a deck with a write that went nowhere looks
                 // finished and is not.
@@ -326,5 +430,7 @@
     }
 
     return { build: build, ready: ready, BASE: BASE,
+             benchmark: { choose: chooseBenchmark, fetch: fetchBenchmarks, sizeBand: benchSizeBand,
+                          region: BENCH_REGION, levels: BENCH_LEVELS, timeout: BENCH_TIMEOUT },
              profileFor: profileFor, brands: Object.keys(PROFILES), globals: GLOBALS };
 }));
