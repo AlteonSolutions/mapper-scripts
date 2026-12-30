@@ -567,6 +567,19 @@
             return best;
         } catch (e) { return ''; }
     }
+    // The published percentiles' address, and the sector and state that pick
+    // the client's group, for the pipeline to fetch and choose from. null on
+    // a run that reports to no monitor - every production run, and a page on
+    // this machine unless a test names its own monitor.
+    function benchmarkSource() {
+        try {
+            var q = window.MapperRunMonitorQ;
+            if (!CLOUD_DECK || !q || !q.url) return null;
+            return { url: String(q.url).replace(/\/+$/, '') + '/benchmarks.json',
+                     sector: BENCH_SECTOR[detectIndustry()] || '',
+                     state: lastComputeResult ? benchmarkState(lastComputeResult.constituent) : '' };
+        } catch (e) { return null; }
+    }
     function benchmarkRecord(out) {
         var values = out.values || {};
         var start = Number(values.FYStartMonthNumber);
@@ -4715,7 +4728,12 @@
                     eventNames: (!isSimpleFlow && categories.length)
                         ? categories.slice() : null,
                     logo: logo,
-                    maps: mapsCfg
+                    maps: mapsCfg,
+                    // Where the client's peer group comes from (BENCHMARKING.md),
+                    // and what decides it: only where this run reports to a run
+                    // monitor, which a cloud run alone does. Absent, the deck
+                    // gets no benchmark and nothing is fetched.
+                    benchmarks: benchmarkSource()
                 }, function (what, info) {
                     MapperDiag.step('Pilot build', what);
                     MapperStatus.stage(info);

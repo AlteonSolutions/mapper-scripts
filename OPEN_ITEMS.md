@@ -3,7 +3,7 @@
 Things parked mid-flight, so they survive the end of a session. Delete a line
 when it is done rather than letting the list rot.
 
-Last touched: 30 Dec 2026, the benchmark comparison slide.
+Last touched: 30 Dec 2026, the comparison slide's peer group handed to the decks.
 
 ---
 
@@ -106,60 +106,35 @@ client's key figures against its peers, that brand's own clients only. Duke
 chose this layout from three mockups; he has the mockup image (it is not in
 the repo, because Pages would publish it). Three threads, **in this order**:
 
-1. **Shared layer, first.** Both slides depend on it.
+1. **Shared layer, first.** Done, s526 (see below).
 2. **Alford** and **Hey Fundraiser!**, each its own deck, once step 1 is on
    main. Until then, build against a fixture of `values.benchmark`.
 
 Each thread deletes its part below when it is merged.
 
-#### 1. Shared layer: hand the decks their peer group
+#### 1. Shared layer: done
 
-Read `BENCHMARKING.md` (decision 7) and "Benchmark records" → "Published" in
-`monitor/EVENTS.md` for the file's shape. Where the deck values are put
-together (`alford_pipeline.js` or `mapper.js`), **for cloud runs only, behind
-`CLOUD_DECK`**:
+Every cloud run's deck values now carry `values.benchmark`: the narrowest of
+the brand's own groups for the client's last full fiscal year (or the year
+before, once), or `null`. `alford_pipeline.js` fetches `/benchmarks.json`
+from the run monitor once per run, with a 5-second limit, and a failure is
+`null`, never a failed run. The shape:
 
-- **Fetch** `RUN_MONITOR_URL + '/benchmarks.json'` once per run, before the
-  deck is filled, with a 5-second timeout. Any failure (timeout, non-200,
-  bad JSON) means no benchmark and the run carries on exactly as before.
-  Never fail a deck over this.
-- **Choose the group:**
-  - Only groups whose `brand` is this run's brand, never another brand's,
-    even as a fallback.
-  - `fy` is the client's last full fiscal year, the same year the benchmark
-    record's latest row uses.
-  - Narrowest first: `sector_size_region`, then `sector_size`, then
-    `sector`, then `brand`. Sector is the run's sector picker. Size band is
-    that year's revenue, with the cut-offs in `bench.js` `BANDS` (under
-    $250K, $250K–1M, $1–5M, $5–25M, $25M and up). Region is the record's
-    `state` through the Census map in `bench.js` `REGION`; an unknown state
-    skips the region level.
-  - Take the first group that exists: every published group already has at
-    least 10 organisations. If none exists for that year, try the year
-    before once, and say which year was used. Still none: no benchmark.
-- **Hand it to the fill** as `values.benchmark`, or `null`:
+```js
+{ brand: 'alford', fy: 2026, level: 'sector_size', sector: 'arts_culture',
+  size: '1m_5m', region: '', orgs: 14,
+  figures: { retentionRate: { n, p10, p25, p50, p75, p90 }, ... },  // from the file
+  client: { retentionRate: 0.58, medianGift: 118, newDonorShare: 0.21,
+            costToRaiseDollar: 0.15, ... } }                          // the client's own, that fy
+```
 
-  ```js
-  { brand: 'alford', fy: 2026, level: 'sector_size', sector: 'arts_culture',
-    size: '1m_5m', region: '', orgs: 14,
-    figures: { retentionRate: { n, p10, p25, p50, p75, p90 }, ... },  // from the file
-    client: { retentionRate: 0.58, medianGift: 118, ... } }           // the client's own, that fy
-  ```
-
-  `client` is the same figures as the record's row for that `fy` (from
-  `benchmarkYears`), plus `newDonorShare` (new donors ÷ donors) and
-  `costToRaiseDollar` (fundraising expenses ÷ revenue, only when entered),
-  worked out the way `bench.js` `withDerived` does, so the slide and the
-  store agree.
-- **Production safety:** a brand not in `CLOUD_DECK` never fetches the file
-  and never gets `values.benchmark`; add that to `pilotgating.js` for every
-  brand. Stamp last.
-- **Tests:** a standalone test in `STANDALONE`, against a made-up
-  `benchmarks.json` with groups for two brands: the narrowest matching group
-  is chosen, falling back level by level; another brand's group is never
-  chosen, even when it is the only one in the client's sector; the
-  year-before fallback works once and no further; a failed or slow fetch
-  gives `null` and the run carries on.
+`client` is `benchmarkYears`' row for that `fy`, with `newDonorShare` and
+`costToRaiseDollar` (only where expenses were entered) worked out as the
+monitor does. `level` is `sector_size_region`, `sector_size`, `sector` or
+`brand`. A brand thread can build against a fixture of it;
+`test/alford/benchmarkchoice.js` has a made-up file to copy. A local test
+page has no run monitor, so its runs get `null` unless the test names one
+with `?runmonitor=`.
 
 #### 2. Alford and Hey Fundraiser!: the slide
 
