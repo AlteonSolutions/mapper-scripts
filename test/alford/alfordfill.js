@@ -27,7 +27,7 @@
  *
  * and three HF found in its own deck that Alford's had too (23 Dec 2026):
  *
- *   - slide 25's average gift panel carries the client's own figures, per
+ *   - the average gift panel (slide 26, or 25 with no comparison) carries the client's own figures, per
  *     donor (Duke, 23 Dec 2026) - its "$500 / $250 / $88" were the
  *     designer's samples - with a dash for a group nobody is in
  *   - on the revenue chart, a donor label that falls on a dark teal column

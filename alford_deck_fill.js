@@ -54,11 +54,12 @@
         journey:        [17, 18, 19, 20, 21, 22],   // was 11-13, redesigned
         retention:       23,   // was 14
         retentionByLevel: 24,  // was 15
-        analysisOfDonors: 25,  // was 16
-        board:           26,   // was 17, redesigned
-        events:         [27, 28, 29],   // was 18-20; 29 is new
-        spotlights:      30,   // was 21
-        maps: { all: 31, major: 32, regional: 33, local: 34 }   // was 22-25
+        comparison:      25,   // new: added by the template build, 30 Dec 2026
+        analysisOfDonors: 26,  // was 16
+        board:           27,   // was 17, redesigned
+        events:         [28, 29, 30],   // was 18-20; 30 is new
+        spotlights:      31,   // was 21
+        maps: { all: 32, major: 33, regional: 34, local: 35 }   // was 22-25
     };
 
     // ---- what 2.0 does not fill yet -----------------------------------------
@@ -823,13 +824,17 @@
         return out;
     }
 
-    // Everything that comes out of the deck: the gates above, plus anything
-    // 2.0 cannot fill yet, which goes rather than shipping the template's
+    // Everything that comes out of the deck: the gates above, the comparison
+    // slide when there is nothing to compare, plus anything 2.0 cannot fill yet, which goes rather than shipping the template's
     // sample numbers. Deduplicated, since several pending slides are already
     // on the list for their own reasons.
     function slidesToDelete(v, opts) {
         var out = slideGates(v, opts);
         PENDING.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+        // Not the macro's, so not among its gates: no peer group, or fewer
+        // than three figures to set against it, and the comparison comes out
+        // rather than showing empty.
+        if (comparisonRows(v).length < COMPARE_MIN_ROWS) out.push(S.comparison);
         return out;
     }
 
@@ -1588,6 +1593,171 @@
         return deck.removeShape(part, 'Group 99') ? [] : [S.takeaways + ':Group 99'];
     }
 
+    // ---- how the client compares --------------------------------------------
+    // "How [client] compares" (Duke, 29 Dec 2026; OPEN_ITEMS.md): up to six of
+    // the client's figures for its last full year against its peers, other
+    // Alford clients only. values.benchmark is the peer group alford_pipeline.js
+    // chose from what the run monitor publishes, or null. One year, the
+    // group's own, so there is no run of years here for leadYears to trim. A
+    // row needs the figure from the group and from the client; with fewer than
+    // three the slide comes out. Hey Fundraiser!'s slide works the same way in
+    // its own files; the verdicts and positions are the same arithmetic.
+    var COMPARE_MIN_ROWS = 3;
+    var COMPARE_ROWS = [
+        { key: 'retentionRate',     lower: false, text: function (x) { return pct(x, 0); } },
+        { key: 'medianGift',        lower: false, text: cur },
+        { key: 'newDonorShare',     lower: false, text: function (x) { return pct(x, 0); } },
+        { key: 'avgGiftPerDonor',   lower: false, text: cur },
+        { key: 'top1PctShare',      lower: true,  text: function (x) { return pct(x, 0); } },
+        { key: 'costToRaiseDollar', lower: true,  text: money2 }
+    ];
+    // Where p10 and p90 sit along a row's track, the same on every row. What
+    // lies beyond them has the last eighth at each end; a client further out
+    // still sits at the end of the track.
+    var COMPARE_LOW = 0.12, COMPARE_HIGH = 0.88;
+    var PCTS = [10, 25, 50, 75, 90];
+    var COMPARE_SECTOR = {
+        arts_culture: 'arts and culture organizations', education: 'education organizations',
+        healthcare: 'healthcare organizations', human_services: 'human services organizations',
+        environmental: 'environmental organizations', religion: 'religious organizations',
+        associations: 'associations and national organizations', family_foundation: 'community foundations'
+    };
+    var COMPARE_SIZE = {
+        under_250k: 'under $250K', '250k_1m': '$250K\u20131M', '1m_5m': '$1\u20135M',
+        '5m_25m': '$5\u201325M', '25m_plus': '$25M or more'
+    };
+    var COMPARE_REGION = { northeast: 'Northeast', midwest: 'Midwest', south: 'South', west: 'West' };
+
+    function finite(x) { return typeof x === 'number' && isFinite(x); }
+    function comparisonRows(v) {
+        var b = v && v.benchmark;
+        if (!b || !b.figures || !b.client) return [];
+        var out = [];
+        COMPARE_ROWS.forEach(function (r, i) {
+            var f = b.figures[r.key], x = b.client[r.key];
+            if (!f || !finite(x) || !PCTS.every(function (p) { return finite(f['p' + p]); })) return;
+            out.push({ index: i + 1, row: r, peers: f, client: x });
+        });
+        return out;
+    }
+    // The share of peers below x, between two published percentiles. Only
+    // asked outside the middle half and inside the middle 80%.
+    function percentileOf(f, x) {
+        for (var i = 1; i < PCTS.length; i++) {
+            var a = f['p' + PCTS[i - 1]], b = f['p' + PCTS[i]];
+            if (x <= b) return b === a ? PCTS[i] : PCTS[i - 1] + (PCTS[i] - PCTS[i - 1]) * (x - a) / (b - a);
+        }
+        return 90;
+    }
+    function verdict(f, x, lowerIsBetter) {
+        if (x >= f.p25 && x <= f.p75) return 'In line with peers';
+        var high = x > f.p75;
+        var word = high === !lowerIsBetter ? 'Ahead of ' : 'Behind ';
+        if (x < f.p10 || x > f.p90) return word + 'more than 90% of peers';
+        var below = percentileOf(f, x);
+        return word + round(high ? below : 100 - below, 0) + '% of peers';
+    }
+    function trackPosition(f, x) {
+        if (f.p90 === f.p10) return x < f.p10 ? 0 : x > f.p90 ? 1 : 0.5;
+        var at = COMPARE_LOW + (COMPARE_HIGH - COMPARE_LOW) * (x - f.p10) / (f.p90 - f.p10);
+        return Math.max(0, Math.min(1, at));
+    }
+    // Who the peers are, in the words the group's level allows and no others.
+    function peerWords(b) {
+        var s = 'organizations';
+        if (b.level !== 'brand') s = COMPARE_SECTOR[b.sector] || s;
+        if (b.level === 'sector_size_region') s += ' in the ' + (COMPARE_REGION[b.region] || b.region);
+        if (/size/.test(b.level)) s += ' raising ' + (COMPARE_SIZE[b.size] || b.size);
+        return s;
+    }
+    // FY26-style, as every year in Alford's deck.
+    function comparisonSubtitle(b) {
+        return fy(b.fy) + ', among ' + b.orgs + ' ' + peerWords(b) + ' that Alford has worked with';
+    }
+    function comparisonFooter(b) {
+        var same = { sector_size_region: ' in the same sector, size and region',
+                     sector_size: ' in the same sector and size', sector: ' in the same sector' }[b.level] || '';
+        return 'Peers are other organizations Alford has worked with' + same
+            + '. None is named or identifiable; a group is shown only with 10 or more.';
+    }
+    // The rows kept share the space the six were drawn in, no further apart
+    // than half as much again.
+    var COMPARE_SPREAD = 1.5;
+    // A long client name takes a smaller size rather than a second line, which
+    // would run into the subtitle: [longest title in characters, size].
+    var COMPARE_TITLE_SIZES = [[44, 0], [58, 1600], [Infinity, 1300]];
+
+    function comparisonOps(deck, part, values) {
+        var log = { written: 0, removed: 0, missing: [] };
+        var rows = comparisonRows(values);
+        if (!part || rows.length < COMPARE_MIN_ROWS) return log;
+        var b = values.benchmark;
+        function write(name, s) {
+            if (deck.setText(part, name, s)) log.written++; else log.missing.push(name);
+        }
+        var title = 'How ' + values.ClientName + ' compares';
+        write('CompareTitle', title);
+        var size = COMPARE_TITLE_SIZES.filter(function (t) { return title.length <= t[0]; })[0][1];
+        if (size) {
+            var sh = deck.findShapes(part, 'CompareTitle')[0], xml = deck.xml(part);
+            deck.setXml(part, xml.slice(0, sh.start) + sh.xml.replace(/(<a:rPr\b[^>]*?)\s+sz="\d+"/g, '$1').replace(/<a:rPr\b/g, '<a:rPr sz="' + size + '"') + xml.slice(sh.end));
+        }
+        write('CompareSubtitle', comparisonSubtitle(b));
+        write('CompareFooter', comparisonFooter(b));
+
+        var first = deck.shapeBox(part, 'Compare1_Row'), last = deck.shapeBox(part, 'Compare' + COMPARE_ROWS.length + '_Row');
+        if (!first || !last) { log.missing.push('Compare1_Row'); return log; }
+        var drawn = (last.y - first.y) / (COMPARE_ROWS.length - 1);
+        var pitch = Math.min(drawn * COMPARE_SPREAD, (last.y - first.y + drawn) / rows.length);
+        var kept = {};
+        rows.forEach(function (r, place) {
+            var n = 'Compare' + r.index + '_', f = r.peers, track = deck.shapeBox(part, n + 'Track');
+            kept[r.index] = true;
+            if (!track) { log.missing.push(n + 'Track'); return; }
+            function at(x) { return track.x + track.cx * trackPosition(f, x); }
+            // one shape across, height and row unchanged
+            function span(name, x, cx) {
+                var box = deck.shapeBox(part, n + name);
+                if (!box) { log.missing.push(n + name); return; }
+                deck.setShapeBox(part, n + name, { x: Math.round(x), y: box.y, cx: Math.round(cx === undefined ? box.cx : cx), cy: box.cy });
+            }
+            function centre(name, x) {
+                var box = deck.shapeBox(part, n + name);
+                if (!box) { log.missing.push(n + name); return; }
+                span(name, x - box.cx / 2);
+            }
+            span('Wide', at(f.p10), at(f.p90) - at(f.p10));
+            span('Middle', at(f.p25), at(f.p75) - at(f.p25));
+            centre('Median', at(f.p50));
+            centre('MedianValue', at(f.p50));
+            centre('Dot', at(r.client));
+            centre('DotValue', at(r.client));
+            write(n + 'MedianValue', r.row.text(f.p50));
+            write(n + 'DotValue', r.row.text(r.client));
+            write(n + 'Value', r.row.text(r.client));
+            write(n + 'Verdict', verdict(f, r.client, r.row.lower));
+            deck.moveShape(part, n + 'Row', null, Math.round(first.y + pitch * place + (pitch - drawn) / 2));
+        });
+        COMPARE_ROWS.forEach(function (r, i) {
+            if (kept[i + 1]) return;
+            if (deck.removeShape(part, 'Compare' + (i + 1) + '_Row')) log.removed++;
+            else log.missing.push('Compare' + (i + 1) + '_Row');
+        });
+        return log;
+    }
+    // Every shape comparisonOps addresses, for shapenames.js.
+    function requiredShapes() {
+        var out = [];
+        function need(shape, kind) { out.push({ slide: S.comparison, shape: shape, kind: kind }); }
+        ['CompareTitle', 'CompareSubtitle', 'CompareFooter'].forEach(function (n) { need(n, 'text'); });
+        COMPARE_ROWS.forEach(function (r, i) {
+            var n = 'Compare' + (i + 1) + '_';
+            ['Row', 'Track', 'Wide', 'Middle', 'Median', 'Dot'].forEach(function (x) { need(n + x, 'geometry'); });
+            ['Label', 'DotValue', 'MedianValue', 'Value', 'Verdict'].forEach(function (x) { need(n + x, 'text'); });
+        });
+        return out;
+    }
+
     // ---- putting it together ------------------------------------------------
     // deck     an alford_deck Deck over the template
     // values   alford_ppt_compute output
@@ -1745,6 +1915,11 @@
             if (btt.missing.length) log.missing = log.missing.concat(btt.missing);
         }
 
+        var cmp = comparisonOps(deck, partFor(S.comparison), values);
+        if (cmp.written) log.comparison = cmp.written;
+        if (cmp.removed) log.comparisonRowsRemoved = cmp.removed;
+        cmp.missing.forEach(function (m) { log.missing.push(S.comparison + ':' + m); });
+
         log.deleted = deck.deleteSlides(slidesToDelete(values, opts));
         // Last, once nothing else will change a chart: each chart's embedded
         // workbook is written from the chart itself, so Edit Data in
@@ -1759,7 +1934,8 @@
 
     return { fill: fill, textOps: textOps, chartOps: chartOps, hiddenShapes: hiddenShapes,
              slidesToDelete: slidesToDelete, slideGates: slideGates, imageOps: imageOps,
-             tableOps: tableOps,
+             tableOps: tableOps, requiredShapes: requiredShapes,
+             comparisonRows: comparisonRows, comparisonOps: comparisonOps,
              slides: S, pending: PENDING, constituencyOrder: CONSTITUENCY_ORDER,
              journeyOps: journeyOps, journeySentence: journeySentence, emphasise: emphasise, boardOps: boardOps,
              beyondTheTotals: beyondTheTotals, beyondTheTotalsMetrics: BEYOND_THE_TOTALS, bttFrame: BTT_FRAME,
